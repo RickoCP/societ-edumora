@@ -1,6 +1,6 @@
-import { Router, Request, Response } from 'express';
+import { Router, type Request, type Response } from 'express';
 import crypto from 'crypto';
-import { db, Student, AttendanceRecord, Invoice, AttendanceSession } from './db.ts';
+import { db, type Student, type AttendanceRecord, type Invoice, type AttendanceSession } from './db.ts';
 import { resolveAuthContext, sessionStore, checkPermission } from './auth.ts';
 
 export const apiRouter = Router();

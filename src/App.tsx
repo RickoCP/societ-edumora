@@ -41,8 +41,12 @@ import {
   LogOut,
   Home,
   Grid,
-  Shield,
-  MoreHorizontal
+  MoreHorizontal,
+  Palette,
+  Sun,
+  Moon,
+  Bookmark,
+  Share2
 } from 'lucide-react';
 import CanteenWalletView from './components/CanteenWalletView.tsx';
 import HRPayrollView from './components/HRPayrollView.tsx';
@@ -50,6 +54,8 @@ import LibraryAssetsView from './components/LibraryAssetsView.tsx';
 import CounselingSafetyView from './components/CounselingSafetyView.tsx';
 import FacilitiesBudgetView from './components/FacilitiesBudgetView.tsx';
 import StudentParentPortalView from './components/StudentParentPortalView.tsx';
+import { PWAInstallPrompt } from './components/PWAInstallPrompt.tsx';
+import { ThemeSettingsModal } from './components/ThemeSettingsModal.tsx';
 
 interface ActiveContext {
   tenantId: string;
@@ -466,6 +472,30 @@ export default function App() {
   const [isBottomSheetOpen, setIsBottomSheetOpen] = useState(false);
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const [schoolDropdownOpen, setSchoolDropdownOpen] = useState(false);
+  const [themeModalOpen, setThemeModalOpen] = useState(false);
+  const [isDarkMode, setIsDarkMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return document.documentElement.classList.contains('dark');
+    }
+    return false;
+  });
+
+  const toggleDarkMode = () => {
+    const root = document.documentElement;
+    const willBeDark = !root.classList.contains('dark');
+    if (willBeDark) {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    setIsDarkMode(willBeDark);
+    try {
+      const saved = localStorage.getItem('edumora_theme_config');
+      const parsed = saved ? JSON.parse(saved) : {};
+      parsed.mode = willBeDark ? 'dark' : 'light';
+      localStorage.setItem('edumora_theme_config', JSON.stringify(parsed));
+    } catch {}
+  };
 
   // Overview metrics
   const [metrics, setMetrics] = useState<SchoolOverviewMetrics | null>(null);
@@ -518,6 +548,7 @@ export default function App() {
 
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
+  const [sheetSearch, setSheetSearch] = useState('');
   const [selectedPhaseFilter, setSelectedPhaseFilter] = useState<number | 'ALL'>('ALL');
 
   // Modals state
@@ -1046,18 +1077,32 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans">
+    <div className="min-h-screen bg-[#fdfbf7] dark:bg-[#0b0f17] text-stone-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
+      {/* PWA Offline / Installation Banner */}
+      <PWAInstallPrompt variant="banner" />
+
+      {/* Dynamic Theme & Brand Engine Modal */}
+      <ThemeSettingsModal
+        isOpen={themeModalOpen}
+        onClose={() => setThemeModalOpen(false)}
+        currentSchoolName={activeContext?.schoolName || 'SD Nusantara Utama'}
+      />
+
       {/* Toast Notification */}
       {notification && (
         <div
-          className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-lg shadow-lg text-sm font-medium border flex items-center gap-2 ${
+          className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-xl shadow-xl text-xs font-semibold border flex items-center gap-2.5 backdrop-blur-xs animate-in fade-in duration-200 ${
             notification.type === 'success'
-              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-              : 'bg-rose-50 text-rose-800 border-rose-200'
+              ? 'bg-emerald-50 dark:bg-emerald-950/80 text-emerald-900 dark:text-emerald-200 border-emerald-300 dark:border-emerald-800'
+              : 'bg-rose-50 dark:bg-rose-950/80 text-rose-900 dark:text-rose-200 border-rose-300 dark:border-rose-800'
           }`}
         >
-          {notification.type === 'success' ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertTriangle className="w-4 h-4 text-rose-600" />}
-          {notification.message}
+          {notification.type === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+          )}
+          <span>{notification.message}</span>
         </div>
       )}
 
@@ -1085,31 +1130,46 @@ export default function App() {
 
         const finalMobileItems = mobilePrimary.length > 0 ? mobilePrimary : allowedNavItems.slice(0, 4);
 
+        const filteredSheetItems = sheetSearch.trim()
+          ? allowedNavItems.filter(i =>
+              i.label.toLowerCase().includes(sheetSearch.toLowerCase()) ||
+              (i.badge && i.badge.toLowerCase().includes(sheetSearch.toLowerCase()))
+            )
+          : allowedNavItems;
+
         return (
           <>
-            {/* 1. DESKTOP SIDEBAR (FIXED ON LEFT) */}
+            {/* 1. DESKTOP SIDEBAR (FIXED ON LEFT - MODERN ACADEMIC) */}
             <aside
-              className={`fixed inset-y-0 left-0 z-40 bg-white border-r border-slate-200/90 flex flex-col transition-all duration-300 hidden lg:flex ${
+              className={`fixed inset-y-0 left-0 z-40 bg-white dark:bg-[#141c28] border-r border-[#e8e3d8] dark:border-slate-800/90 flex flex-col transition-all duration-300 hidden lg:flex shadow-xs ${
                 isSidebarCollapsed ? 'w-20' : 'w-64'
               }`}
             >
-              {/* Brand Header */}
-              <div className="h-16 border-b border-slate-100 flex items-center justify-between px-4">
+              {/* Institutional Masthead Brand Header */}
+              <div className="h-16 border-b border-[#e8e3d8] dark:border-slate-800 flex items-center justify-between px-4 bg-[#fdfbf7] dark:bg-[#101721]">
                 <div className="flex items-center gap-3 overflow-hidden">
-                  <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white font-bold flex items-center justify-center shrink-0 shadow-xs">
+                  <div className="w-9 h-9 rounded-xl bg-indigo-950 dark:bg-indigo-900 text-amber-300 font-bold flex items-center justify-center shrink-0 border border-amber-400/40 shadow-xs font-serif text-base">
                     E
                   </div>
                   {!isSidebarCollapsed && (
                     <div className="min-w-0">
-                      <div className="font-bold text-sm text-slate-900 tracking-tight leading-none">EDUMORA</div>
-                      <div className="text-[10px] text-slate-400 font-medium mt-1 truncate">Complete Education OS</div>
+                      <div className="font-serif font-bold text-sm text-stone-900 dark:text-slate-100 tracking-tight leading-none flex items-center gap-1.5">
+                        <span>EDUMORA</span>
+                        <span className="text-[9px] font-mono font-medium px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-300 border border-amber-300 dark:border-amber-700/60">
+                          v1.0
+                        </span>
+                      </div>
+                      <div className="text-[10px] text-stone-500 dark:text-slate-400 font-medium mt-1 truncate">
+                        Education Operating System
+                      </div>
                     </div>
                   )}
                 </div>
                 <button
                   onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+                  className="p-1.5 text-stone-400 hover:text-stone-700 dark:hover:text-slate-200 hover:bg-[#f6f3eb] dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
                   title={isSidebarCollapsed ? 'Perluas Sidebar' : 'Perkecil Sidebar'}
+                  aria-label="Toggle Sidebar"
                 >
                   {isSidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
                 </button>
@@ -1117,26 +1177,28 @@ export default function App() {
 
               {/* School / Tenant Unit Switcher */}
               {!isSidebarCollapsed && (
-                <div className="p-3 border-b border-slate-100 bg-slate-50/60">
+                <div className="p-3 border-b border-[#e8e3d8] dark:border-slate-800 bg-[#fdfbf7]/70 dark:bg-[#141c28]/60">
                   <div className="relative">
                     <button
                       onClick={() => setSchoolDropdownOpen(!schoolDropdownOpen)}
-                      className="w-full text-left p-2.5 rounded-xl bg-white border border-slate-200 hover:border-indigo-300 transition-all flex items-center justify-between gap-2 shadow-2xs"
+                      className="w-full text-left p-2.5 rounded-xl bg-white dark:bg-slate-900/90 border border-[#e8e3d8] dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-600 transition-all flex items-center justify-between gap-2 shadow-2xs cursor-pointer"
                     >
                       <div className="min-w-0">
-                        <div className="text-[10px] font-bold text-indigo-600 uppercase tracking-wider truncate">
+                        <div className="text-[10px] font-bold text-indigo-900 dark:text-indigo-400 uppercase tracking-wider truncate font-mono">
                           {activeContext?.tenantName || 'Yayasan Pendidikan Nusantara'}
                         </div>
-                        <div className="text-xs font-bold text-slate-900 truncate">
+                        <div className="text-xs font-serif font-bold text-stone-900 dark:text-slate-100 truncate">
                           {activeContext?.schoolName || 'SD Nusantara'}
                         </div>
                       </div>
-                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <ChevronDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
                     </button>
 
                     {schoolDropdownOpen && (
-                      <div className="absolute top-full left-0 right-0 mt-1.5 bg-white border border-slate-200 rounded-xl shadow-xl p-1.5 z-50 text-xs">
-                        <div className="text-[10px] font-bold text-slate-400 uppercase px-2 py-1">Pilih Unit Sekolah</div>
+                      <div className="absolute top-full left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 border border-[#e8e3d8] dark:border-slate-800 rounded-xl shadow-xl p-1.5 z-50 text-xs">
+                        <div className="text-[10px] font-bold text-stone-400 dark:text-slate-400 uppercase px-2 py-1 font-mono">
+                          Pilih Unit Sekolah
+                        </div>
                         {availableMemberships.map(m => (
                           <button
                             key={m.id}
@@ -1151,10 +1213,10 @@ export default function App() {
                               setSchoolDropdownOpen(false);
                               loadSchoolData(token, m.schoolId);
                             }}
-                            className="w-full text-left px-2 py-2 rounded-lg hover:bg-indigo-50 hover:text-indigo-600 transition-colors flex items-center justify-between"
+                            className="w-full text-left px-2 py-2 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-indigo-900 dark:hover:text-indigo-300 transition-colors flex items-center justify-between cursor-pointer"
                           >
-                            <span className="truncate">{m.schoolName || 'Semua Unit'}</span>
-                            <span className="text-[10px] text-slate-400">{m.role}</span>
+                            <span className="truncate font-medium">{m.schoolName || 'Semua Unit'}</span>
+                            <span className="text-[10px] text-stone-500 dark:text-slate-400 font-mono">{m.role}</span>
                           </button>
                         ))}
                       </div>
@@ -1164,7 +1226,7 @@ export default function App() {
               )}
 
               {/* Navigation Menu by Category */}
-              <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5 scrollbar-thin">
+              <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4 no-scrollbar">
                 {categories.map(cat => {
                   const catItems = allowedNavItems.filter(i => i.category === cat);
                   if (catItems.length === 0) return null;
@@ -1172,7 +1234,7 @@ export default function App() {
                   return (
                     <div key={cat} className="space-y-1">
                       {!isSidebarCollapsed && (
-                        <div className="text-[10px] font-bold text-slate-400 tracking-wider uppercase px-3 py-1">
+                        <div className="text-[10px] font-bold text-stone-400 dark:text-slate-500 tracking-wider uppercase px-3 py-1 font-mono">
                           {cat}
                         </div>
                       )}
@@ -1184,21 +1246,23 @@ export default function App() {
                           <button
                             key={item.id}
                             onClick={() => setCurrentTab(item.id)}
-                            className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition-all ${
+                            className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition-all cursor-pointer ${
                               isActive
-                                ? 'bg-indigo-600 text-white font-semibold shadow-xs'
-                                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 font-medium'
+                                ? 'bg-indigo-950 dark:bg-indigo-600 text-white font-semibold shadow-xs'
+                                : 'text-stone-700 dark:text-slate-300 hover:bg-[#f6f3eb] dark:hover:bg-slate-800/80 hover:text-stone-900 dark:hover:text-white font-medium'
                             } ${isSidebarCollapsed ? 'justify-center px-0' : ''}`}
                             title={isSidebarCollapsed ? item.label : undefined}
                           >
-                            <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-500'}`} />
+                            <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-amber-300 dark:text-white' : 'text-stone-500 dark:text-slate-400'}`} />
                             {!isSidebarCollapsed && (
                               <div className="flex-1 flex items-center justify-between min-w-0">
                                 <span className="truncate">{item.label}</span>
                                 {item.badge && (
                                   <span
-                                    className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${
-                                      isActive ? 'bg-indigo-700/60 text-indigo-100' : 'bg-slate-100 text-slate-500'
+                                    className={`text-[9px] font-mono px-1.5 py-0.5 rounded border ${
+                                      isActive
+                                        ? 'bg-indigo-900/80 dark:bg-indigo-700/80 text-amber-200 border-indigo-700/80'
+                                        : 'bg-stone-100 dark:bg-slate-800/80 text-stone-500 dark:text-slate-400 border-stone-200 dark:border-slate-700'
                                     }`}
                                   >
                                     {item.badge}
@@ -1215,70 +1279,74 @@ export default function App() {
               </div>
 
               {/* Sidebar Footer User Card */}
-              <div className="p-3 border-t border-slate-100 bg-white">
+              <div className="p-3 border-t border-[#e8e3d8] dark:border-slate-800 bg-[#fdfbf7] dark:bg-[#101721]">
                 <div className="relative">
                   <button
                     onClick={() => setRoleDropdownOpen(!roleDropdownOpen)}
-                    className={`w-full flex items-center gap-2.5 p-2 rounded-xl border border-slate-200/90 hover:bg-slate-50 transition-colors text-left ${
+                    className={`w-full flex items-center gap-2.5 p-2 rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:bg-white dark:hover:bg-slate-800/80 transition-colors text-left cursor-pointer ${
                       isSidebarCollapsed ? 'justify-center p-2' : ''
                     }`}
                   >
-                    <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center shrink-0 text-xs">
+                    <div className="w-8 h-8 rounded-lg bg-indigo-900 dark:bg-indigo-600 text-amber-300 dark:text-white font-bold flex items-center justify-center shrink-0 text-xs font-serif">
                       {user?.name?.charAt(0) || 'U'}
                     </div>
                     {!isSidebarCollapsed && (
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-slate-900 truncate">{user?.name}</div>
-                        <div className="text-[10px] text-indigo-600 font-semibold truncate">{activeContext?.role}</div>
+                        <div className="text-xs font-bold text-stone-900 dark:text-slate-100 truncate">{user?.name}</div>
+                        <div className="text-[10px] text-indigo-900 dark:text-indigo-400 font-semibold truncate font-mono">
+                          {activeContext?.role}
+                        </div>
                       </div>
                     )}
-                    {!isSidebarCollapsed && <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
+                    {!isSidebarCollapsed && <ChevronDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />}
                   </button>
 
                   {roleDropdownOpen && (
-                    <div className="absolute bottom-full left-0 right-0 mb-2 bg-white border border-slate-200 rounded-xl shadow-xl p-2 z-50 text-xs space-y-1 max-h-80 overflow-y-auto">
-                      <div className="text-[10px] font-bold text-slate-400 uppercase px-2 py-1">Ganti Akun Demo / Peran</div>
+                    <div className="absolute bottom-full left-0 right-0 mb-2 bg-white dark:bg-slate-900 border border-[#e8e3d8] dark:border-slate-800 rounded-xl shadow-xl p-2 z-50 text-xs space-y-1 max-h-80 overflow-y-auto">
+                      <div className="text-[10px] font-bold text-stone-400 dark:text-slate-400 uppercase px-2 py-1 font-mono">
+                        Ganti Akun Demo / Peran
+                      </div>
                       <button
                         onClick={() => loginDefaultUser('kepala.sd@yayasannusantara.org')}
-                        className="w-full text-left p-2 rounded-lg hover:bg-slate-50 flex flex-col"
+                        className="w-full text-left p-2 rounded-lg hover:bg-stone-50 dark:hover:bg-slate-800 flex flex-col cursor-pointer"
                       >
-                        <span className="font-semibold text-slate-900">Kepala Sekolah (SD Nusantara)</span>
-                        <span className="text-[10px] text-slate-500">Yayasan Pendidikan Nusantara</span>
+                        <span className="font-semibold text-stone-900 dark:text-slate-100">Kepala Sekolah (SD Nusantara)</span>
+                        <span className="text-[10px] text-stone-500 dark:text-slate-400">Yayasan Pendidikan Nusantara</span>
                       </button>
                       <button
                         onClick={() => loginDefaultUser('guru.budi@yayasannusantara.org')}
-                        className="w-full text-left p-2 rounded-lg hover:bg-slate-50 flex flex-col"
+                        className="w-full text-left p-2 rounded-lg hover:bg-stone-50 dark:hover:bg-slate-800 flex flex-col cursor-pointer"
                       >
-                        <span className="font-semibold text-slate-900">Guru Kelas (Budi Pratama)</span>
-                        <span className="text-[10px] text-slate-500">Pengampu Matematika &amp; Wali 5-A</span>
+                        <span className="font-semibold text-stone-900 dark:text-slate-100">Guru Kelas (Budi Pratama)</span>
+                        <span className="text-[10px] text-stone-500 dark:text-slate-400">Pengampu Matematika &amp; Wali 5-A</span>
                       </button>
                       <button
                         onClick={() => loginDefaultUser('ortu.sarah@gmail.com')}
-                        className="w-full text-left p-2 rounded-lg hover:bg-slate-50 flex flex-col"
+                        className="w-full text-left p-2 rounded-lg hover:bg-stone-50 dark:hover:bg-slate-800 flex flex-col cursor-pointer"
                       >
-                        <span className="font-semibold text-slate-900">Wali Murid (Sarah Marlina)</span>
-                        <span className="text-[10px] text-slate-500">Ibu Kenji · Self-scoped</span>
+                        <span className="font-semibold text-stone-900 dark:text-slate-100">Wali Murid (Sarah Marlina)</span>
+                        <span className="text-[10px] text-stone-500 dark:text-slate-400">Ibu Kenji · Self-scoped</span>
                       </button>
                       <button
                         onClick={() => loginDefaultUser('kenji@siswa.yayasannusantara.org')}
-                        className="w-full text-left p-2 rounded-lg hover:bg-slate-50 flex flex-col"
+                        className="w-full text-left p-2 rounded-lg hover:bg-stone-50 dark:hover:bg-slate-800 flex flex-col cursor-pointer"
                       >
-                        <span className="font-semibold text-slate-900">Siswa (Kenji Pratama)</span>
-                        <span className="text-[10px] text-slate-500">Kelas 5-A · Self-scoped</span>
+                        <span className="font-semibold text-stone-900 dark:text-slate-100">Siswa (Kenji Pratama)</span>
+                        <span className="text-[10px] text-stone-500 dark:text-slate-400">Kelas 5-A · Self-scoped</span>
                       </button>
                       <button
                         onClick={() => loginDefaultUser('superadmin@edumora.com')}
-                        className="w-full text-left p-2 rounded-lg hover:bg-slate-50 flex flex-col"
+                        className="w-full text-left p-2 rounded-lg hover:bg-stone-50 dark:hover:bg-slate-800 flex flex-col cursor-pointer"
                       >
-                        <span className="font-semibold text-slate-900">Platform Super Admin</span>
-                        <span className="text-[10px] text-slate-500">Semua Tenant SaaS</span>
+                        <span className="font-semibold text-stone-900 dark:text-slate-100">Platform Super Admin</span>
+                        <span className="text-[10px] text-stone-500 dark:text-slate-400">Semua Tenant SaaS</span>
                       </button>
                       <button
                         onClick={() => loginDefaultUser('kepala@mandiriharapan.sch.id')}
-                        className="w-full text-left p-2 rounded-lg hover:bg-slate-50 flex flex-col border-t border-slate-100 pt-2"
+                        className="w-full text-left p-2 rounded-lg hover:bg-stone-50 dark:hover:bg-slate-800 flex flex-col border-t border-[#e8e3d8] dark:border-slate-800 pt-2 cursor-pointer"
                       >
-                        <span className="font-semibold text-rose-700">Kepala Sekolah (Tenant B: Mandiri)</span>
-                        <span className="text-[10px] text-slate-500">Uji Isolasi Multi-Tenant</span>
+                        <span className="font-semibold text-rose-700 dark:text-rose-400">Kepala Sekolah (Tenant B: Mandiri)</span>
+                        <span className="text-[10px] text-stone-500 dark:text-slate-400">Uji Isolasi Multi-Tenant</span>
                       </button>
                     </div>
                   )}
@@ -1286,64 +1354,93 @@ export default function App() {
               </div>
             </aside>
 
-            {/* 2. TOP NAVBAR (DESKTOP & MOBILE) */}
+            {/* 2. TOP NAVBAR (DESKTOP & MOBILE - MODERN ACADEMIC MASTHEAD) */}
             <header
-              className={`sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 lg:px-8 py-3 flex items-center justify-between transition-all duration-300 ${
+              className={`sticky top-0 z-30 bg-[#fdfbf7]/90 dark:bg-[#141c28]/90 backdrop-blur-md border-b border-[#e8e3d8] dark:border-slate-800/90 px-4 lg:px-8 py-3 flex items-center justify-between transition-all duration-300 ${
                 isSidebarCollapsed ? 'lg:pl-24' : 'lg:pl-72'
               }`}
             >
-              {/* Left: Mobile Toggle & Breadcrumbs */}
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => setIsBottomSheetOpen(true)}
-                  className="lg:hidden p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition-colors border border-slate-200"
-                  aria-label="Buka Menu"
-                >
-                  <Menu className="w-5 h-5" />
-                </button>
-
-                <div className="flex items-center gap-2 lg:gap-3">
-                  <div className="lg:hidden w-8 h-8 rounded-lg bg-indigo-600 text-white font-bold flex items-center justify-center text-xs shadow-xs">
-                    E
+              {/* Left: Mobile Emblem & Academic Breadcrumbs */}
+              <div className="flex items-center gap-2.5 lg:gap-3 min-w-0 flex-1 mr-2">
+                <div className="lg:hidden w-8 h-8 rounded-lg bg-indigo-950 dark:bg-indigo-900 text-amber-300 font-bold flex items-center justify-center text-xs shadow-xs font-serif shrink-0 border border-amber-400/30">
+                  E
+                </div>
+                <div className="min-w-0">
+                  <div className="text-[11px] text-stone-500 dark:text-slate-400 font-medium hidden sm:flex items-center gap-2 truncate">
+                    <span>{activeContext?.tenantName}</span>
+                    <span>&bull;</span>
+                    <span className="font-semibold text-indigo-950 dark:text-indigo-300">{activeContext?.schoolName || 'Semua Unit'}</span>
+                    <span>&bull;</span>
+                    <span className="font-mono text-[10px] text-stone-400 dark:text-slate-500">Tapel 2024/2025</span>
                   </div>
-                  <div>
-                    <div className="text-xs text-slate-400 font-medium hidden sm:block">
-                      {activeContext?.tenantName} · {activeContext?.schoolName || 'Semua Unit'}
-                    </div>
-                    <h1 className="text-sm lg:text-base font-bold text-slate-900 tracking-tight leading-tight">
-                      {ALL_NAV_ITEMS.find(i => i.id === currentTab)?.label || 'Dashboard'}
-                    </h1>
-                  </div>
+                  <h1 className="text-sm lg:text-base font-serif font-bold text-stone-900 dark:text-slate-100 tracking-tight leading-tight truncate">
+                    {ALL_NAV_ITEMS.find(i => i.id === currentTab)?.label || 'Dashboard'}
+                  </h1>
                 </div>
               </div>
 
-              {/* Right: Actions */}
-              <div className="flex items-center gap-2 lg:gap-3">
+              {/* Right: Actions, Theme Engine & PWA */}
+              <div className="flex items-center gap-1.5 lg:gap-2.5 shrink-0">
+                {/* PWA Install Button (Header badge) */}
+                <PWAInstallPrompt variant="header-button" />
+
+                {/* Dark/Light Mode Quick Toggle */}
+                <button
+                  type="button"
+                  onClick={toggleDarkMode}
+                  className="p-1.5 sm:px-2.5 sm:py-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-stone-100 dark:hover:bg-slate-700 rounded-lg transition-colors border border-[#e8e3d8] dark:border-slate-700 cursor-pointer flex items-center gap-1.5"
+                  title={isDarkMode ? 'Beralih ke Kertas Akademik (Light)' : 'Beralih ke Night Slate (Dark)'}
+                  aria-label="Toggle Light and Dark Mode"
+                >
+                  {isDarkMode ? (
+                    <Sun className="w-3.5 h-3.5 text-amber-400" />
+                  ) : (
+                    <Moon className="w-3.5 h-3.5 text-indigo-950" />
+                  )}
+                  <span className="hidden md:inline text-[11px]">{isDarkMode ? 'Light' : 'Dark'}</span>
+                </button>
+
+                {/* Theme Engine Modal Button */}
+                <button
+                  type="button"
+                  onClick={() => setThemeModalOpen(true)}
+                  className="p-1.5 sm:px-2.5 sm:py-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-stone-100 dark:hover:bg-slate-700 rounded-lg transition-colors border border-[#e8e3d8] dark:border-slate-700 cursor-pointer flex items-center gap-1.5"
+                  title="Sesuaikan Tema & Brand Sekolah"
+                  aria-label="Pengaturan Tema"
+                >
+                  <Palette className="w-3.5 h-3.5 text-indigo-950 dark:text-indigo-400" />
+                  <span className="hidden lg:inline text-[11px]">Tema</span>
+                </button>
+
+                {/* Data Sync */}
                 <button
                   onClick={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
                   disabled={loading}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors border border-slate-200 shadow-2xs"
+                  className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-stone-100 dark:hover:bg-slate-700 rounded-lg transition-colors border border-[#e8e3d8] dark:border-slate-700 shadow-2xs cursor-pointer"
                   title="Sinkronkan data real-time"
+                  aria-label="Sinkronkan Data"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 text-slate-500 ${loading ? 'animate-spin text-indigo-600' : ''}`} />
-                  <span className="hidden sm:inline">Sinkron Data</span>
+                  <RefreshCw className={`w-3.5 h-3.5 text-stone-500 dark:text-slate-400 ${loading ? 'animate-spin text-indigo-600' : ''}`} />
+                  <span className="hidden xl:inline text-[11px]">Sinkron</span>
                 </button>
 
+                {/* Role Pill Button (Desktop only; on mobile it is in bottom sheet) */}
                 <button
                   onClick={() => setIsBottomSheetOpen(true)}
-                  className="flex items-center gap-2 px-2.5 py-1.5 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 rounded-lg transition-colors text-xs"
+                  className="hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 rounded-lg transition-colors text-xs cursor-pointer"
+                  title="Klik untuk membuka menu dan ganti peran"
                 >
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span className="font-bold text-indigo-700 truncate max-w-[100px] sm:max-w-[140px]">
+                  <span className="font-bold text-indigo-900 dark:text-indigo-300 truncate max-w-[130px] text-[11px] font-mono">
                     {activeContext?.role}
                   </span>
-                  <ChevronDown className="w-3.5 h-3.5 text-indigo-500" />
+                  <ChevronDown className="w-3.5 h-3.5 text-indigo-700 dark:text-indigo-400" />
                 </button>
               </div>
             </header>
 
             {/* 3. FIXED MOBILE BOTTOM NAVIGATION BAR (< lg) */}
-            <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 py-1 px-2 flex items-center justify-around shadow-lg">
+            <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#141c28]/95 backdrop-blur-md border-t border-[#e8e3d8] dark:border-slate-800 py-1 px-2 flex items-center justify-around shadow-lg">
               {finalMobileItems.map(item => {
                 const Icon = item.icon;
                 const isActive = currentTab === item.id;
@@ -1352,11 +1449,13 @@ export default function App() {
                   <button
                     key={item.id}
                     onClick={() => setCurrentTab(item.id)}
-                    className={`flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all ${
-                      isActive ? 'text-indigo-600 font-bold' : 'text-slate-500 hover:text-slate-900 font-medium'
+                    className={`flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all touch-target cursor-pointer ${
+                      isActive
+                        ? 'text-indigo-900 dark:text-indigo-400 font-bold'
+                        : 'text-stone-500 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white font-medium'
                     }`}
                   >
-                    <Icon className={`w-5 h-5 mb-0.5 ${isActive ? 'text-indigo-600 scale-105' : 'text-slate-500'}`} />
+                    <Icon className={`w-5 h-5 mb-0.5 ${isActive ? 'text-indigo-900 dark:text-indigo-400 scale-105' : 'text-stone-500 dark:text-slate-400'}`} />
                     <span className="text-[10px] truncate max-w-[64px]">{item.label}</span>
                   </button>
                 );
@@ -1364,130 +1463,159 @@ export default function App() {
 
               <button
                 onClick={() => setIsBottomSheetOpen(true)}
-                className="flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-slate-500 hover:text-indigo-600 transition-colors font-medium"
+                className="flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-stone-500 dark:text-slate-400 hover:text-indigo-900 dark:hover:text-indigo-400 transition-colors font-medium touch-target cursor-pointer"
               >
-                <Menu className="w-5 h-5 mb-0.5 text-slate-500" />
+                <Menu className="w-5 h-5 mb-0.5 text-stone-500 dark:text-slate-400" />
                 <span className="text-[10px]">Menu</span>
               </button>
             </nav>
 
-            {/* 4. INTERACTIVE MOBILE BOTTOM SHEET */}
+            {/* 4. INTERACTIVE MOBILE BOTTOM SHEET (MODERN ACADEMIC) */}
             {isBottomSheetOpen && (
               <div className="fixed inset-0 z-50 flex flex-col justify-end">
                 <div
-                  className="fixed inset-0 bg-slate-900/60 backdrop-blur-xs transition-opacity"
+                  className="fixed inset-0 bg-stone-900/60 dark:bg-black/80 backdrop-blur-xs transition-opacity"
                   onClick={() => setIsBottomSheetOpen(false)}
                 />
 
-                <div className="relative bg-white rounded-t-3xl shadow-2xl max-h-[85vh] flex flex-col overflow-hidden z-10 border-t border-slate-200 animate-in slide-in-from-bottom duration-200">
+                <div className="relative bg-[#fdfbf7] dark:bg-[#141c28] rounded-t-3xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden z-10 border-t border-[#e8e3d8] dark:border-slate-800 animate-in slide-in-from-bottom duration-200">
+                  {/* Drag Handle */}
                   <div className="pt-3 pb-2 flex justify-center">
-                    <div className="w-12 h-1.5 bg-slate-300 rounded-full" />
+                    <div className="w-12 h-1.5 bg-stone-300 dark:bg-slate-700 rounded-full" />
                   </div>
 
-                  <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between">
+                  {/* Identity Header */}
+                  <div className="px-5 py-3 border-b border-[#e8e3d8] dark:border-slate-800 flex items-center justify-between bg-white dark:bg-[#101721]">
                     <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white font-bold flex items-center justify-center text-sm shadow-xs">
+                      <div className="w-10 h-10 rounded-xl bg-indigo-950 dark:bg-indigo-900 text-amber-300 font-bold flex items-center justify-center text-sm shadow-xs font-serif border border-amber-400/40">
                         {user?.name?.charAt(0) || 'E'}
                       </div>
                       <div>
-                        <div className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                        <div className="text-sm font-bold text-stone-900 dark:text-slate-100 flex items-center gap-2">
                           <span className="truncate max-w-[150px]">{user?.name}</span>
-                          <span className="text-[10px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
+                          <span className="text-[10px] font-mono font-semibold text-indigo-900 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded border border-indigo-200 dark:border-indigo-800">
                             {activeContext?.role}
                           </span>
                         </div>
-                        <div className="text-xs text-slate-500 truncate max-w-[220px]">{user?.email}</div>
+                        <div className="text-xs text-stone-500 dark:text-slate-400 truncate max-w-[220px]">{user?.email}</div>
                       </div>
                     </div>
                     <button
                       onClick={() => setIsBottomSheetOpen(false)}
-                      className="p-2 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100"
+                      className="p-2 text-stone-400 hover:text-stone-600 dark:hover:text-slate-200 rounded-lg hover:bg-stone-100 dark:hover:bg-slate-800 cursor-pointer"
                     >
                       <X className="w-5 h-5" />
                     </button>
                   </div>
 
-                  <div className="overflow-y-auto px-5 py-4 space-y-6 flex-1">
+                  {/* Search & Actions Bar inside sheet */}
+                  <div className="px-5 py-3 border-b border-[#e8e3d8] dark:border-slate-800 bg-[#f6f3eb]/60 dark:bg-slate-900/40 flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <Search className="w-4 h-4 text-stone-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="Cari modul atau menu..."
+                        value={sheetSearch}
+                        onChange={(e) => setSheetSearch(e.target.value)}
+                        className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-indigo-900/20"
+                      />
+                    </div>
+                    <button
+                      onClick={() => {
+                        setIsBottomSheetOpen(false);
+                        setThemeModalOpen(true);
+                      }}
+                      className="p-2 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-700 dark:text-slate-300 cursor-pointer"
+                      title="Kustomisasi Tema"
+                    >
+                      <Palette className="w-4 h-4 text-indigo-900 dark:text-indigo-400" />
+                    </button>
+                  </div>
+
+                  {/* Sheet Body */}
+                  <div className="overflow-y-auto px-5 py-4 space-y-5 flex-1">
+                    {/* Role Switcher */}
                     <div>
-                      <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+                      <div className="text-[11px] font-mono font-bold text-stone-400 dark:text-slate-500 uppercase tracking-wider mb-2">
                         Ganti Akun Demo / Peran Cepat
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <button
                           onClick={() => loginDefaultUser('kepala.sd@yayasannusantara.org')}
-                          className={`p-2.5 rounded-xl border text-left text-xs transition-all ${
+                          className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             user?.email === 'kepala.sd@yayasannusantara.org'
-                              ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-semibold'
-                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
+                              : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-50'
                           }`}
                         >
                           <div className="font-bold">Kepala Sekolah</div>
-                          <div className="text-[10px] text-slate-500">SD Nusantara</div>
+                          <div className="text-[10px] text-stone-500 dark:text-slate-400">SD Nusantara</div>
                         </button>
                         <button
                           onClick={() => loginDefaultUser('guru.budi@yayasannusantara.org')}
-                          className={`p-2.5 rounded-xl border text-left text-xs transition-all ${
+                          className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             user?.email === 'guru.budi@yayasannusantara.org'
-                              ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-semibold'
-                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
+                              : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-50'
                           }`}
                         >
                           <div className="font-bold">Guru Kelas</div>
-                          <div className="text-[10px] text-slate-500">Budi Pratama (5-A)</div>
+                          <div className="text-[10px] text-stone-500 dark:text-slate-400">Budi Pratama (5-A)</div>
                         </button>
                         <button
                           onClick={() => loginDefaultUser('ortu.sarah@gmail.com')}
-                          className={`p-2.5 rounded-xl border text-left text-xs transition-all ${
+                          className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             user?.email === 'ortu.sarah@gmail.com'
-                              ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-semibold'
-                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
+                              : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-50'
                           }`}
                         >
                           <div className="font-bold">Wali Murid</div>
-                          <div className="text-[10px] text-slate-500">Sarah Marlina</div>
+                          <div className="text-[10px] text-stone-500 dark:text-slate-400">Sarah Marlina</div>
                         </button>
                         <button
                           onClick={() => loginDefaultUser('kenji@siswa.yayasannusantara.org')}
-                          className={`p-2.5 rounded-xl border text-left text-xs transition-all ${
+                          className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             user?.email === 'kenji@siswa.yayasannusantara.org'
-                              ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-semibold'
-                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
+                              : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-50'
                           }`}
                         >
                           <div className="font-bold">Siswa</div>
-                          <div className="text-[10px] text-slate-500">Kenji Pratama</div>
+                          <div className="text-[10px] text-stone-500 dark:text-slate-400">Kenji Pratama</div>
                         </button>
                         <button
                           onClick={() => loginDefaultUser('superadmin@edumora.com')}
-                          className={`p-2.5 rounded-xl border text-left text-xs transition-all ${
+                          className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             user?.email === 'superadmin@edumora.com'
-                              ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-semibold'
-                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
+                              : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-50'
                           }`}
                         >
                           <div className="font-bold">Super Admin</div>
-                          <div className="text-[10px] text-slate-500">Platform SaaS</div>
+                          <div className="text-[10px] text-stone-500 dark:text-slate-400">Platform SaaS</div>
                         </button>
                         <button
                           onClick={() => loginDefaultUser('kepala@mandiriharapan.sch.id')}
-                          className={`p-2.5 rounded-xl border text-left text-xs transition-all ${
+                          className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             user?.email === 'kepala@mandiriharapan.sch.id'
-                              ? 'bg-rose-50 border-rose-300 text-rose-900 font-semibold'
-                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                              ? 'bg-rose-50 dark:bg-rose-950/80 border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-200 font-semibold'
+                              : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-50'
                           }`}
                         >
-                          <div className="font-bold text-rose-700">Tenant B</div>
-                          <div className="text-[10px] text-slate-500">Sekolah Mandiri</div>
+                          <div className="font-bold text-rose-700 dark:text-rose-400">Tenant B</div>
+                          <div className="text-[10px] text-stone-500 dark:text-slate-400">Sekolah Mandiri</div>
                         </button>
                       </div>
                     </div>
 
+                    {/* Module List */}
                     <div>
-                      <div className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-                        Menu &amp; Modul Terotorisasi ({allowedNavItems.length})
+                      <div className="text-[11px] font-mono font-bold text-stone-400 dark:text-slate-500 uppercase tracking-wider mb-2">
+                        Menu &amp; Modul Terotorisasi ({filteredSheetItems.length})
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        {allowedNavItems.map(item => {
+                        {filteredSheetItems.map(item => {
                           const Icon = item.icon;
                           const isActive = currentTab === item.id;
                           return (
@@ -1497,17 +1625,17 @@ export default function App() {
                                 setCurrentTab(item.id);
                                 setIsBottomSheetOpen(false);
                               }}
-                              className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition-all ${
+                              className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition-all cursor-pointer ${
                                 isActive
-                                  ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
-                                  : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
+                                  ? 'bg-indigo-950 dark:bg-indigo-600 text-white border-indigo-950 dark:border-indigo-600 shadow-xs'
+                                  : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-800 dark:text-slate-200 hover:bg-stone-50'
                               }`}
                             >
-                              <Icon className={`w-4 h-4 shrink-0 mt-0.5 ${isActive ? 'text-white' : 'text-indigo-600'}`} />
+                              <Icon className={`w-4 h-4 shrink-0 mt-0.5 ${isActive ? 'text-amber-300 dark:text-white' : 'text-indigo-950 dark:text-indigo-400'}`} />
                               <div className="min-w-0">
                                 <div className="font-semibold text-xs leading-tight truncate">{item.label}</div>
                                 {item.badge && (
-                                  <div className={`text-[9px] font-mono mt-0.5 ${isActive ? 'text-indigo-200' : 'text-slate-400'}`}>
+                                  <div className={`text-[9px] font-mono mt-0.5 ${isActive ? 'text-indigo-200' : 'text-stone-400 dark:text-slate-400'}`}>
                                     {item.badge}
                                   </div>
                                 )}
@@ -1518,20 +1646,21 @@ export default function App() {
                       </div>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 flex items-center gap-2">
+                    {/* Bottom Actions */}
+                    <div className="pt-2 border-t border-[#e8e3d8] dark:border-slate-800 flex items-center gap-2">
                       <button
                         onClick={() => {
                           setIsBottomSheetOpen(false);
                           token && activeContext && loadSchoolData(token, activeContext.schoolId);
                         }}
-                        className="flex-1 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors flex items-center justify-center gap-1.5"
+                        className="flex-1 py-2.5 text-xs font-semibold text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 hover:bg-stone-100 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        <RefreshCw className="w-3.5 h-3.5 text-slate-600" />
-                        <span>Sinkronkan Data</span>
+                        <RefreshCw className="w-3.5 h-3.5 text-stone-600 dark:text-slate-400" />
+                        <span>Sinkron Data</span>
                       </button>
                       <button
                         onClick={() => setIsBottomSheetOpen(false)}
-                        className="flex-1 py-2.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl shadow-xs transition-colors"
+                        className="flex-1 py-2.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-xl shadow-xs transition-colors cursor-pointer"
                       >
                         Tutup
                       </button>
@@ -1557,128 +1686,168 @@ export default function App() {
           </div>
         ) : (
           <>
-            {/* VIEW 1: OVERVIEW & DASHBOARD */}
+            {/* VIEW 1: OVERVIEW & DASHBOARD (MODERN ACADEMIC INSTITUTIONAL COCKPIT) */}
             {currentTab === 'overview' && (
               <div className="space-y-6">
-                <div>
-                  <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                    Dashboard Operasional Sekolah
-                  </h1>
-                  <p className="text-xs text-slate-500 mt-1">
-                    Ringkasan real-time aktivitas belajar mengajar, kehadiran, dan keuangan di {activeContext?.schoolName}.
-                  </p>
+                {/* Academic Institution Masthead Banner */}
+                <div className="bg-white dark:bg-[#141c28] border border-[#e8e3d8] dark:border-slate-800 rounded-2xl p-6 shadow-xs relative overflow-hidden">
+                  <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/5 dark:bg-amber-400/5 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none" />
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
+                    <div className="flex items-start sm:items-center gap-4">
+                      <div className="w-14 h-14 rounded-2xl bg-indigo-950 dark:bg-indigo-900 border border-amber-400/40 text-amber-300 flex items-center justify-center font-serif text-2xl font-bold shadow-xs shrink-0">
+                        ED
+                      </div>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h1 className="font-serif font-bold text-lg sm:text-xl text-stone-900 dark:text-slate-100 tracking-tight">
+                            {activeContext?.schoolName || 'SD Nusantara Utama'}
+                          </h1>
+                          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold">
+                            Akreditasi A Unggul
+                          </span>
+                          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                            Kurikulum Merdeka
+                          </span>
+                        </div>
+                        <p className="text-xs text-stone-500 dark:text-slate-400 mt-1">
+                          NPSN: 20109988 &bull; Tapel 2024/2025 Semester Ganjil &bull; Naungan {activeContext?.tenantName || 'Yayasan Pendidikan Nusantara'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 self-start md:self-auto">
+                      <button
+                        onClick={() => setCurrentTab('portals')}
+                        className="px-3.5 py-2 text-xs font-semibold text-indigo-950 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 border border-indigo-200 dark:border-indigo-800 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                        <span>Portal &amp; AI Merdeka</span>
+                      </button>
+                      <button
+                        onClick={() => setCurrentTab('audit')}
+                        className="px-3.5 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-[#f6f3eb] dark:bg-slate-800 hover:bg-stone-200/70 border border-[#e8e3d8] dark:border-slate-700 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
+                      >
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Audit UU PDP</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
 
+                {/* 4 Metric Ledger Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-xs">
-                    <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Siswa Terdaftar
+                  <div className="bg-white dark:bg-[#141c28] p-5 rounded-2xl border border-[#e8e3d8] dark:border-slate-800 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-600 transition-colors">
+                    <div className="text-xs font-mono font-semibold text-stone-500 dark:text-slate-400 uppercase tracking-wider flex items-center justify-between">
+                      <span>Siswa Terdaftar (SIS)</span>
+                      <Users className="w-4 h-4 text-indigo-900 dark:text-indigo-400" />
                     </div>
-                    <div className="mt-2 flex items-baseline justify-between">
-                      <span className="text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
+                    <div className="mt-3 flex items-baseline justify-between">
+                      <span className="text-3xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100 tabular-nums">
                         {metrics?.activeStudents ?? 0}
                       </span>
-                      <Users className="w-5 h-5 text-indigo-600 opacity-80" />
+                      <span className="text-xs text-stone-400 font-mono">Siswa</span>
                     </div>
-                    <div className="mt-2 text-xs text-slate-500">
-                      Tersalurkan di {metrics?.classroomsCount ?? 1} rombel kelas
+                    <div className="mt-2 text-xs text-stone-500 dark:text-slate-400 flex items-center gap-1">
+                      <span>Tersalurkan di {metrics?.classroomsCount ?? 1} rombel kelas</span>
                     </div>
                   </div>
 
-                  <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-xs">
-                    <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Presensi Hari Ini
+                  <div className="bg-white dark:bg-[#141c28] p-5 rounded-2xl border border-[#e8e3d8] dark:border-slate-800 shadow-xs hover:border-emerald-300 dark:hover:border-emerald-600 transition-colors">
+                    <div className="text-xs font-mono font-semibold text-stone-500 dark:text-slate-400 uppercase tracking-wider flex items-center justify-between">
+                      <span>Presensi Hari Ini</span>
+                      <CalendarCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                     </div>
-                    <div className="mt-2 flex items-baseline justify-between">
-                      <span className="text-2xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
+                    <div className="mt-3 flex items-baseline justify-between">
+                      <span className="text-3xl font-serif font-bold tracking-tight text-emerald-700 dark:text-emerald-400 tabular-nums">
                         {metrics?.attendanceCheckInsToday ?? 0}
                       </span>
-                      <CalendarCheck2 className="w-5 h-5 text-emerald-600 opacity-80" />
+                      <span className="text-xs text-stone-400 font-mono">Check-in</span>
                     </div>
-                    <div className="mt-2 text-xs text-slate-500">
-                      Tercatat pada sesi pagi ini
+                    <div className="mt-2 text-xs text-stone-500 dark:text-slate-400">
+                      Tercatat pada sesi presensi pagi
                     </div>
                   </div>
 
-                  <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-xs">
-                    <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Penerimaan SPP
+                  <div className="bg-white dark:bg-[#141c28] p-5 rounded-2xl border border-[#e8e3d8] dark:border-slate-800 shadow-xs hover:border-amber-300 dark:hover:border-amber-600 transition-colors">
+                    <div className="text-xs font-mono font-semibold text-stone-500 dark:text-slate-400 uppercase tracking-wider flex items-center justify-between">
+                      <span>Penerimaan SPP Kas</span>
+                      <CreditCard className="w-4 h-4 text-amber-600 dark:text-amber-400" />
                     </div>
-                    <div className="mt-2 flex items-baseline justify-between">
-                      <span className="text-xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
+                    <div className="mt-3">
+                      <span className="text-2xl font-mono font-bold tracking-tight text-stone-900 dark:text-slate-100 tabular-nums block truncate">
                         {formatIDR(metrics?.totalPaidIDR ?? 0)}
                       </span>
-                      <CreditCard className="w-5 h-5 text-indigo-600 opacity-80" />
                     </div>
-                    <div className="mt-2 text-xs text-slate-500">
-                      Dari total {formatIDR(metrics?.totalInvoicedIDR ?? 0)}
+                    <div className="mt-2 text-xs text-stone-500 dark:text-slate-400 truncate">
+                      Dari total tagihan {formatIDR(metrics?.totalInvoicedIDR ?? 0)}
                     </div>
                   </div>
 
-                  <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-xs">
-                    <div className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                      Pendaftar PPDB
+                  <div className="bg-white dark:bg-[#141c28] p-5 rounded-2xl border border-[#e8e3d8] dark:border-slate-800 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-600 transition-colors">
+                    <div className="text-xs font-mono font-semibold text-stone-500 dark:text-slate-400 uppercase tracking-wider flex items-center justify-between">
+                      <span>Pendaftar PPDB</span>
+                      <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
                     </div>
-                    <div className="mt-2 flex items-baseline justify-between">
-                      <span className="text-2xl font-bold tracking-tight text-indigo-600 font-mono tabular-nums">
+                    <div className="mt-3 flex items-baseline justify-between">
+                      <span className="text-3xl font-serif font-bold tracking-tight text-indigo-950 dark:text-indigo-300 tabular-nums">
                         {ppdbApplications.length}
                       </span>
-                      <Sparkles className="w-5 h-5 text-indigo-600 opacity-80" />
+                      <span className="text-xs text-stone-400 font-mono">Calon</span>
                     </div>
-                    <div className="mt-2 text-xs text-slate-500">
-                      {ppdbApplications.filter(a => a.status === 'VERIFIED').length} terverifikasi siap diterima
+                    <div className="mt-2 text-xs text-stone-500 dark:text-slate-400">
+                      {ppdbApplications.filter(a => a.status === 'VERIFIED').length} terverifikasi siap konversi
                     </div>
                   </div>
                 </div>
 
-                {/* Quick Navigation Strip */}
+                {/* Quick Navigation Strip (Editorial Cards) */}
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                   <button
                     onClick={() => setCurrentTab('lms')}
-                    className="p-4 bg-white rounded-lg border border-slate-200 hover:border-indigo-300 hover:shadow-xs transition-all text-left flex items-start justify-between"
+                    className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
                   >
                     <div>
-                      <div className="text-xs font-semibold text-indigo-600 uppercase tracking-wider">LMS (M09)</div>
-                      <div className="text-sm font-bold text-slate-900 mt-1">Modul &amp; Tugas</div>
-                      <div className="text-xs text-slate-500 mt-0.5">{courseModules.length} Modul Terbit</div>
+                      <div className="text-[10px] font-mono font-bold text-indigo-900 dark:text-indigo-400 uppercase tracking-wider">LMS (M09)</div>
+                      <div className="text-sm font-bold text-stone-900 dark:text-slate-100 mt-1 group-hover:text-indigo-950 dark:group-hover:text-indigo-300">Modul &amp; Tugas</div>
+                      <div className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">{courseModules.length} Modul Terbit</div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-slate-400 mt-1" />
+                    <ArrowRight className="w-4 h-4 text-stone-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all mt-1" />
                   </button>
 
                   <button
                     onClick={() => setCurrentTab('cbt')}
-                    className="p-4 bg-white rounded-lg border border-slate-200 hover:border-indigo-300 hover:shadow-xs transition-all text-left flex items-start justify-between"
+                    className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
                   >
                     <div>
-                      <div className="text-xs font-semibold text-emerald-600 uppercase tracking-wider">CBT (M10)</div>
-                      <div className="text-sm font-bold text-slate-900 mt-1">Ujian &amp; Token</div>
-                      <div className="text-xs text-slate-500 mt-0.5">{exams.length} Ujian Aktif</div>
+                      <div className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">CBT (M10)</div>
+                      <div className="text-sm font-bold text-stone-900 dark:text-slate-100 mt-1 group-hover:text-emerald-700 dark:group-hover:text-emerald-300">Ujian &amp; Token</div>
+                      <div className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">{exams.length} Ujian Aktif</div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-slate-400 mt-1" />
+                    <ArrowRight className="w-4 h-4 text-stone-400 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all mt-1" />
                   </button>
 
                   <button
                     onClick={() => setCurrentTab('ppdb')}
-                    className="p-4 bg-white rounded-lg border border-slate-200 hover:border-indigo-300 hover:shadow-xs transition-all text-left flex items-start justify-between"
+                    className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
                   >
                     <div>
-                      <div className="text-xs font-semibold text-indigo-600 uppercase tracking-wider">PPDB (M15)</div>
-                      <div className="text-sm font-bold text-slate-900 mt-1">Admisi &amp; Konversi</div>
-                      <div className="text-xs text-slate-500 mt-0.5">Konversi ke SIS langsung</div>
+                      <div className="text-[10px] font-mono font-bold text-indigo-900 dark:text-indigo-400 uppercase tracking-wider">PPDB (M15)</div>
+                      <div className="text-sm font-bold text-stone-900 dark:text-slate-100 mt-1 group-hover:text-indigo-950 dark:group-hover:text-indigo-300">Admisi &amp; Konversi</div>
+                      <div className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">Konversi ke SIS langsung</div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-slate-400 mt-1" />
+                    <ArrowRight className="w-4 h-4 text-stone-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all mt-1" />
                   </button>
 
                   <button
                     onClick={() => setCurrentTab('website')}
-                    className="p-4 bg-white rounded-lg border border-slate-200 hover:border-indigo-300 hover:shadow-xs transition-all text-left flex items-start justify-between"
+                    className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
                   >
                     <div>
-                      <div className="text-xs font-semibold text-indigo-600 uppercase tracking-wider">Website (M24)</div>
-                      <div className="text-sm font-bold text-slate-900 mt-1">CMS Publik</div>
-                      <div className="text-xs text-slate-500 mt-0.5">{schoolWebsite?.domain}</div>
+                      <div className="text-[10px] font-mono font-bold text-amber-800 dark:text-amber-400 uppercase tracking-wider">Website (M24)</div>
+                      <div className="text-sm font-bold text-stone-900 dark:text-slate-100 mt-1 group-hover:text-amber-900 dark:group-hover:text-amber-300">CMS Publik</div>
+                      <div className="text-xs text-stone-500 dark:text-slate-400 mt-0.5 font-mono truncate max-w-[140px]">{schoolWebsite?.domain}</div>
                     </div>
-                    <ArrowRight className="w-4 h-4 text-slate-400 mt-1" />
+                    <ArrowRight className="w-4 h-4 text-stone-400 group-hover:text-amber-600 group-hover:translate-x-0.5 transition-all mt-1" />
                   </button>
                 </div>
               </div>
@@ -2082,73 +2251,116 @@ export default function App() {
               </div>
             )}
 
-            {/* VIEW: SIS SISWA (Already present) */}
+            {/* VIEW: SIS SISWA (MODERN ACADEMIC DATA-DENSE TABLE & MOBILE CARDS) */}
             {currentTab === 'students' && (
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                      Student Information System (SIS)
+                    <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
+                      Buku Induk Siswa &bull; SIS (M05)
                     </h1>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Buku induk siswa, nomor induk unik sekolah, dan status akademik.
+                    <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+                      Buku induk terpadu, nomor unik sekolah, dan status peserta didik berstandar Kemendikbudristek.
                     </p>
                   </div>
 
-                  {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
-                    <button
-                      onClick={() => setShowAddStudentModal(true)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors shrink-0"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Daftarkan Siswa Baru</span>
-                    </button>
-                  )}
+                  <div className="flex items-center gap-2.5">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-stone-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        placeholder="Cari siswa atau NIS..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-lg text-stone-900 dark:text-slate-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-indigo-900/20"
+                      />
+                    </div>
+
+                    {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
+                      <button
+                        onClick={() => setShowAddStudentModal(true)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Daftarkan Siswa</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-xs">
+                {/* Desktop View Table */}
+                <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-hidden shadow-xs hidden sm:block">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
+                      <tr className="bg-[#fdfbf7] dark:bg-[#101721] border-b border-[#e8e3d8] dark:border-slate-800 text-stone-500 dark:text-slate-400 font-mono font-semibold uppercase tracking-wider text-[10px]">
                         <th className="py-3 px-4">NIS</th>
                         <th className="py-3 px-4">NISN</th>
-                        <th className="py-3 px-4">Nama Lengkap</th>
-                        <th className="py-3 px-4">L/P</th>
-                        <th className="py-3 px-4">Kelas</th>
-                        <th className="py-3 px-4">Status</th>
+                        <th className="py-3 px-4">Nama Lengkap Siswa</th>
+                        <th className="py-3 px-4">Gender</th>
+                        <th className="py-3 px-4">Rombel Kelas</th>
+                        <th className="py-3 px-4">Status Akademik</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {students.map(student => (
-                        <tr key={student.id} className="hover:bg-slate-50 transition-colors">
-                          <td className="py-3 px-4 font-mono font-medium text-slate-800">{student.nis}</td>
-                          <td className="py-3 px-4 font-mono text-slate-500">{student.nisn || '-'}</td>
-                          <td className="py-3 px-4 font-semibold text-slate-900">{student.fullName}</td>
-                          <td className="py-3 px-4 text-slate-600">{student.gender === 'L' ? 'Laki-laki' : 'Perempuan'}</td>
-                          <td className="py-3 px-4 text-slate-700">{student.classroomName}</td>
-                          <td className="py-3 px-4">
-                            <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px] font-medium border border-emerald-200">
-                              {student.status}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
+                    <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
+                      {students
+                        .filter(s => !searchQuery || s.fullName.toLowerCase().includes(searchQuery.toLowerCase()) || s.nis.includes(searchQuery))
+                        .map(student => (
+                          <tr key={student.id} className="hover:bg-[#f6f3eb]/40 dark:hover:bg-slate-800/40 transition-colors">
+                            <td className="py-3 px-4 font-mono font-bold text-indigo-950 dark:text-indigo-400 tabular-nums">{student.nis}</td>
+                            <td className="py-3 px-4 font-mono text-stone-500 dark:text-slate-400 tabular-nums">{student.nisn || '-'}</td>
+                            <td className="py-3 px-4 font-semibold text-stone-900 dark:text-slate-100">{student.fullName}</td>
+                            <td className="py-3 px-4">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                                student.gender === 'L' ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800' : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
+                              }`}>
+                                {student.gender === 'L' ? 'L (Laki-laki)' : 'P (Perempuan)'}
+                              </span>
+                            </td>
+                            <td className="py-3 px-4 text-stone-700 dark:text-slate-300 font-medium">{student.classroomName}</td>
+                            <td className="py-3 px-4">
+                              <span className="text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded text-[10px] font-mono font-bold border border-emerald-200 dark:border-emerald-800">
+                                {student.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
                     </tbody>
                   </table>
+                </div>
+
+                {/* Mobile View Cards */}
+                <div className="sm:hidden space-y-2.5">
+                  {students
+                    .filter(s => !searchQuery || s.fullName.toLowerCase().includes(searchQuery.toLowerCase()) || s.nis.includes(searchQuery))
+                    .map(student => (
+                      <div key={student.id} className="p-3.5 bg-white dark:bg-[#141c28] border border-[#e8e3d8] dark:border-slate-800 rounded-xl space-y-2 shadow-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-xs font-bold text-indigo-950 dark:text-indigo-400">{student.nis}</span>
+                          <span className="text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded text-[10px] font-mono font-bold border border-emerald-200 dark:border-emerald-800">
+                            {student.status}
+                          </span>
+                        </div>
+                        <div className="font-bold text-sm text-stone-900 dark:text-slate-100">{student.fullName}</div>
+                        <div className="flex items-center justify-between text-xs text-stone-500 dark:text-slate-400 pt-1 border-t border-[#e8e3d8]/60 dark:border-slate-800">
+                          <span>Kelas: <strong className="text-stone-800 dark:text-slate-200">{student.classroomName}</strong></span>
+                          <span className="font-mono text-[11px]">{student.gender === 'L' ? 'Laki-laki' : 'Perempuan'}</span>
+                        </div>
+                      </div>
+                    ))}
                 </div>
               </div>
             )}
 
-            {/* VIEW: JADWAL & KURIKULUM */}
+            {/* VIEW: JADWAL & KURIKULUM (M06) */}
             {currentTab === 'timetables' && (
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                      Jadwal Pelajaran &amp; Anti-Bentrok (M06)
+                    <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
+                      Jadwal Pelajaran &amp; Anti-Bentrok &bull; Timetable (M06)
                     </h1>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Mesin penjadwalan akademik dengan deteksi otomatis bentrok guru, kelas, dan ruangan.
+                    <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+                      Mesin penjadwalan akademik dengan deteksi otomatis tabrakan jadwal guru, rombel, dan ruang kelas.
                     </p>
                   </div>
 
@@ -2158,7 +2370,7 @@ export default function App() {
                         setClashError(null);
                         setShowAddSlotModal(true);
                       }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors shrink-0"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs transition-colors shrink-0 cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Tambah Jadwal Baru</span>
@@ -2166,29 +2378,29 @@ export default function App() {
                   )}
                 </div>
 
-                <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-xs">
+                <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-hidden shadow-xs">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
+                      <tr className="bg-[#fdfbf7] dark:bg-[#101721] border-b border-[#e8e3d8] dark:border-slate-800 text-stone-500 dark:text-slate-400 font-mono font-semibold uppercase tracking-wider text-[10px]">
                         <th className="py-3 px-4">Hari</th>
                         <th className="py-3 px-4">Waktu</th>
                         <th className="py-3 px-4">Kelas</th>
                         <th className="py-3 px-4">Mata Pelajaran</th>
                         <th className="py-3 px-4">Guru Pengampu</th>
-                        <th className="py-3 px-4">Ruangan</th>
+                        <th className="py-3 px-4">Ruang Kelas</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
                       {timetables.map(slot => (
-                        <tr key={slot.id} className="hover:bg-slate-50 transition-colors">
-                          <td className="py-3 px-4 font-bold text-indigo-700">{slot.dayOfWeek}</td>
-                          <td className="py-3 px-4 font-mono font-medium text-slate-800 tabular-nums">
+                        <tr key={slot.id} className="hover:bg-[#f6f3eb]/40 dark:hover:bg-slate-800/40 transition-colors">
+                          <td className="py-3 px-4 font-mono font-bold text-indigo-950 dark:text-indigo-400">{slot.dayOfWeek}</td>
+                          <td className="py-3 px-4 font-mono font-medium text-stone-800 dark:text-slate-200 tabular-nums">
                             {slot.startTime} - {slot.endTime}
                           </td>
-                          <td className="py-3 px-4 font-medium text-slate-900">{slot.classroomName}</td>
-                          <td className="py-3 px-4 font-semibold text-slate-900">{slot.subjectName}</td>
-                          <td className="py-3 px-4 text-slate-700">{slot.teacherName}</td>
-                          <td className="py-3 px-4 text-slate-500 font-mono">{slot.roomName}</td>
+                          <td className="py-3 px-4 font-medium text-stone-900 dark:text-slate-100">{slot.classroomName}</td>
+                          <td className="py-3 px-4 font-semibold text-stone-900 dark:text-slate-100">{slot.subjectName}</td>
+                          <td className="py-3 px-4 text-stone-700 dark:text-slate-300">{slot.teacherName}</td>
+                          <td className="py-3 px-4 text-stone-500 dark:text-slate-400 font-mono">{slot.roomName}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -2197,50 +2409,52 @@ export default function App() {
               </div>
             )}
 
-            {/* VIEW: PRESENSI HARIAN */}
+            {/* VIEW: PRESENSI HARIAN (M07) */}
             {currentTab === 'attendance' && (
               <div className="space-y-4">
                 <div>
-                  <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                    Smart Attendance &amp; Kehadiran (M07)
+                  <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
+                    Smart Attendance &bull; Presensi Harian (M07)
                   </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Pencatatan kehadiran harian siswa per kelas dengan proteksi idempotensi double-scan.
+                  <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+                    Pencatatan kehadiran harian siswa per kelas dengan validasi idempotensi tanpa double-scan.
                   </p>
                 </div>
 
                 {attendanceSessions.length > 0 && (
-                  <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-xs space-y-4">
-                    <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-                      <div className="text-sm font-bold text-slate-900">
-                        {attendanceSessions[0].classroomName} · {attendanceSessions[0].date} ({attendanceSessions[0].sessionType})
+                  <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 p-5 shadow-xs space-y-4">
+                    <div className="flex items-center justify-between pb-3 border-b border-[#e8e3d8] dark:border-slate-800">
+                      <div className="text-sm font-serif font-bold text-stone-900 dark:text-slate-100">
+                        {attendanceSessions[0].classroomName} &bull; {attendanceSessions[0].date} ({attendanceSessions[0].sessionType})
                       </div>
-                      <span className="text-xs font-mono text-slate-500">{attendanceSessions[0].totalRecords} Siswa Terabsen</span>
+                      <span className="text-xs font-mono text-stone-500 dark:text-slate-400 bg-stone-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-stone-200 dark:border-slate-700">
+                        {attendanceSessions[0].totalRecords} Siswa Terabsen
+                      </span>
                     </div>
 
-                    <div className="divide-y divide-slate-100">
+                    <div className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
                       {students.map(student => (
                         <div key={student.id} className="py-3 flex items-center justify-between">
                           <div>
-                            <div className="font-semibold text-slate-900 text-xs">{student.fullName}</div>
-                            <div className="text-[11px] text-slate-400 font-mono">NIS: {student.nis}</div>
+                            <div className="font-semibold text-stone-900 dark:text-slate-100 text-xs">{student.fullName}</div>
+                            <div className="text-[11px] text-stone-400 dark:text-slate-500 font-mono">NIS: {student.nis}</div>
                           </div>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-2">
                             <button
                               onClick={() => handleCheckIn(attendanceSessions[0].id, student.id, 'HADIR')}
-                              className="px-2.5 py-1 text-[11px] font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded"
+                              className="px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 border border-emerald-300 dark:border-emerald-800 rounded-lg transition-colors cursor-pointer"
                             >
                               Hadir
                             </button>
                             <button
                               onClick={() => handleCheckIn(attendanceSessions[0].id, student.id, 'TERLAMBAT')}
-                              className="px-2.5 py-1 text-[11px] font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded"
+                              className="px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 border border-amber-300 dark:border-amber-800 rounded-lg transition-colors cursor-pointer"
                             >
                               Terlambat
                             </button>
                             <button
                               onClick={() => handleCheckIn(attendanceSessions[0].id, student.id, 'ALFA')}
-                              className="px-2.5 py-1 text-[11px] font-medium text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded"
+                              className="px-3 py-1.5 text-xs font-semibold text-rose-800 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 border border-rose-300 dark:border-rose-800 rounded-lg transition-colors cursor-pointer"
                             >
                               Alfa
                             </button>
@@ -2253,39 +2467,39 @@ export default function App() {
               </div>
             )}
 
-            {/* VIEW: PENILAIAN & RAPOR */}
+            {/* VIEW: PENILAIAN & RAPOR (M08) */}
             {currentTab === 'grading' && (
               <div className="space-y-6">
                 <div>
-                  <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                    Penilaian &amp; E-Rapor Digital (M08)
+                  <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
+                    Penilaian &bull; E-Rapor Digital (M08)
                   </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Pengelolaan asesmen formatif/sumatif Kurikulum Merdeka dan alur persetujuan rapor resmi.
+                  <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+                    Pengelolaan asesmen formatif/sumatif Kurikulum Merdeka dan alur persetujuan rapor resmi kepala sekolah.
                   </p>
                 </div>
 
-                <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-xs">
+                <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-hidden shadow-xs">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
+                      <tr className="bg-[#fdfbf7] dark:bg-[#101721] border-b border-[#e8e3d8] dark:border-slate-800 text-stone-500 dark:text-slate-400 font-mono font-semibold uppercase tracking-wider text-[10px]">
                         <th className="py-3 px-4">NIS</th>
                         <th className="py-3 px-4">Nama Siswa</th>
                         <th className="py-3 px-4">Rata-Rata Akhir</th>
                         <th className="py-3 px-4">Predikat Capaian</th>
-                        <th className="py-3 px-4">Status Rapor</th>
-                        <th className="py-3 px-4 text-right">Otorisasi</th>
+                        <th className="py-3 px-4">Status Dokumen</th>
+                        <th className="py-3 px-4 text-right">Otorisasi Resmi</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
                       {reportCards.map(rep => (
-                        <tr key={rep.id} className="hover:bg-slate-50 transition-colors">
-                          <td className="py-3 px-4 font-mono font-medium text-slate-800">{rep.studentNis}</td>
-                          <td className="py-3 px-4 font-semibold text-slate-900">{rep.studentName}</td>
-                          <td className="py-3 px-4 font-mono font-bold text-slate-900 tabular-nums">{rep.finalAverage}</td>
-                          <td className="py-3 px-4 font-medium text-slate-700">{rep.predicate}</td>
+                        <tr key={rep.id} className="hover:bg-[#f6f3eb]/40 dark:hover:bg-slate-800/40 transition-colors">
+                          <td className="py-3 px-4 font-mono font-medium text-stone-800 dark:text-slate-200">{rep.studentNis}</td>
+                          <td className="py-3 px-4 font-semibold text-stone-900 dark:text-slate-100">{rep.studentName}</td>
+                          <td className="py-3 px-4 font-mono font-bold text-stone-900 dark:text-slate-100 tabular-nums">{rep.finalAverage}</td>
+                          <td className="py-3 px-4 font-medium text-stone-700 dark:text-slate-300">{rep.predicate}</td>
                           <td className="py-3 px-4">
-                            <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[11px] font-medium border border-emerald-200">
+                            <span className="text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded text-[10px] font-mono font-bold border border-emerald-200 dark:border-emerald-800">
                               {rep.status}
                             </span>
                           </td>
@@ -2293,7 +2507,7 @@ export default function App() {
                             {rep.status === 'APPROVED' && (
                               <button
                                 onClick={() => handlePublishReportCard(rep.id)}
-                                className="px-2.5 py-1 text-[11px] font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded shadow-xs"
+                                className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs cursor-pointer"
                               >
                                 Terbitkan ke Wali
                               </button>
@@ -2301,12 +2515,14 @@ export default function App() {
                             {rep.status === 'DRAFT' && (
                               <button
                                 onClick={() => handleApproveReportCard(rep.id)}
-                                className="px-2.5 py-1 text-[11px] font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded shadow-xs"
+                                className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-xs cursor-pointer"
                               >
                                 Setujui Rapor
                               </button>
                             )}
-                            {rep.status === 'PUBLISHED' && <span className="text-[11px] text-emerald-600 font-medium">Sah &amp; Terkunci</span>}
+                            {rep.status === 'PUBLISHED' && (
+                              <span className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400">Sah &amp; Terkunci</span>
+                            )}
                           </td>
                         </tr>
                       ))}
@@ -2329,47 +2545,47 @@ export default function App() {
                       if (students.length > 0) setNewInvoiceForm(prev => ({ ...prev, studentId: students[0].id }));
                       setShowNewInvoiceModal(true);
                     }}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs transition-colors cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Terbitkan Tagihan Baru</span>
                   </button>
                 </div>
 
-                <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-xs">
+                <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-hidden shadow-xs">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
-                        <th className="py-3 px-4">No. Invoice</th>
-                        <th className="py-3 px-4">Siswa</th>
-                        <th className="py-3 px-4">Keterangan</th>
-                        <th className="py-3 px-4">Jumlah</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4 text-right">Aksi</th>
+                      <tr className="bg-[#fdfbf7] dark:bg-[#101721] border-b border-[#e8e3d8] dark:border-slate-800 text-stone-500 dark:text-slate-400 font-mono font-semibold uppercase tracking-wider text-[10px]">
+                        <th className="py-3 px-4">No. Tagihan</th>
+                        <th className="py-3 px-4">Nama Siswa</th>
+                        <th className="py-3 px-4">Keterangan Tagihan</th>
+                        <th className="py-3 px-4">Nominal Tagihan</th>
+                        <th className="py-3 px-4">Status Kas</th>
+                        <th className="py-3 px-4 text-right">Aksi Bayar</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
                       {invoices.map(invoice => (
-                        <tr key={invoice.id} className="hover:bg-slate-50 transition-colors">
-                          <td className="py-3 px-4 font-mono font-medium text-slate-800">{invoice.invoiceNumber}</td>
-                          <td className="py-3 px-4 font-semibold text-slate-900">{invoice.studentName}</td>
-                          <td className="py-3 px-4 text-slate-700">{invoice.title}</td>
-                          <td className="py-3 px-4 font-mono font-bold text-slate-900 tabular-nums">{formatIDR(invoice.amountDue)}</td>
+                        <tr key={invoice.id} className="hover:bg-[#f6f3eb]/40 dark:hover:bg-slate-800/40 transition-colors">
+                          <td className="py-3 px-4 font-mono font-medium text-indigo-950 dark:text-indigo-400 tabular-nums">{invoice.invoiceNumber}</td>
+                          <td className="py-3 px-4 font-semibold text-stone-900 dark:text-slate-100">{invoice.studentName}</td>
+                          <td className="py-3 px-4 text-stone-700 dark:text-slate-300">{invoice.title}</td>
+                          <td className="py-3 px-4 font-mono font-bold text-stone-900 dark:text-slate-100 tabular-nums">{formatIDR(invoice.amountDue)}</td>
                           <td className="py-3 px-4">
-                            <span className={`px-2 py-0.5 rounded text-[11px] font-medium border ${invoice.status === 'PAID' ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-amber-700 bg-amber-50 border-amber-200'}`}>
-                              {invoice.status === 'PAID' ? 'LUNAS' : 'BELUM LUNAS'}
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${invoice.status === 'PAID' ? 'text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800' : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'}`}>
+                              {invoice.status === 'PAID' ? 'LUNAS' : 'MENUNGGU PEMBAYARAN'}
                             </span>
                           </td>
                           <td className="py-3 px-4 text-right">
                             {invoice.status !== 'PAID' ? (
                               <button
                                 onClick={() => handlePayInvoice(invoice.id)}
-                                className="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-[11px] font-medium shadow-xs"
+                                className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold shadow-xs cursor-pointer transition-colors"
                               >
                                 Proses Bayar
                               </button>
                             ) : (
-                              <span className="text-slate-400 text-[11px]">Tercatat</span>
+                              <span className="text-emerald-700 dark:text-emerald-400 font-mono text-[11px] font-semibold">Tercatat Kas</span>
                             )}
                           </td>
                         </tr>
@@ -2617,16 +2833,18 @@ export default function App() {
 
       {/* Modal: Tambah Jadwal Pelajaran (with Clash Detection Alert) */}
       {showAddSlotModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 border border-slate-200">
-            <h2 className="text-base font-bold text-slate-900">Tambah Jadwal Pelajaran (M06)</h2>
-            <p className="text-xs text-slate-500 mt-0.5">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
+            <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">
+              Tambah Jadwal Pelajaran (M06)
+            </h2>
+            <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
               Mesin anti-bentrok akan otomatis memverifikasi ketersediaan guru dan ruangan.
             </p>
 
             {clashError && (
-              <div className="mt-3 p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs text-rose-800 flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <div className="mt-3 p-3 bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 rounded-xl text-xs text-rose-900 dark:text-rose-200 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-bold">Gagal Menyimpan Jadwal</div>
                   <div>{clashError}</div>
@@ -2636,11 +2854,11 @@ export default function App() {
 
             <form onSubmit={handleAddSlot} className="mt-4 space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Hari Belajar</label>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Hari Belajar</label>
                 <select
                   value={newSlotForm.dayOfWeek}
                   onChange={e => setNewSlotForm({ ...newSlotForm, dayOfWeek: e.target.value })}
-                  className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
                 >
                   <option value="SENIN">Senin</option>
                   <option value="SELASA">Selasa</option>
@@ -2653,33 +2871,33 @@ export default function App() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Waktu Mulai</label>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Waktu Mulai</label>
                   <input
                     type="time"
                     required
                     value={newSlotForm.startTime}
                     onChange={e => setNewSlotForm({ ...newSlotForm, startTime: e.target.value })}
-                    className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none font-mono"
+                    className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none font-mono"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Waktu Selesai</label>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Waktu Selesai</label>
                   <input
                     type="time"
                     required
                     value={newSlotForm.endTime}
                     onChange={e => setNewSlotForm({ ...newSlotForm, endTime: e.target.value })}
-                    className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none font-mono"
+                    className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none font-mono"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Mata Pelajaran</label>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Mata Pelajaran</label>
                 <select
                   value={newSlotForm.subjectId}
                   onChange={e => setNewSlotForm({ ...newSlotForm, subjectId: e.target.value })}
-                  className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
                 >
                   {subjects.map(s => (
                     <option key={s.id} value={s.id}>{s.name} ({s.code})</option>
@@ -2688,27 +2906,27 @@ export default function App() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Ruangan</label>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Ruangan</label>
                 <input
                   type="text"
                   required
                   value={newSlotForm.roomName}
                   onChange={e => setNewSlotForm({ ...newSlotForm, roomName: e.target.value })}
-                  className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
                 />
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#e8e3d8] dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowAddSlotModal(false)}
-                  className="px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition-colors"
+                  className="px-3.5 py-2 text-xs font-semibold text-stone-600 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-slate-800 rounded-xl transition-colors cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors"
+                  className="px-4 py-2 text-xs font-bold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-xl shadow-xs transition-colors cursor-pointer"
                 >
                   Validasi &amp; Simpan
                 </button>
@@ -2720,41 +2938,41 @@ export default function App() {
 
       {/* Modal: Enroll Student */}
       {showAddStudentModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 border border-slate-200">
-            <h2 className="text-base font-bold text-slate-900">Daftarkan Siswa Baru (SIS)</h2>
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
+            <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">Daftarkan Siswa Baru (SIS)</h2>
             <form onSubmit={handleEnrollStudent} className="mt-4 space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Nomor Induk Siswa (NIS) *</label>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Nomor Induk Siswa (NIS) *</label>
                 <input
                   type="text"
                   required
                   value={newStudentForm.nis}
                   onChange={e => setNewStudentForm({ ...newStudentForm, nis: e.target.value })}
-                  className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-600"
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap Siswa *</label>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Nama Lengkap Siswa *</label>
                 <input
                   type="text"
                   required
                   value={newStudentForm.fullName}
                   onChange={e => setNewStudentForm({ ...newStudentForm, fullName: e.target.value })}
-                  className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-indigo-600"
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
                 />
               </div>
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#e8e3d8] dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setShowAddStudentModal(false)}
-                  className="px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
+                  className="px-3.5 py-2 text-xs font-semibold text-stone-600 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs"
+                  className="px-4 py-2 text-xs font-bold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-xl shadow-xs cursor-pointer"
                 >
                   Simpan Siswa
                 </button>
@@ -2764,20 +2982,24 @@ export default function App() {
         </div>
       )}
 
-      {/* Footer */}
+      {/* Modern Academic Footer */}
       <footer
-        className={`transition-all duration-300 bg-white border-t border-slate-200 py-4 px-6 text-xs text-slate-500 mb-14 lg:mb-0 ${
+        className={`transition-all duration-300 bg-white dark:bg-[#141c28] border-t border-[#e8e3d8] dark:border-slate-800 py-4 px-6 text-xs text-stone-500 dark:text-slate-400 mb-14 lg:mb-0 ${
           isSidebarCollapsed ? 'lg:pl-24' : 'lg:pl-72'
         }`}
       >
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
-          <div>
-            Edumora v1.0 · The Complete Education Operating System · Sesuai Ketentuan UU PDP &amp; Standar SaaS Multi-Tenant
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2">
+            <span className="font-serif font-bold text-stone-900 dark:text-slate-100">EDUMORA</span>
+            <span>&bull;</span>
+            <span>The Complete Education Operating System &bull; Standar UU PDP No. 27/2022</span>
           </div>
-          <div className="flex items-center gap-4 text-slate-400">
-            <span>Fase 0 s/d 8 Terverifikasi (68 Automated Tests)</span>
-            <span>·</span>
-            <span>50 Modul Master Terdaftar &amp; Aktif</span>
+          <div className="flex items-center gap-3 text-stone-400 dark:text-slate-500 font-mono text-[11px]">
+            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">68 Automated Tests Passed</span>
+            <span>&bull;</span>
+            <span>50 Modul Master Aktif</span>
+            <span>&bull;</span>
+            <span className="text-indigo-700 dark:text-indigo-400 font-semibold">PWA Offline Ready (M49)</span>
           </div>
         </div>
       </footer>

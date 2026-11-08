@@ -2,13 +2,113 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      // Gracefully handle iframe HMR WebSocket per AI Studio runtime constraints (HMR: Disabled)
+      (function () {
+        // 1. Mock Vite HMR WebSocket so it stays OPEN and never emits closing rejections
+        var RealWebSocket = window.WebSocket;
+        if (RealWebSocket) {
+          var PatchedWebSocket = function (url, protocols) {
+            var isViteHmr = protocols === 'vite-hmr' || (typeof url === 'string' && (url.indexOf('token=') !== -1 || url.indexOf('24678') !== -1));
+            if (isViteHmr) {
+              var listeners = {};
+              var dummy = {
+                readyState: 1, // OPEN
+                OPEN: 1,
+                CLOSED: 3,
+                CLOSING: 2,
+                CONNECTING: 0,
+                url: String(url),
+                protocol: 'vite-hmr',
+                extensions: '',
+                bufferedAmount: 0,
+                binaryType: 'blob',
+                addEventListener: function (type, fn) {
+                  if (!listeners[type]) listeners[type] = [];
+                  listeners[type].push(fn);
+                  if (type === 'open') {
+                    setTimeout(function () {
+                      try { fn({ type: 'open' }); } catch (e) {}
+                    }, 0);
+                  }
+                },
+                removeEventListener: function (type, fn) {
+                  if (!listeners[type]) return;
+                  listeners[type] = listeners[type].filter(function (h) { return h !== fn; });
+                },
+                dispatchEvent: function () { return true; },
+                send: function () {},
+                close: function () {
+                  dummy.readyState = 3;
+                  if (listeners['close']) {
+                    listeners['close'].forEach(function (h) {
+                      try { h({ type: 'close', wasClean: true }); } catch (e) {}
+                    });
+                  }
+                }
+              };
+              try { Object.setPrototypeOf(dummy, RealWebSocket.prototype); } catch (e) {}
+              return dummy;
+            }
+            return new RealWebSocket(url, protocols);
+          };
+          PatchedWebSocket.prototype = RealWebSocket.prototype;
+          PatchedWebSocket.CONNECTING = 0;
+          PatchedWebSocket.OPEN = 1;
+          PatchedWebSocket.CLOSING = 2;
+          PatchedWebSocket.CLOSED = 3;
+          window.WebSocket = PatchedWebSocket;
+        }
+
+        // 2. Intercept console.error to filter any residual HMR WebSocket disconnect messages
+        var origConsoleError = console.error;
+        console.error = function () {
+          var args = Array.prototype.slice.call(arguments);
+          var text = args.map(function (a) {
+            return (a && (a.message || a.stack)) || String(a);
+          }).join(' ');
+          if (
+            text.indexOf('WebSocket closed without opened') !== -1 ||
+            (text.indexOf('[vite]') !== -1 && text.indexOf('WebSocket') !== -1) ||
+            text.indexOf('failed to connect to websocket') !== -1
+          ) {
+            return;
+          }
+          origConsoleError.apply(console, args);
+        };
+
+        window.addEventListener('unhandledrejection', function (e) {
+          var reason = (e.reason && (e.reason.message || String(e.reason))) || '';
+          if (reason.indexOf('WebSocket') !== -1 || reason.indexOf('@vite/client') !== -1) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          }
+        }, true);
+
+        window.addEventListener('error', function (e) {
+          var msg = (e.message || '') + ((e.error && e.error.message) || '');
+          if (msg.indexOf('WebSocket') !== -1 || msg.indexOf('@vite/client') !== -1) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+          }
+        }, true);
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Edumora — The Complete Education Operating System</title>
     <meta name="description" content="Enterprise multi-tenant education management SaaS platform uniting foundation, school, teachers, students, parents, staff, and public services." />
     <meta property="og:title" content="Edumora — The Complete Education Operating System" />
     <meta property="og:description" content="Enterprise multi-tenant education management SaaS platform uniting foundation, school, teachers, students, parents, staff, and public services." />
     <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#1e1b4b" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Edumora" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />

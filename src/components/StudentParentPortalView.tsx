@@ -211,43 +211,43 @@ export default function StudentParentPortalView({
   return (
     <div className="space-y-6">
       {/* Header and Sub-navigation */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#e8e3d8] dark:border-slate-800 pb-4">
         <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900">
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-academic-heading">
             Portal Pengalaman Pengguna (M21, M22, M29 &amp; M47)
           </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Portal mandiri untuk Siswa, Wali Murid, dan Asisten Pedagogis AI Kurikulum Merdeka.
           </p>
         </div>
 
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex items-center gap-2 self-start sm:self-auto overflow-x-auto no-scrollbar">
           <button
             onClick={() => setActiveTab('parent_view')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors border ${
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors border cursor-pointer touch-target ${
               activeTab === 'parent_view'
-                ? 'bg-indigo-600 text-white border-indigo-600'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                ? 'bg-indigo-950 dark:bg-indigo-600 text-white border-indigo-950 dark:border-indigo-600 shadow-xs'
+                : 'bg-white dark:bg-[#141c28] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             Portal Orang Tua (M21)
           </button>
           <button
             onClick={() => setActiveTab('student_view')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors border ${
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors border cursor-pointer touch-target ${
               activeTab === 'student_view'
-                ? 'bg-indigo-600 text-white border-indigo-600'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                ? 'bg-indigo-950 dark:bg-indigo-600 text-white border-indigo-950 dark:border-indigo-600 shadow-xs'
+                : 'bg-white dark:bg-[#141c28] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             Portal Siswa (M22)
           </button>
           <button
             onClick={() => setActiveTab('ai_advisor')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors border flex items-center gap-1.5 ${
+            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors border flex items-center gap-1.5 cursor-pointer touch-target ${
               activeTab === 'ai_advisor'
-                ? 'bg-indigo-600 text-white border-indigo-600'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                ? 'bg-indigo-950 dark:bg-indigo-600 text-white border-indigo-950 dark:border-indigo-600 shadow-xs'
+                : 'bg-white dark:bg-[#141c28] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
             }`}
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
@@ -275,44 +275,44 @@ export default function StudentParentPortalView({
                   return (
                     <div key={child.id} className="space-y-6">
                       {/* Identity & Status Strip */}
-                      <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                      <div className="bg-white dark:bg-[#141c28] rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-academic flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
                         <div className="flex items-center gap-4">
-                          <div className="w-14 h-14 rounded-full bg-indigo-50 border border-indigo-200 flex items-center justify-center text-indigo-700 font-bold text-xl">
+                          <div className="w-14 h-14 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center text-indigo-700 dark:text-indigo-400 font-bold text-xl">
                             {child.fullName.charAt(0)}
                           </div>
                           <div>
                             <div className="flex items-center gap-2">
-                              <h2 className="text-lg font-bold text-slate-900">{child.fullName}</h2>
-                              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                              <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">{child.fullName}</h2>
+                              <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
                                 Siswa Aktif
                               </span>
                             </div>
-                            <div className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-3">
-                              <span className="font-mono">NIS: {child.nis}</span>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 flex flex-wrap items-center gap-3">
+                              <span className="font-mono tabular-nums">NIS: {child.nis}</span>
                               <span>·</span>
-                              <span className="font-mono">NISN: {child.nisn}</span>
+                              <span className="font-mono tabular-nums">NISN: {child.nisn}</span>
                               <span>·</span>
                               <span>Kelas: {classroom?.name || 'Kelas 5-A'}</span>
                             </div>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-4 bg-slate-50 p-3.5 rounded-lg border border-slate-200 w-full md:w-auto">
+                        <div className="flex items-center gap-4 bg-slate-50 dark:bg-slate-900/40 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 w-full md:w-auto">
                           <div>
-                            <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                               Presensi Hari Ini
                             </div>
-                            <div className="text-sm font-bold text-emerald-600 mt-0.5 flex items-center gap-1.5">
+                            <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center gap-1.5">
                               <CheckCircle2 className="w-4 h-4" />
                               <span>Hadir di Sekolah (07:12 WIB)</span>
                             </div>
                           </div>
-                          <div className="h-8 w-px bg-slate-200" />
+                          <div className="h-8 w-px bg-slate-200 dark:bg-slate-800" />
                           <div>
-                            <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
                               Rata-Rata Rapor
                             </div>
-                            <div className="text-sm font-bold text-slate-900 mt-0.5 font-mono">
+                            <div className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-0.5 font-mono tabular-nums">
                               {reportCard?.averageScore ? `${reportCard.averageScore}/100 (${reportCard.predicate})` : '88.5 / Amat Baik'}
                             </div>
                           </div>

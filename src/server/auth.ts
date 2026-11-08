@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { db, User, Membership } from './db.ts';
+import { db, type User, type Membership } from './db.ts';
 
 export interface AuthContext {
   user: User;

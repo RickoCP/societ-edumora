@@ -1,4 +1,5 @@
 import express from 'express';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { apiRouter } from './src/server/api.ts';
@@ -9,6 +10,7 @@ const __dirname = path.dirname(__filename);
 async function startServer() {
   const app = express();
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+  const httpServer = http.createServer(app);
 
   // Body parser
   app.use(express.json({ limit: '10mb' }));
@@ -35,16 +37,19 @@ async function startServer() {
   // Mount API Router under /api/v1
   app.use('/api/v1', apiRouter);
 
-  // Development vs Production serving
-  const isProduction = process.env.NODE_ENV === 'production';
+  // Serve static assets from public/ (PWA manifest, icons, service worker)
+  app.use(express.static(path.resolve(__dirname, 'public')));
+
+  // Development vs Production serving (Cloud Run injects K_SERVICE)
+  const isProduction = process.env.NODE_ENV === 'production' || process.env.K_SERVICE !== undefined;
 
   if (!isProduction) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== 'true',
-        watch: process.env.DISABLE_HMR === 'true' ? null : {},
+        hmr: false,
+        watch: null,
       },
       appType: 'spa',
     });
@@ -57,7 +62,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`[Edumora Core] Server listening at http://0.0.0.0:${PORT}`);
   });
 }
