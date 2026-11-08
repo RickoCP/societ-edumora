@@ -1,0 +1,6 @@
+{
+  "name": "Edumora — The Complete Education Operating System",
+  "description": "Enterprise multi-tenant education management SaaS platform uniting foundation, school, teachers, students, parents, staff, and public services.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
