@@ -33,6 +33,11 @@ try{
  await request('/parent-portal/my-children',403,student);
  const children=await request('/parent-portal/my-children',200,parent);assert(children.children.every((c:any)=>c.child.id==='std_001'));
  const self=await request('/student-portal/me',200,student);assert.equal(self.student.id,'std_001');assert(self.cbtExams.every((e:any)=>!e.token));
+ const parentPlan=db.plans.find(p=>p.code===db.tenants.find(t=>t.id==='tnt_yayasan_nusantara')?.tier)!;
+ const originalModules=[...parentPlan.modules];parentPlan.modules=originalModules.filter(m=>!['M12','M14','M21'].includes(m));
+ await request('/parent-portal/my-children',403,parent);
+ const restrictedStudent=await request('/student-portal/me',200,student);assert.equal(restrictedStudent.wallet,null);assert.equal(restrictedStudent.card,null);
+ parentPlan.modules=originalModules;
  await request(own+'/hr/leave-requests/does-not-exist/approve',404,a,{status:'APPROVED'});
  await request(own+'/students',400,a,{nis:'NEW',fullName:'Invalid reference',gender:'L',classroomId:'cls_mandiri_10a'});
  await request(other+'/wallets/std_mandiri_001/topup',403,a,{amount:1000});

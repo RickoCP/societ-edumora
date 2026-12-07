@@ -80,8 +80,8 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
   if(!demoMode() && req.method!=='GET' && (['wallets','canteen','integrations','broadcasts'].includes(segment)||path.endsWith('/pay'))){deny(res,503,'INTEGRATION_NOT_CONFIGURED','Integrasi produksi belum tersedia; tidak ada transaksi simulasi.');return false;}
   return true;
  }
- if(path.startsWith('/student-portal/')){if(auth.role==='STUDENT')return true;}
- else if(path.startsWith('/parent-portal/')){if(auth.role==='PARENT_GUARDIAN')return true;}
+ if(path.startsWith('/student-portal/')){if(auth.role==='STUDENT'&&planFor(auth.tenantId).modules.includes('M22'))return true;}
+ else if(path.startsWith('/parent-portal/')){const modules=planFor(auth.tenantId).modules;if(auth.role==='PARENT_GUARDIAN'&&modules.includes('M21')&&(!path.includes('/wallet/')||modules.includes('M12'))&&(!path.includes('/invoices/')||modules.includes('M11')))return true;}
  else if(path.startsWith('/ai/')){if(['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','TEACHER','HOMEROOM_TEACHER'].includes(auth.role)&&planFor(auth.tenantId).modules.includes('M29'))return true;}
  else if(path==='/schools')return true;
  deny(res,403,'FORBIDDEN','Akses ditolak.');return false;

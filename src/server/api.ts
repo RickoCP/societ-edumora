@@ -2191,6 +2191,7 @@ apiRouter.post('/schools/:schoolId/integrations/:connectorId/sync', requireAuth,
 // M22: Student Portal Me
 apiRouter.get('/student-portal/me', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
+  const enabled=(module:string)=>planFor(auth.tenantId).modules.includes(module);
   const student = db.students.find(s => s.userId === auth.user.id && ownsStudent(auth,s.id));
   if (!student) {
     return res.status(404).json({ error: { code: 'STUDENT_NOT_FOUND', message: 'Data siswa tidak ditemukan.' } });
@@ -2211,20 +2212,20 @@ apiRouter.get('/student-portal/me', requireAuth, (req: Request, res: Response) =
       student,
       school,
       classroom,
-      wallet,
-      card,
+      wallet: enabled('M12')?wallet:null,
+      card: enabled('M14')?card:null,
       attendanceStats: {
-        total: attendance.length || 1,
-        present: attendance.filter(a => a.status === 'HADIR').length || 1,
-        attendanceRate: 100,
+        total: enabled('M07')?attendance.length:0,
+        present: enabled('M07')?attendance.filter(a => a.status === 'HADIR').length:0,
+        attendanceRate: enabled('M07')&&attendance.length?Math.round(attendance.filter(a => a.status === 'HADIR').length*100/attendance.length):0,
       },
-      schedule: db.timetableSlots.filter(t => t.classroomId === student.classroomId),
-      assignments: assignments.map(a => {
+      schedule: enabled('M06')?db.timetableSlots.filter(t => t.classroomId === student.classroomId):[],
+      assignments: (enabled('M09')?assignments:[]).map(a => {
         const sub = mySubmissions.find(s => s.assignmentId === a.id);
         return { ...a, submission: sub || null };
       }),
-      cbtExams: exams,
-      reportCard: reportCards.find(r => r.status === 'PUBLISHED') || null,
+      cbtExams: enabled('M10')?exams:[],
+      reportCard: enabled('M08')?reportCards.find(r => r.status === 'PUBLISHED') || null:null,
     },
   });
 });
@@ -2232,6 +2233,7 @@ apiRouter.get('/student-portal/me', requireAuth, (req: Request, res: Response) =
 // M21: Parent Portal My Children
 apiRouter.get('/parent-portal/my-children', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
+  const enabled=(module:string)=>planFor(auth.tenantId).modules.includes(module);
   const guardian = db.guardians.find(g => g.userId === auth.user.id && g.tenantId === auth.tenantId);
   if (!guardian) return deny(res,404,'GUARDIAN_NOT_FOUND','Data wali tidak ditemukan.');
 
@@ -2250,15 +2252,15 @@ apiRouter.get('/parent-portal/my-children', requireAuth, (req: Request, res: Res
     return {
       child,
       classroom,
-      invoices,
-      wallet,
-      card,
+      invoices: enabled('M11')?invoices:[],
+      wallet: enabled('M12')?wallet:null,
+      card: enabled('M14')?card:null,
       attendanceSummary: {
-        totalDays: attendance.length || 1,
-        present: attendance.filter(a => a.status === 'HADIR').length || 1,
-        rate: 100,
+        totalDays: enabled('M07')?attendance.length:0,
+        present: enabled('M07')?attendance.filter(a => a.status === 'HADIR').length:0,
+        rate: enabled('M07')&&attendance.length?Math.round(attendance.filter(a => a.status === 'HADIR').length*100/attendance.length):0,
       },
-      reportCard,
+      reportCard: enabled('M08')?reportCard:null,
     };
   });
 
