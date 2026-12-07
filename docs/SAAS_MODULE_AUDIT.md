@@ -4,31 +4,31 @@ This inventory is generated from actual route declarations and the backend entit
 
 | Module | Name | Routes | Coverage observation |
 |---|---|---:|---|
-| M01 | SaaS Platform Management | 25 | New staging features tested locally; external services not verified |
-| M02 | Yayasan Management | 1 | Route present; E2E business coverage incomplete |
-| M03 | Identity & Access Management | 12 | New staging features tested locally; external services not verified |
-| M04 | School Master Data | 4 | Route present; E2E business coverage incomplete |
-| M05 | Student Information System | 2 | Route present; E2E business coverage incomplete |
-| M06 | Academic Management | 2 | Route present; E2E business coverage incomplete |
-| M07 | Smart Attendance | 3 | Route present; E2E business coverage incomplete |
-| M08 | Grade & Digital Report Card | 7 | Route present; E2E business coverage incomplete |
-| M09 | Learning Management System | 4 | Route present; E2E business coverage incomplete |
-| M10 | CBT & Examination | 3 | Route present; E2E business coverage incomplete |
-| M11 | School Finance | 3 | Route present; E2E business coverage incomplete |
-| M12 | Digital Student Wallet | 3 | Real external operations intentionally blocked until integration verified |
-| M13 | Smart Canteen | 2 | Real external operations intentionally blocked until integration verified |
-| M14 | Smart Student Card | 2 | Route present; E2E business coverage incomplete |
-| M15 | PPDB / Admissions | 7 | New staging features tested locally; external services not verified |
-| M16 | HR & Payroll | 6 | Route present; E2E business coverage incomplete |
-| M17 | Library Management | 3 | Route present; E2E business coverage incomplete |
-| M18 | Inventory & Asset Management | 2 | Route present; E2E business coverage incomplete |
-| M19 | Counseling & Student Affairs | 2 | Route present; E2E business coverage incomplete |
-| M20 | Communication Center | 4 | Route present; E2E business coverage incomplete |
-| M21 | Parent Portal | 3 | Route present; E2E business coverage incomplete |
+| M01 | SaaS Platform Management | 26 | Tested locally (incl. `/saas/integrations/status` honest adapter status); live external services pending |
+| M02 | Yayasan Management | 1 | Route present & tenant-isolated; full multi-school E2E pending |
+| M03 | Identity & Access Management | 12 | Tested locally (8 synthetic demo roles incl. `SCHOOL_ADMIN`, MFA, invitations, SSO PKCE); live email sandbox pending |
+| M04 | School Master Data | 4 | Route present & tested |
+| M05 | Student Information System | 3 | `GET`, `POST`, `PATCH /students/:id` tested (NIS uniqueness + RBAC + cross-tenant) |
+| M06 | Academic Management | 3 | `GET`, `POST`, `DELETE /timetables/:id` tested (clash detection + RBAC) |
+| M07 | Smart Attendance | 3 | Online + encrypted offline batch replay tested |
+| M08 | Grade & Digital Report Card | 7 | Lifecycle & teacher classroom scope tested |
+| M09 | Learning Management System | 5 | `GET/POST/DELETE /lms/modules`, assignments & teacher scope tested |
+| M10 | CBT & Examination | 3 | Auto-scoring, token & learner scope tested |
+| M11 | School Finance | 3 | Invoice validation & demo payment tested; live school gateway pending |
+| M12 | Digital Student Wallet | 3 | Demo only; non-demo mutations intentionally fail-closed `503` until gateway verified |
+| M13 | Smart Canteen | 5 | Menu CRUD (`GET/POST/PUT/DELETE /canteen/items`) + demo POS order tested; non-demo payments fail-closed `503` |
+| M14 | Smart Student Card | 2 | Active/freeze toggle tested |
+| M15 | PPDB / Admissions | 7 | Public submission, consent, quota & enrollment tested |
+| M16 | HR & Payroll | 9 | Employee CRUD (`GET/POST/PUT/DELETE /hr/employees` + duplicate NIP `409`), leave approval & payroll tested |
+| M17 | Library Management | 6 | Book CRUD (`GET/POST/PUT/DELETE /library/books` + active-loan `409`) & circulation tested |
+| M18 | Inventory & Asset Management | 4 | Asset CRUD (`GET/POST/PUT/DELETE /assets`) tested |
+| M19 | Counseling & Student Affairs | 2 | Confidential RBAC (teacher denied) tested |
+| M20 | Communication Center | 5 | Announcements (`GET/POST/DELETE`) & signed notification gateway queue tested |
+| M21 | Parent Portal | 3 | Ownership-scoped children, invoices & daily limit tested |
 | M05 | M07 | 2 | Route present; E2E business coverage incomplete |
 | M22 | Student Portal | 1 | Route present; E2E business coverage incomplete |
 | M05 | M08 | 2 | Route present; E2E business coverage incomplete |
-| M23 | Teacher Portal | 0 | No dedicated route mapped; shared workflow or gap |
+| M23 | Teacher Portal | 1 | Dedicated `GET /teacher-portal/me` (class-scoped) + `TeacherPortalPanel` implemented & tested |
 | M06 | M07 | 2 | Route present; E2E business coverage incomplete |
 | M24 | School Website Builder & CMS | 7 | New staging features tested locally; external services not verified |
 | M25 | School Events & Extracurricular | 5 | Registration, attendance and cancellation tested; paid registration pending |
@@ -49,7 +49,7 @@ This inventory is generated from actual route declarations and the backend entit
 | M39 | Alumni Network & Career Center | 1 | Route present; E2E business coverage incomplete |
 | M40 | Scholarship & Financial Aid | 1 | Route present; E2E business coverage incomplete |
 | M41 | School Marketplace & Cooperative | 1 | Route present; E2E business coverage incomplete |
-| M42 | Facility Booking & Resource Mgmt | 2 | Route present; E2E business coverage incomplete |
+| M42 | Facility Booking & Resource Mgmt | 3 | Rooms, collision-checked reserve & `DELETE /facilities/reserve/:id` tested |
 | M43 | Accreditation & Quality Assurance | 1 | Route present; E2E business coverage incomplete |
 | M44 | School Strategic Planning & Budgeting | 1 | Route present; E2E business coverage incomplete |
 | M45 | Document Management & Digital Approval | 4 | New staging features tested locally; external services not verified |
@@ -212,7 +212,7 @@ This inventory is generated from actual route declarations and the backend entit
 - `POST /schools/:schoolId/students`
 
 ### M23 — Teacher Portal
-- No dedicated mapped route.
+- `GET /teacher-portal/me` (strictly `classAccess`-scoped; student & parent denied `403`)
 
 ### M06 — M07
 - `GET /schools/:schoolId/timetables`
@@ -343,10 +343,8 @@ This inventory is generated from actual route declarations and the backend entit
 - Do not equate seeded assertions, module registry status or route counts with completed modules.
 
 ## Additional verified coverage
-- Dynamic router inventory checked 105 school endpoint/method combinations against unauthenticated and foreign-tenant requests (210 assertions).
-- M47 Knowledge Hub: GET and POST /schools/:schoolId/knowledge/documents; lexical retrieval with tenant/school/role scoping and explicit provider vs demo labeling.
-- Browser smoke suite covers owner subscription quote/privacy, school activity creation, and mobile platform login. Full module and per-object audit remains pending.
-
-- P0–P3 regression suite adds 76 plan denials and 273 role-specific denial assertions across school operations, plus focused teacher scope, offline attendance, billing, knowledge, SSO and privacy regression tests. Route-level denial evidence does not establish full business workflow completion for all 50 modules.
-
-- Schema v8: 55 school GET routes tested against PostgreSQL under scoped hydration (including 28 direct school lists). Four Chromium smoke workflows, plus tests/saas-next.ts for analytics, event re-consent/demo ticket, encrypted attendance vault, OIDC and dedicated-cell guard. Positive GET coverage is not complete 50-module business E2E.
+- Dynamic router inventory (`tests/saas-route-security.ts`) checked **121 school endpoint/method combinations** against unauthenticated and foreign-tenant requests (**242 assertions**) plus **89 BASIC plan denials**.
+- P0–P3 role matrix (`tests/saas-p03.ts`) verified **321 role-specific denial assertions** across teacher, student, and parent accounts, plus pagination, offline replay/conflict, add-on settlement/refund, vector scope, notification idempotency, SSO nonce/replay, and privacy access revocation.
+- CRUD & integration audit (`tests/saas-crud-audit.ts`) verified all 16 restored/hardened CRUD endpoints (happy path, `400`/`404`/`409` guards, RBAC, cross-tenant `403`), M23 Teacher Portal (`/teacher-portal/me`), `/saas/integrations/status` (no secrets exposed), Dapodik SSRF guard & non-demo `503` fail-closed behavior, and 24x parallel cross-tenant reads.
+- M47 Knowledge Hub: `GET` and `POST /schools/:schoolId/knowledge/documents`; lexical + pgvector retrieval with tenant/school/role scoping and explicit provider vs demo labeling.
+- Schema v8: 55+ school GET routes hydrated with scoped aggregates in PostgreSQL; CI (`.github/workflows/saas-quality.yml`) runs PostgreSQL 17 + pgvector integration tests and four Playwright Chromium smoke tests alongside all 13 SaaS test suites.

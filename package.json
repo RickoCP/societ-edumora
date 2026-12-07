@@ -4,7 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "node server.ts",
+    "dev": "EDUMORA_DEMO_MODE=${EDUMORA_DEMO_MODE:-true} node server.ts",
     "build": "vite build",
     "start": "node server.ts",
     "preview": "vite preview",

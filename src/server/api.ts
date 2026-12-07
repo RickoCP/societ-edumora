@@ -19,6 +19,7 @@ import {attachMediaRoutes} from './media.ts';
 import {attachPublicSite} from './public-site.ts';
 import {attachIdentityRoutes,checkMfa} from './identity.ts';
 import { attachSaaSRoutes } from './saas.ts';
+import { dapodikConfig, syncDapodikSchool } from './integrations-status.ts';
 
 export const apiRouter = Router();
 
@@ -329,6 +330,45 @@ apiRouter.get('/schools/:schoolId/students', requireAuth, (req: Request, res: Re
   });
 
   return res.json({ data: enriched });
+});
+
+apiRouter.patch('/schools/:schoolId/students/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const student = db.students.find(s => s.id === id && s.schoolId === schoolId && s.tenantId === auth.tenantId);
+  if (!student) return deny(res, 404, 'NOT_FOUND', 'Data siswa tidak ditemukan.');
+
+  const parsed = z.object({
+    fullName: z.string().trim().min(2).max(120).optional(),
+    nis: z.string().trim().min(1).max(40).optional(),
+    nisn: z.string().trim().max(40).optional(),
+    gender: z.enum(['L', 'P']).optional(),
+    classroomId: z.string().min(1).optional(),
+    status: z.enum(['ACTIVE', 'GRADUATED', 'TRANSFERRED', 'INACTIVE']).optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return deny(res, 400, 'INVALID_INPUT', 'Data pembaruan siswa tidak valid.');
+
+  if (parsed.data.nis && parsed.data.nis !== student.nis) {
+    if (db.students.some(s => s.schoolId === schoolId && s.nis === parsed.data.nis && s.id !== student.id)) {
+      return deny(res, 409, 'DUPLICATE_NIS', `NIS ${parsed.data.nis} sudah terdaftar di sekolah ini.`);
+    }
+  }
+  if (parsed.data.classroomId && !db.classrooms.some(c => c.id === parsed.data.classroomId && c.schoolId === schoolId && c.tenantId === auth.tenantId)) {
+    return deny(res, 400, 'INVALID_CLASSROOM', 'Kelas tujuan tidak valid.');
+  }
+
+  Object.assign(student, parsed.data);
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'STUDENT_UPDATED',
+    resource: 'student',
+    resourceId: student.id,
+    details: { fields: Object.keys(parsed.data) },
+  });
+  return res.json({ data: student });
 });
 
 apiRouter.post('/schools/:schoolId/students', requireAuth, (req: Request, res: Response) => {
@@ -780,6 +820,25 @@ apiRouter.post('/schools/:schoolId/timetables', requireAuth, (req: Request, res:
   return res.status(201).json({ data: newSlot });
 });
 
+apiRouter.delete('/schools/:schoolId/timetables/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const idx = db.timetableSlots.findIndex(s => s.id === id && s.schoolId === schoolId && s.tenantId === auth.tenantId);
+  if (idx === -1) return deny(res, 404, 'NOT_FOUND', 'Jadwal tidak ditemukan.');
+  const [removed] = db.timetableSlots.splice(idx, 1);
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'TIMETABLE_SLOT_DELETED',
+    resource: 'timetable',
+    resourceId: removed.id,
+    details: { dayOfWeek: removed.dayOfWeek, startTime: removed.startTime },
+  });
+  return res.json({ data: { id: removed.id, deleted: true } });
+});
+
 // -------------------------------------------------------------
 // 10. ASSESSMENTS, GRADES & DIGITAL REPORT CARDS (M08)
 // -------------------------------------------------------------
@@ -1030,6 +1089,25 @@ apiRouter.post('/schools/:schoolId/lms/modules', requireAuth, (req: Request, res
   return res.status(201).json({ data: newModule });
 });
 
+apiRouter.delete('/schools/:schoolId/lms/modules/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const idx = db.courseModules.findIndex(m => m.id === id && m.schoolId === schoolId && m.tenantId === auth.tenantId);
+  if (idx === -1) return deny(res, 404, 'NOT_FOUND', 'Modul pembelajaran tidak ditemukan.');
+  const [removed] = db.courseModules.splice(idx, 1);
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'LMS_MODULE_DELETED',
+    resource: 'courseModule',
+    resourceId: removed.id,
+    details: { title: removed.title },
+  });
+  return res.json({ data: { id: removed.id, deleted: true } });
+});
+
 apiRouter.get('/schools/:schoolId/lms/assignments', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
   const { schoolId } = req.params;
@@ -1242,6 +1320,25 @@ apiRouter.post('/schools/:schoolId/announcements', requireAuth, (req: Request, r
 
   db.announcements.unshift(newAnc);
   return res.status(201).json({ data: newAnc });
+});
+
+apiRouter.delete('/schools/:schoolId/announcements/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const idx = db.announcements.findIndex(a => a.id === id && a.schoolId === schoolId && a.tenantId === auth.tenantId);
+  if (idx === -1) return deny(res, 404, 'NOT_FOUND', 'Pengumuman tidak ditemukan.');
+  const [removed] = db.announcements.splice(idx, 1);
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'ANNOUNCEMENT_DELETED',
+    resource: 'announcement',
+    resourceId: removed.id,
+    details: { title: removed.title },
+  });
+  return res.json({ data: { id: removed.id, deleted: true } });
 });
 
 apiRouter.get('/schools/:schoolId/broadcasts',requireAuth,async(req,res,next)=>{
@@ -1686,6 +1783,64 @@ apiRouter.get('/schools/:schoolId/canteen/items',requireAuth,async(req,res,next)
  try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'canteenItems',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
+apiRouter.post('/schools/:schoolId/canteen/items', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  const parsed = z.object({
+    name: z.string().trim().min(2).max(120),
+    price: z.coerce.number().int().min(500).max(10000000),
+    stock: z.coerce.number().int().min(0).max(100000),
+    category: z.enum(['FOOD', 'BEVERAGE', 'DRINK', 'SNACK']).default('SNACK'),
+    isAvailable: z.boolean().optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return deny(res, 400, 'INVALID_INPUT', 'Data menu kantin tidak valid.');
+  const normalizedCategory: 'FOOD' | 'BEVERAGE' | 'SNACK' = parsed.data.category === 'DRINK' ? 'BEVERAGE' : parsed.data.category;
+  const item = {
+    id: `cit_${crypto.randomUUID()}`,
+    tenantId: auth.tenantId,
+    schoolId,
+    name: parsed.data.name,
+    price: parsed.data.price,
+    stock: parsed.data.stock,
+    category: normalizedCategory,
+    isAvailable: parsed.data.isAvailable ?? parsed.data.stock > 0,
+  };
+  db.canteenItems.push(item);
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'CANTEEN_ITEM_CREATED', resource: 'canteenItem', resourceId: item.id, details: { name: item.name, price: item.price } });
+  return res.status(201).json({ data: item });
+});
+
+apiRouter.put('/schools/:schoolId/canteen/items/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const item = db.canteenItems.find(i => i.id === id && i.schoolId === schoolId && i.tenantId === auth.tenantId);
+  if (!item) return deny(res, 404, 'NOT_FOUND', 'Menu kantin tidak ditemukan.');
+  const parsed = z.object({
+    name: z.string().trim().min(2).max(120).optional(),
+    price: z.coerce.number().int().min(500).max(10000000).optional(),
+    stock: z.coerce.number().int().min(0).max(100000).optional(),
+    category: z.enum(['FOOD', 'BEVERAGE', 'DRINK', 'SNACK']).optional(),
+    isAvailable: z.boolean().optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return deny(res, 400, 'INVALID_INPUT', 'Data pembaruan menu kantin tidak valid.');
+  const { category, ...rest } = parsed.data;
+  Object.assign(item, rest);
+  if (category) item.category = category === 'DRINK' ? 'BEVERAGE' : category;
+  if (parsed.data.stock !== undefined && parsed.data.isAvailable === undefined) item.isAvailable = item.stock > 0;
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'CANTEEN_ITEM_UPDATED', resource: 'canteenItem', resourceId: item.id, details: { name: item.name } });
+  return res.json({ data: item });
+});
+
+apiRouter.delete('/schools/:schoolId/canteen/items/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const idx = db.canteenItems.findIndex(i => i.id === id && i.schoolId === schoolId && i.tenantId === auth.tenantId);
+  if (idx === -1) return deny(res, 404, 'NOT_FOUND', 'Menu kantin tidak ditemukan.');
+  const [removed] = db.canteenItems.splice(idx, 1);
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'CANTEEN_ITEM_DELETED', resource: 'canteenItem', resourceId: removed.id, details: { name: removed.name } });
+  return res.json({ data: { id: removed.id, deleted: true } });
+});
+
 apiRouter.post('/schools/:schoolId/canteen/order', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
   const { schoolId } = req.params;
@@ -1767,6 +1922,87 @@ apiRouter.get('/schools/:schoolId/hr/employees', requireAuth, (req: Request, res
   return res.json({ data: enriched });
 });
 
+apiRouter.post('/schools/:schoolId/hr/employees', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  const parsed = z.object({
+    name: z.string().trim().min(2).max(120),
+    nip: z.string().trim().min(3).max(40),
+    position: z.string().trim().min(2).max(100),
+    employmentType: z.enum(['PERMANENT', 'CONTRACT', 'HONORER', 'TETAP', 'KONTRAK']).default('PERMANENT'),
+    baseSalary: z.coerce.number().int().min(0).max(500000000).default(4500000),
+    bankAccount: z.string().trim().max(80).default('Belum diatur'),
+  }).safeParse(req.body);
+  if (!parsed.success) return deny(res, 400, 'INVALID_INPUT', 'Data pegawai tidak valid.');
+  if (db.employees.some(e => e.schoolId === schoolId && e.tenantId === auth.tenantId && e.nip === parsed.data.nip)) {
+    return deny(res, 409, 'DUPLICATE_NIP', `NIP ${parsed.data.nip} sudah terdaftar di sekolah ini.`);
+  }
+  const mapEmployment = (v: 'PERMANENT' | 'CONTRACT' | 'HONORER' | 'TETAP' | 'KONTRAK'): 'PERMANENT' | 'CONTRACT' | 'HONORER' =>
+    v === 'TETAP' ? 'PERMANENT' : v === 'KONTRAK' ? 'CONTRACT' : v;
+  const now = new Date().toISOString();
+  const userId = `usr_emp_${crypto.randomUUID()}`;
+  const safeNip = parsed.data.nip.toLowerCase().replace(/[^a-z0-9]/g, '');
+  db.users.push({
+    id: userId,
+    email: `staff.${safeNip}.${crypto.randomBytes(3).toString('hex')}@staff.edumora.internal`,
+    name: parsed.data.name,
+    passwordHash: 'REAUTH_REQUIRED',
+    isActive: false,
+    createdAt: now,
+  });
+  const emp = {
+    id: `emp_${crypto.randomUUID()}`,
+    tenantId: auth.tenantId,
+    schoolId,
+    userId,
+    nip: parsed.data.nip,
+    position: parsed.data.position,
+    employmentType: mapEmployment(parsed.data.employmentType),
+    baseSalary: parsed.data.baseSalary,
+    bankAccount: parsed.data.bankAccount,
+    joinedDate: now.slice(0, 10),
+  };
+  db.employees.push(emp);
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'EMPLOYEE_CREATED', resource: 'employee', resourceId: emp.id, details: { nip: emp.nip, position: emp.position } });
+  return res.status(201).json({ data: { ...emp, name: parsed.data.name } });
+});
+
+apiRouter.put('/schools/:schoolId/hr/employees/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const emp = db.employees.find(e => e.id === id && e.schoolId === schoolId && e.tenantId === auth.tenantId);
+  if (!emp) return deny(res, 404, 'NOT_FOUND', 'Data pegawai tidak ditemukan.');
+  const parsed = z.object({
+    name: z.string().trim().min(2).max(120).optional(),
+    nip: z.string().trim().min(3).max(40).optional(),
+    position: z.string().trim().min(2).max(100).optional(),
+    employmentType: z.enum(['PERMANENT', 'CONTRACT', 'HONORER', 'TETAP', 'KONTRAK']).optional(),
+    baseSalary: z.coerce.number().int().min(0).max(500000000).optional(),
+    bankAccount: z.string().trim().max(80).optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return deny(res, 400, 'INVALID_INPUT', 'Data pembaruan pegawai tidak valid.');
+  if (parsed.data.nip && parsed.data.nip !== emp.nip && db.employees.some(e => e.schoolId === schoolId && e.tenantId === auth.tenantId && e.nip === parsed.data.nip && e.id !== emp.id)) {
+    return deny(res, 409, 'DUPLICATE_NIP', `NIP ${parsed.data.nip} sudah digunakan.`);
+  }
+  const { name, employmentType, ...empUpdates } = parsed.data;
+  Object.assign(emp, empUpdates);
+  if (employmentType) emp.employmentType = employmentType === 'TETAP' ? 'PERMANENT' : employmentType === 'KONTRAK' ? 'CONTRACT' : employmentType;
+  const linkedUser = db.users.find(u => u.id === emp.userId);
+  if (name && linkedUser) linkedUser.name = name;
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'EMPLOYEE_UPDATED', resource: 'employee', resourceId: emp.id, details: { nip: emp.nip } });
+  return res.json({ data: { ...emp, name: linkedUser?.name || name } });
+});
+
+apiRouter.delete('/schools/:schoolId/hr/employees/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const idx = db.employees.findIndex(e => e.id === id && e.schoolId === schoolId && e.tenantId === auth.tenantId);
+  if (idx === -1) return deny(res, 404, 'NOT_FOUND', 'Data pegawai tidak ditemukan.');
+  const [removed] = db.employees.splice(idx, 1);
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'EMPLOYEE_DELETED', resource: 'employee', resourceId: removed.id, details: { nip: removed.nip } });
+  return res.json({ data: { id: removed.id, deleted: true } });
+});
+
 apiRouter.get('/schools/:schoolId/hr/attendances',requireAuth,async(req,res,next)=>{
  try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'staffAttendances',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
@@ -1817,6 +2053,75 @@ apiRouter.get('/schools/:schoolId/library/books',requireAuth,async(req,res,next)
  try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'books',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
+apiRouter.post('/schools/:schoolId/library/books', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  const parsed = z.object({
+    title: z.string().trim().min(2).max(200),
+    author: z.string().trim().min(2).max(120),
+    publisher: z.string().trim().max(120).default('Penerbit Sekolah'),
+    isbn: z.string().trim().min(4).max(40),
+    category: z.string().trim().min(2).max(60).default('UMUM'),
+    shelfLocation: z.string().trim().min(1).max(40).default('RAK-A1'),
+    totalCopies: z.coerce.number().int().min(1).max(10000),
+  }).safeParse(req.body);
+  if (!parsed.success) return deny(res, 400, 'INVALID_INPUT', 'Data buku perpustakaan tidak valid.');
+  if (db.books.some(b => b.schoolId === schoolId && b.tenantId === auth.tenantId && b.isbn === parsed.data.isbn)) {
+    return deny(res, 409, 'DUPLICATE_ISBN', `ISBN ${parsed.data.isbn} sudah ada di katalog sekolah.`);
+  }
+  const book = {
+    id: `bk_${crypto.randomUUID()}`,
+    tenantId: auth.tenantId,
+    schoolId,
+    ...parsed.data,
+    availableCopies: parsed.data.totalCopies,
+  };
+  db.books.push(book);
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'BOOK_CREATED', resource: 'book', resourceId: book.id, details: { title: book.title, isbn: book.isbn } });
+  return res.status(201).json({ data: book });
+});
+
+apiRouter.put('/schools/:schoolId/library/books/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const book = db.books.find(b => b.id === id && b.schoolId === schoolId && b.tenantId === auth.tenantId);
+  if (!book) return deny(res, 404, 'NOT_FOUND', 'Buku tidak ditemukan.');
+  const parsed = z.object({
+    title: z.string().trim().min(2).max(200).optional(),
+    author: z.string().trim().min(2).max(120).optional(),
+    publisher: z.string().trim().max(120).optional(),
+    isbn: z.string().trim().min(4).max(40).optional(),
+    category: z.string().trim().min(2).max(60).optional(),
+    shelfLocation: z.string().trim().min(1).max(40).optional(),
+    totalCopies: z.coerce.number().int().min(1).max(10000).optional(),
+    availableCopies: z.coerce.number().int().min(0).max(10000).optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return deny(res, 400, 'INVALID_INPUT', 'Data pembaruan buku tidak valid.');
+  if (parsed.data.isbn && parsed.data.isbn !== book.isbn && db.books.some(b => b.schoolId === schoolId && b.tenantId === auth.tenantId && b.isbn === parsed.data.isbn && b.id !== book.id)) {
+    return deny(res, 409, 'DUPLICATE_ISBN', `ISBN ${parsed.data.isbn} sudah digunakan.`);
+  }
+  const activeLoans = db.bookLoans.filter(l => l.bookId === book.id && l.schoolId === schoolId && l.status === 'BORROWED').length;
+  const nextTotal = parsed.data.totalCopies ?? book.totalCopies;
+  if (nextTotal < activeLoans) return deny(res, 409, 'INVALID_COPIES', `Total eksemplar tidak boleh kurang dari jumlah pinjaman aktif (${activeLoans}).`);
+  Object.assign(book, parsed.data);
+  book.availableCopies = Math.min(nextTotal - activeLoans, parsed.data.availableCopies ?? (nextTotal - activeLoans));
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'BOOK_UPDATED', resource: 'book', resourceId: book.id, details: { title: book.title } });
+  return res.json({ data: book });
+});
+
+apiRouter.delete('/schools/:schoolId/library/books/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const idx = db.books.findIndex(b => b.id === id && b.schoolId === schoolId && b.tenantId === auth.tenantId);
+  if (idx === -1) return deny(res, 404, 'NOT_FOUND', 'Buku tidak ditemukan.');
+  if (db.bookLoans.some(l => l.bookId === id && l.schoolId === schoolId && l.status === 'BORROWED')) {
+    return deny(res, 409, 'ACTIVE_LOANS', 'Buku tidak dapat dihapus selama masih ada peminjaman aktif.');
+  }
+  const [removed] = db.books.splice(idx, 1);
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'BOOK_DELETED', resource: 'book', resourceId: removed.id, details: { title: removed.title } });
+  return res.json({ data: { id: removed.id, deleted: true } });
+});
+
 apiRouter.post('/schools/:schoolId/library/borrow', requireAuth, (req: Request, res: Response) => {
   const { schoolId } = req.params;
   const { bookId, studentId, durationDays } = req.body;
@@ -1861,6 +2166,35 @@ apiRouter.post('/schools/:schoolId/assets', requireAuth, (req: Request, res: Res
   };
   db.assetItems.push(item);
   return res.status(201).json({ data: item });
+});
+
+apiRouter.put('/schools/:schoolId/assets/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const item = db.assetItems.find(a => a.id === id && a.schoolId === schoolId && a.tenantId === auth.tenantId);
+  if (!item) return deny(res, 404, 'NOT_FOUND', 'Aset tidak ditemukan.');
+  const parsed = z.object({
+    assetCode: z.string().trim().min(2).max(60).optional(),
+    name: z.string().trim().min(2).max(160).optional(),
+    category: z.enum(['IT_EQUIPMENT', 'FURNITURE', 'LAB_TOOL', 'BUILDING']).optional(),
+    roomName: z.string().trim().min(1).max(100).optional(),
+    condition: z.enum(['EXCELLENT', 'GOOD', 'NEEDS_REPAIR', 'BROKEN']).optional(),
+    purchaseValue: z.coerce.number().int().min(0).max(100000000000).optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return deny(res, 400, 'INVALID_INPUT', 'Data pembaruan aset tidak valid.');
+  Object.assign(item, parsed.data);
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'ASSET_UPDATED', resource: 'asset', resourceId: item.id, details: { name: item.name, condition: item.condition } });
+  return res.json({ data: item });
+});
+
+apiRouter.delete('/schools/:schoolId/assets/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const idx = db.assetItems.findIndex(a => a.id === id && a.schoolId === schoolId && a.tenantId === auth.tenantId);
+  if (idx === -1) return deny(res, 404, 'NOT_FOUND', 'Aset tidak ditemukan.');
+  const [removed] = db.assetItems.splice(idx, 1);
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'ASSET_DELETED', resource: 'asset', resourceId: removed.id, details: { name: removed.name } });
+  return res.json({ data: { id: removed.id, deleted: true } });
 });
 
 // M19: Counseling & BK / Student Affairs (Strict RBAC/ABAC privacy)
@@ -1975,6 +2309,16 @@ apiRouter.post('/schools/:schoolId/facilities/reserve', requireAuth, (req: Reque
   };
   db.facilityReservations.unshift(reservation);
   return res.status(201).json({ data: reservation });
+});
+
+apiRouter.delete('/schools/:schoolId/facilities/reserve/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const idx = db.facilityReservations.findIndex(r => r.id === id && r.schoolId === schoolId && r.tenantId === auth.tenantId);
+  if (idx === -1) return deny(res, 404, 'NOT_FOUND', 'Reservasi fasilitas tidak ditemukan.');
+  const [removed] = db.facilityReservations.splice(idx, 1);
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'FACILITY_RESERVATION_DELETED', resource: 'facilityReservation', resourceId: removed.id, details: { facilityId: removed.facilityId, date: removed.date } });
+  return res.json({ data: { id: removed.id, deleted: true } });
 });
 
 // M45: Document Management & Digital Approval
@@ -2104,20 +2448,51 @@ apiRouter.get('/schools/:schoolId/integrations',requireAuth,async(req,res,next)=
  try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'integrationConnectors',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
-apiRouter.post('/schools/:schoolId/integrations/:connectorId/sync', requireAuth, (req: Request, res: Response) => {
+apiRouter.post('/schools/:schoolId/integrations/:connectorId/sync', requireAuth, async (req: Request, res: Response) => {
+  const auth = (req as any).auth;
   const { schoolId, connectorId } = req.params;
-  const connector = db.integrationConnectors.find(c => c.id === connectorId && c.schoolId === schoolId);
+  const connector = db.integrationConnectors.find(c => c.id === connectorId && c.schoolId === schoolId && c.tenantId === auth.tenantId);
   if (!connector) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Konektor integrasi tidak ditemukan.' } });
   }
 
+  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
+  const studentCount = db.students.filter(s => s.schoolId === schoolId && s.tenantId === auth.tenantId && s.status === 'ACTIVE').length;
+  const teacherCount = new Set(db.memberships.filter(m => m.tenantId === auth.tenantId && m.schoolId === schoolId && m.status === 'ACTIVE' && ['TEACHER', 'HOMEROOM_TEACHER'].includes(m.role)).map(m => m.userId)).size;
+
+  const isDapodik = connector.provider.toUpperCase().includes('DAPODIK');
+  if (isDapodik && dapodikConfig() && school) {
+    try {
+      const result = await syncDapodikSchool({ tenantId: auth.tenantId, schoolId, npsn: school.npsn, studentCount, teacherCount });
+      connector.lastSyncAt = new Date().toISOString();
+      connector.status = 'CONNECTED';
+      return res.json({
+        data: {
+          connector,
+          deliveryMode: 'LIVE_ADAPTER',
+          configured: true,
+          referenceId: result.referenceId,
+          recordsSynced: result.syncedRecords,
+          message: `Sinkronisasi resmi Dapodik terkirim (${result.syncedRecords} catatan sekolah).`,
+        },
+      });
+    } catch {
+      return deny(res, 502, 'ADAPTER_SYNC_FAILED', 'Gagal menghubungi endpoint adapter Dapodik yang dikonfigurasi.');
+    }
+  }
+
+  if (!demoMode()) {
+    return deny(res, 503, 'INTEGRATION_NOT_CONFIGURED', `Kredensial resmi ${connector.provider} belum dikonfigurasi pada server.`);
+  }
+
   connector.lastSyncAt = new Date().toISOString();
-  connector.status = 'CONNECTED';
   return res.json({
     data: {
       connector,
-      message: `Sinkronisasi dua arah dengan ${connector.provider} berhasil diselesaikan.`,
-      recordsSynced: Math.floor(Math.random() * 45) + 12,
+      deliveryMode: 'DEMO_SIMULATED',
+      configured: false,
+      recordsSynced: studentCount + teacherCount,
+      message: `Mode Demo (Simulasi): Kredensial eksternal ${connector.provider} belum dikonfigurasi; menampilkan ringkasan catatan sintetis (${studentCount} siswa, ${teacherCount} guru).`,
     },
   });
 });
@@ -2289,6 +2664,72 @@ apiRouter.post('/parent-portal/wallet/:walletId/daily-limit', requireAuth, (req:
 });
 
 // =============================================================
+// M23: TEACHER PORTAL DEDICATED API (SCOPED BY CLASS ACCESS)
+// =============================================================
+apiRouter.get('/teacher-portal/me', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const enabled = (module: string) => planFor(auth.tenantId).modules.includes(module);
+  const schoolId = auth.schoolId || db.schools.find(s => s.tenantId === auth.tenantId)?.id || '';
+  const classrooms = db.classrooms.filter(c => c.tenantId === auth.tenantId && (!schoolId || c.schoolId === schoolId) && classAccess(auth, c.id));
+  const classIds = new Set(classrooms.map(c => c.id));
+  const subjectsById = new Map(db.subjects.filter(s => s.tenantId === auth.tenantId).map(s => [s.id, s.name]));
+  const classesById = new Map(classrooms.map(c => [c.id, c.name]));
+
+  const students = enabled('M05')
+    ? db.students.filter(s => s.tenantId === auth.tenantId && classIds.has(s.classroomId) && s.status === 'ACTIVE')
+    : [];
+  const timetable = enabled('M06')
+    ? db.timetableSlots
+        .filter(t => t.tenantId === auth.tenantId && classIds.has(t.classroomId) && (['TEACHER', 'HOMEROOM_TEACHER'].includes(auth.role) ? t.teacherId === auth.user.id || classrooms.some(c => c.id === t.classroomId && c.homeroomTeacherId === auth.user.id) : true))
+        .map(t => ({ ...t, subjectName: subjectsById.get(t.subjectId) || t.subjectId, classroomName: classesById.get(t.classroomId) || t.classroomId }))
+    : [];
+  const attendanceSessions = enabled('M07')
+    ? db.attendanceSessions.filter(s => s.tenantId === auth.tenantId && classIds.has(s.classroomId)).map(s => ({
+        ...s,
+        classroomName: classesById.get(s.classroomId) || s.classroomId,
+        recordedCount: db.attendanceRecords.filter(r => r.sessionId === s.id).length,
+      }))
+    : [];
+  const assessments = enabled('M08')
+    ? db.assessments.filter(a => a.tenantId === auth.tenantId && classIds.has(a.classroomId)).map(a => ({
+        ...a,
+        subjectName: subjectsById.get(a.subjectId) || a.subjectId,
+        classroomName: classesById.get(a.classroomId) || a.classroomId,
+      }))
+    : [];
+  const lmsModules = enabled('M09')
+    ? db.courseModules.filter(m => m.tenantId === auth.tenantId && classIds.has(m.classroomId))
+    : [];
+  const assignments = enabled('M09')
+    ? db.assignments.filter(a => a.tenantId === auth.tenantId && classIds.has(a.classroomId))
+    : [];
+  const exams = enabled('M10')
+    ? db.examPapers.filter(e => e.tenantId === auth.tenantId && classIds.has(e.classroomId))
+    : [];
+
+  return res.json({
+    data: {
+      teacher: { id: auth.user.id, name: auth.user.name, email: auth.user.email, role: auth.role },
+      schoolId,
+      summary: {
+        assignedClasses: classrooms.length,
+        activeStudents: students.length,
+        weeklySlots: timetable.length,
+        openAttendanceSessions: attendanceSessions.filter(s => !s.isClosed).length,
+        assessmentsCount: assessments.length,
+        lmsModulesCount: lmsModules.length,
+        activeExamsCount: exams.filter(e => e.isActive).length,
+      },
+      classrooms,
+      timetable,
+      attendanceSessions,
+      assessments,
+      assignments,
+    },
+  });
+});
+
+// =============================================================
 // M29 & M47: EDUMORA AI PEDAGOGICAL ASSISTANT
 // =============================================================
 
@@ -2306,7 +2747,7 @@ apiRouter.post('/ai/generate-pedagogical-advice', requireAuth, async (req: Reque
   let usage=db.saasUsage.find(x=>x.tenantId===auth.tenantId&&x.month===month);
   if(!usage){usage={tenantId:auth.tenantId,month,ai:0};db.saasUsage.push(usage);}
   if(usage.ai>=planFor(auth.tenantId).aiMonthly) return deny(res,429,'AI_QUOTA_EXCEEDED','Kuota AI habis.');
-  const model=process.env.EDUMORA_AI_MODEL||'gemini-3.8-flash';
+  const model=process.env.EDUMORA_AI_MODEL||'gemini-4-hydrogen';
   const reserve=usageReservation(JSON.stringify({prompt,subject,gradeLevel,studentNeeds,sources})+'system instruction padding'.repeat(20))+(vectorConfigured()?24000:0);
   const monthlyBudget=planFor(auth.tenantId).aiMonthly*24000;
   if(monthlyAiUsage(auth.tenantId,month).budgetedTokens+reserve>monthlyBudget)return deny(res,429,'AI_TOKEN_BUDGET_EXCEEDED','Batas anggaran token AI tercapai.');
@@ -2327,7 +2768,7 @@ apiRouter.post('/ai/generate-pedagogical-advice', requireAuth, async (req: Reque
   if (process.env.GEMINI_API_KEY) {
     try {
       const { GoogleGenAI } = await import('@google/genai');
-      const ai = new GoogleGenAI({apiKey:process.env.GEMINI_API_KEY,httpOptions:{timeout:12000}});
+      const ai = new GoogleGenAI({apiKey:process.env.GEMINI_API_KEY,httpOptions:{timeout:12000,headers:{'User-Agent':'aistudio-build'}}});
       const systemInstruction = `Anda adalah Edumora Pedagogical AI Engine untuk Kurikulum Merdeka Indonesia.
 Berikan panduan diferensiasi pembelajaran, indikator Capaian Pembelajaran (CP/TP), rubrik asesmen, dan rencana perlakuan remedial atau pengayaan yang praktis, aplikatif, dan ramah guru.`;
 

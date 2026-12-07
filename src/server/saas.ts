@@ -8,6 +8,7 @@ import { db, type School } from './db.ts';
 import type { AuthContext } from './auth.ts';
 import { demoMode, deny, planFor, tenantActive } from './scope.ts';
 import {emailConfigured,issueVerification} from './identity.ts';
+import {getIntegrationsStatus} from './integrations-status.ts';
 import type { SaaSInvoice, PlanCode, TenantAddon } from './saas-model.ts';
 
 const id = (prefix:string)=>prefix+'_'+crypto.randomUUID();
@@ -93,6 +94,11 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   const month=typeof req.query.month==='string'?req.query.month:now().slice(0,7);
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return deny(res,400,'INVALID_MONTH','Bulan tidak valid.');
   const a=context(req);return res.json({data:{month,...monthlyAiUsage(a.tenantId,month),tokenBudget:planFor(a.tenantId).aiMonthly*24000,costCurrency:'USD'}});
+ });
+ router.get('/saas/integrations/status',requireAuth,(req,res)=>{
+  const role=context(req).role;
+  if(!['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(role))return deny(res,403,'FORBIDDEN','Akses administrator diperlukan.');
+  return res.json({data:getIntegrationsStatus()});
  });
  router.get('/saas/addon-catalog',requireAuth,authOwner,(_req,res)=>res.json({data:addonCatalog()}));
  router.post('/saas/addon-orders',requireAuth,authOwner,active,async(req,res)=>{

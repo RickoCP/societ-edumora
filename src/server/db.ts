@@ -1504,7 +1504,16 @@ export class RelationalDatabase {
       createdAt: now,
     };
 
-    this.users = [superAdmin, yayasanAdmin, sdPrincipal, teacherBudi, parentSarah, studentKenji, mandiriPrincipal];
+    const sdStaffAdmin: User = {
+      id: 'usr_sd_staff_tu',
+      email: 'staf.tu@yayasannusantara.org',
+      name: 'Rina Kusuma, S.E.',
+      passwordHash: passHash,
+      isActive: true,
+      createdAt: now,
+    };
+
+    this.users = [superAdmin, yayasanAdmin, sdPrincipal, sdStaffAdmin, teacherBudi, parentSarah, studentKenji, mandiriPrincipal];
 
     // 4. Memberships & Scoped Roles
     this.memberships = [
@@ -1568,6 +1577,15 @@ export class RelationalDatabase {
         tenantId: tenantB.id,
         schoolId: mandiriSchool.id,
         role: 'SCHOOL_PRINCIPAL',
+        status: 'ACTIVE',
+        createdAt: now,
+      },
+      {
+        id: 'mem_8',
+        userId: sdStaffAdmin.id,
+        tenantId: tenantA.id,
+        schoolId: sdNusantara.id,
+        role: 'SCHOOL_ADMIN',
         status: 'ACTIVE',
         createdAt: now,
       },

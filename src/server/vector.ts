@@ -17,7 +17,7 @@ export function vectorConfigured(){return process.env.EDUMORA_VECTOR_ENABLED==='
 export async function embed(contents:string[],task:'RETRIEVAL_DOCUMENT'|'RETRIEVAL_QUERY'){
  if(!vectorConfigured())throw Error('VECTOR_NOT_CONFIGURED');
  const {GoogleGenAI}=await import('@google/genai');
- const ai=new GoogleGenAI({apiKey:process.env.GEMINI_API_KEY!,httpOptions:{timeout:15000}});
+ const ai=new GoogleGenAI({apiKey:process.env.GEMINI_API_KEY!,httpOptions:{timeout:15000,headers:{'User-Agent':'aistudio-build'}}});
  const r=await ai.models.embedContent({model:process.env.EDUMORA_EMBEDDING_MODEL!,contents,config:{outputDimensionality:vectorDimension,taskType:task}});
  const vectors=r.embeddings?.map(e=>e.values)||[];
  if(vectors.length!==contents.length||!vectors.every(validateEmbedding))throw Error('INVALID_EMBEDDING');

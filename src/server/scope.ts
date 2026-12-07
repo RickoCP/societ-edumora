@@ -1,6 +1,7 @@
 import { db } from './db.ts';
 import type { AuthContext } from './auth.ts';
 import { defaultPlans } from './saas-model.ts';
+import { dapodikConfig } from './integrations-status.ts';
 import type { Request, Response } from 'express';
 
 export const demoMode = () => process.env.EDUMORA_DEMO_MODE === 'true' || (process.env.NODE_ENV !== 'production' && !process.env.K_SERVICE && !process.env.DATABASE_URL && process.env.EDUMORA_DEMO_MODE !== 'false');
@@ -75,8 +76,9 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
    const student=db.students.find(x=>x.id===req.body?.studentId),assessment=db.assessments.find(x=>x.id===req.body?.assessmentId);
    if(!student||!assessment||student.classroomId!==assessment.classroomId||typeof req.body?.score!=='number'||!Number.isFinite(req.body.score)||req.body.score<0||req.body.score>assessment.maxScore){deny(res,400,'INVALID_GRADE','Nilai atau kelas tidak valid.');return false;}
   }
-  const id=req.params.id, collection=objectCollections[segment];
-  if(id&&collection&&!(db[collection] as any[]).some(r=>r.id===id&&inScope(r))){deny(res,404,'NOT_FOUND','Data tidak ditemukan.');return false;}
+  const id=req.params.id;
+  const resolvedCollection:keyof typeof db|undefined=segment==='hr'&&path.includes('/employees/')?'employees':segment==='library'&&path.includes('/books/')?'books':segment==='canteen'&&path.includes('/items/')?'canteenItems':segment==='facilities'&&path.includes('/reserve/')?'facilityReservations':segment==='lms'&&path.includes('/modules/')?'courseModules':segment==='assets'?'assetItems':segment==='students'?'students':segment==='timetables'?'timetableSlots':segment==='announcements'?'announcements':objectCollections[segment];
+  if(id&&resolvedCollection&&!(db[resolvedCollection] as any[]).some(r=>r.id===id&&inScope(r))){deny(res,404,'NOT_FOUND','Data tidak ditemukan.');return false;}
   if(learner){
    const student=db.students.find(s=>s.userId===auth.user.id&&inScope(s));
    const exam=db.examPapers.find(e=>e.id===id&&inScope(e));
@@ -85,11 +87,13 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
   if(req.method==='POST'&&(segment==='students'||path.endsWith('/enroll'))){
    if(db.students.filter(s=>s.tenantId===auth.tenantId&&s.status==='ACTIVE').length>=planFor(auth.tenantId).maxStudents){deny(res,409,'QUOTA_EXCEEDED','Kuota siswa habis.');return false;}
   }
-  if(!demoMode() && req.method!=='GET' && (['wallets','canteen','integrations'].includes(segment)||path.endsWith('/pay'))){deny(res,503,'INTEGRATION_NOT_CONFIGURED','Integrasi produksi belum tersedia; tidak ada transaksi simulasi.');return false;}
+  const dapodikReady = segment === 'integrations' && path.endsWith('/sync') && !!dapodikConfig();
+  if(!demoMode() && req.method!=='GET' && !dapodikReady && (['wallets','canteen','integrations'].includes(segment)||path.endsWith('/pay'))){deny(res,503,'INTEGRATION_NOT_CONFIGURED','Integrasi produksi belum tersedia; tidak ada transaksi simulasi.');return false;}
   return true;
  }
  if(path.startsWith('/student-portal/')){if(auth.role==='STUDENT'&&planFor(auth.tenantId).modules.includes('M22'))return true;}
  else if(path.startsWith('/parent-portal/')){const modules=planFor(auth.tenantId).modules;if(auth.role==='PARENT_GUARDIAN'&&modules.includes('M21')&&(!path.includes('/wallet/')||modules.includes('M12'))&&(!path.includes('/invoices/')||modules.includes('M11')))return true;}
+ else if(path.startsWith('/teacher-portal/')){if(['TEACHER','HOMEROOM_TEACHER','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','YAYASAN_ADMIN'].includes(auth.role)&&planFor(auth.tenantId).modules.includes('M23'))return true;}
  else if(path.startsWith('/ai/')){if(['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','TEACHER','HOMEROOM_TEACHER'].includes(auth.role)&&planFor(auth.tenantId).modules.includes('M29'))return true;}
  else if(path==='/schools')return true;
  deny(res,403,'FORBIDDEN','Akses ditolak.');return false;

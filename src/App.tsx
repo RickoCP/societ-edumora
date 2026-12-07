@@ -6,6 +6,7 @@ import {openVault,vaultScope,type OfflineItem} from './lib/offline-vault.ts';
  */
 
 import KnowledgePanel from './components/KnowledgePanel.tsx';
+import TeacherPortalPanel from './components/TeacherPortalPanel.tsx';
 import React, { useState, useEffect, useRef } from 'react';
 import EventsPanel from './components/EventsPanel.tsx';
 import MediaPanel from './components/MediaPanel.tsx';
@@ -319,8 +320,8 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     label: 'Dashboard',
     category: 'UTAMA',
     icon: Building2,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'HOMEROOM_TEACHER'],
-    mobilePrimaryFor: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'HOMEROOM_TEACHER'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER'],
+    mobilePrimaryFor: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER'],
   },
   {
     id: 'portals',
@@ -329,23 +330,23 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     icon: Sparkles,
     allowedRoles: ['ALL'],
     badge: 'M21/M22/M29',
-    mobilePrimaryFor: ['STUDENT', 'PARENT_GUARDIAN', 'PLATFORM_SUPER_ADMIN', 'HOMEROOM_TEACHER'],
+    mobilePrimaryFor: ['STUDENT', 'PARENT_GUARDIAN', 'PLATFORM_SUPER_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER'],
   },
   {
     id: 'students',
     label: 'Buku Induk Siswa',
     category: 'AKADEMIK & SISWA',
     icon: Users,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'HOMEROOM_TEACHER'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER'],
     badge: 'M05',
-    mobilePrimaryFor: ['SCHOOL_PRINCIPAL'],
+    mobilePrimaryFor: ['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
   },
   {
     id: 'timetables',
     label: 'Jadwal Pelajaran',
     category: 'AKADEMIK & SISWA',
     icon: Calendar,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'HOMEROOM_TEACHER', 'STUDENT'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER', 'STUDENT'],
     badge: 'M06',
     mobilePrimaryFor: ['STUDENT'],
   },
@@ -354,16 +355,16 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     label: 'Presensi Digital',
     category: 'AKADEMIK & SISWA',
     icon: CalendarCheck2,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'HOMEROOM_TEACHER'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER'],
     badge: 'M07',
-    mobilePrimaryFor: ['HOMEROOM_TEACHER'],
+    mobilePrimaryFor: ['HOMEROOM_TEACHER', 'TEACHER'],
   },
   {
     id: 'lms',
     label: 'LMS E-Learning',
     category: 'AKADEMIK & SISWA',
     icon: BookOpen,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'HOMEROOM_TEACHER', 'STUDENT'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER', 'STUDENT'],
     badge: 'M09',
     mobilePrimaryFor: ['STUDENT'],
   },
@@ -372,7 +373,7 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     label: 'Ujian Online CBT',
     category: 'AKADEMIK & SISWA',
     icon: Laptop,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'HOMEROOM_TEACHER', 'STUDENT'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER', 'STUDENT'],
     badge: 'M10',
     mobilePrimaryFor: ['STUDENT'],
   },
@@ -381,7 +382,7 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     label: 'Rapor Digital',
     category: 'AKADEMIK & SISWA',
     icon: Award,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'HOMEROOM_TEACHER', 'PARENT_GUARDIAN'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER', 'PARENT_GUARDIAN'],
     badge: 'M08',
     mobilePrimaryFor: ['PARENT_GUARDIAN'],
   },
@@ -390,7 +391,7 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     label: 'Kantin & Dompet',
     category: 'OPERASIONAL',
     icon: CreditCard,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'STUDENT', 'PARENT_GUARDIAN'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'STUDENT', 'PARENT_GUARDIAN'],
     badge: 'M12/M13',
     mobilePrimaryFor: ['STUDENT', 'PARENT_GUARDIAN'],
   },
@@ -399,16 +400,16 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     label: 'Keuangan & SPP',
     category: 'OPERASIONAL',
     icon: DollarSign,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'PARENT_GUARDIAN'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'PARENT_GUARDIAN'],
     badge: 'M11',
-    mobilePrimaryFor: ['PARENT_GUARDIAN', 'SCHOOL_PRINCIPAL'],
+    mobilePrimaryFor: ['PARENT_GUARDIAN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
   },
   {
     id: 'hr_payroll',
     label: 'SDM & Payroll',
     category: 'OPERASIONAL',
     icon: UserCheck,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
     badge: 'M16',
   },
   {
@@ -416,7 +417,7 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     label: 'Pustaka & Aset',
     category: 'OPERASIONAL',
     icon: FileText,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'HOMEROOM_TEACHER', 'STUDENT'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'STUDENT'],
     badge: 'M17/M18',
   },
   {
@@ -424,7 +425,7 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     label: 'BK, UKS & Safety',
     category: 'KESELAMATAN & SARPRAS',
     icon: ShieldCheck,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'HOMEROOM_TEACHER', 'PARENT_GUARDIAN'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'PARENT_GUARDIAN'],
     badge: 'M19/M35',
   },
   {
@@ -432,7 +433,7 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     label: 'Sarpras & RAPBS',
     category: 'KESELAMATAN & SARPRAS',
     icon: Layers,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'HOMEROOM_TEACHER'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
     badge: 'M26/M42',
   },
   {
@@ -440,7 +441,7 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     label: 'Admisi PPDB',
     category: 'TATA KELOLA',
     icon: Send,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
     badge: 'M15',
   },
   {
@@ -448,7 +449,7 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     label: 'CMS Web Sekolah',
     category: 'TATA KELOLA',
     icon: Globe,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
     badge: 'M24',
   },
   {
@@ -456,7 +457,7 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     label: '50 Modul Master',
     category: 'TATA KELOLA',
     icon: CheckSquare,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
     badge: 'M01-M50',
   },
   {
@@ -464,7 +465,7 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     label: 'Audit & Penetrasi',
     category: 'TATA KELOLA',
     icon: AlertTriangle,
-    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL'],
+    allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
     badge: 'UU PDP',
   },
 ];
@@ -1789,6 +1790,7 @@ export default function App() {
             {entitled(currentTab) && currentTab === 'overview' && (
               <div className="space-y-6">
                 {activeContext?.schoolId&&planModules?.includes('M28')&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<AnalyticsPanel token={token} schoolId={activeContext.schoolId}/>}
+                {planModules?.includes('M23')&&['TEACHER','HOMEROOM_TEACHER'].includes(activeContext?.role||'')&&<TeacherPortalPanel token={token}/>}
                 {/* Academic Institution Masthead Banner */}
                 <div className="bg-white dark:bg-[#141c28] border border-[#e8e3d8] dark:border-slate-800 rounded-2xl p-6 shadow-xs relative overflow-hidden">
                   <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/5 dark:bg-amber-400/5 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none" />

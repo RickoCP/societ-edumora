@@ -73,7 +73,7 @@ export async function initializeStorage():Promise<RequestHandler>{
   let connection;let before:Snapshot={};let selected:ReadonlySet<string>|undefined;
   try{
    connection=await pool.connect();
-   const tenantData=!/^\/saas\/invoices\/[^/]+\/reconcile$/.test(req.path)&&/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices|privacy|addons|addon-catalog|ai-usage|billing|entitlements|onboarding)(?:\/|$))/.test(req.path);
+   const tenantData=!/^\/saas\/invoices\/[^/]+\/reconcile$/.test(req.path)&&/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|teacher-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices|privacy|addons|addon-catalog|ai-usage|billing|entitlements|onboarding|integrations)(?:\/|$))/.test(req.path);
    await connection.query('BEGIN');
    if(relational)await enterControlScope(connection);
    const candidate=relational&&tenantData?await lookupTenantScope(connection,req.headers.authorization):null;
