@@ -1,15 +1,15 @@
-import AnalyticsPanel from './components/AnalyticsPanel.tsx';
+const AnalyticsPanel=lazy(()=>import('./components/AnalyticsPanel.tsx'));
 import {openVault,vaultScope,type OfflineItem} from './lib/offline-vault.ts';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import KnowledgePanel from './components/KnowledgePanel.tsx';
-import TeacherPortalPanel from './components/TeacherPortalPanel.tsx';
-import React, { useState, useEffect, useRef } from 'react';
-import EventsPanel from './components/EventsPanel.tsx';
-import MediaPanel from './components/MediaPanel.tsx';
+const KnowledgePanel=lazy(()=>import('./components/KnowledgePanel.tsx'));
+const TeacherPortalPanel=lazy(()=>import('./components/TeacherPortalPanel.tsx'));
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
+const EventsPanel=lazy(()=>import('./components/EventsPanel.tsx'));
+const MediaPanel=lazy(()=>import('./components/MediaPanel.tsx'));
 import {
   Building2,
   Users,
@@ -54,13 +54,15 @@ import {
   Bookmark,
   Share2
 } from 'lucide-react';
-import SaaSPanel, { TenantLogin } from './components/SaaSPanel.tsx';
-import CanteenWalletView from './components/CanteenWalletView.tsx';
-import HRPayrollView from './components/HRPayrollView.tsx';
-import LibraryAssetsView from './components/LibraryAssetsView.tsx';
-import CounselingSafetyView from './components/CounselingSafetyView.tsx';
-import FacilitiesBudgetView from './components/FacilitiesBudgetView.tsx';
-import StudentParentPortalView from './components/StudentParentPortalView.tsx';
+const TenantLogin=lazy(()=>import('./components/SaaSPanel.tsx').then(m=>({default:m.TenantLogin})));
+const SaaSPanel=lazy(()=>import('./components/SaaSPanel.tsx'));
+const WorkspaceUtilities=lazy(()=>import('./components/WorkspaceUtilities.tsx'));
+const CanteenWalletView=lazy(()=>import('./components/CanteenWalletView.tsx'));
+const HRPayrollView=lazy(()=>import('./components/HRPayrollView.tsx'));
+const LibraryAssetsView=lazy(()=>import('./components/LibraryAssetsView.tsx'));
+const CounselingSafetyView=lazy(()=>import('./components/CounselingSafetyView.tsx'));
+const FacilitiesBudgetView=lazy(()=>import('./components/FacilitiesBudgetView.tsx'));
+const StudentParentPortalView=lazy(()=>import('./components/StudentParentPortalView.tsx'));
 import { PWAInstallPrompt } from './components/PWAInstallPrompt.tsx';
 import { ThemeSettingsModal } from './components/ThemeSettingsModal.tsx';
 
@@ -282,31 +284,13 @@ interface AuditLogItem {
   details: Record<string, unknown>;
 }
 
-export type TabId =
-  | 'overview'
-  | 'students'
-  | 'timetables'
-  | 'attendance'
-  | 'lms'
-  | 'cbt'
-  | 'grading'
-  | 'finance'
-  | 'canteen_wallet'
-  | 'hr_payroll'
-  | 'library'
-  | 'counseling_safety'
-  | 'facilities'
-  | 'website'
-  | 'ppdb'
-  | 'portals'
-  | 'modules'
-  | 'audit'
-  | 'events';
+import {canAccess, defaultTab, groupFor, mobileTabs, parseTab, roleLabels, schoolGroups, shortLabels, shouldRead, admins, teachers, consumers, type TabId} from './app/navigation.ts';
+export type { TabId } from './app/navigation.ts';
 
 export interface NavItemDef {
   id: TabId;
   label: string;
-  category: 'UTAMA' | 'AKADEMIK & SISWA' | 'OPERASIONAL' | 'KESELAMATAN & SARPRAS' | 'PORTAL & AI' | 'TATA KELOLA';
+  category: string;
   icon: React.ComponentType<{ className?: string }>;
   allowedRoles: string[];
   badge?: string;
@@ -314,6 +298,12 @@ export interface NavItemDef {
 }
 
 export const ALL_NAV_ITEMS: NavItemDef[] = [
+  {id:'analytics',label:'Analitik & Laporan',category:'TATA KELOLA',icon:Layers,allowedRoles:admins},
+  {id:'knowledge',label:'Basis Pengetahuan AI',category:'PORTAL & AI',icon:BookOpen,allowedRoles:admins},
+  {id:'media',label:'Media & Dokumen',category:'TATA KELOLA',icon:FileText,allowedRoles:admins},
+  {id:'budget',label:'Anggaran RAPBS',category:'OPERASIONAL',icon:DollarSign,allowedRoles:admins},
+  {id:'accreditation',label:'Akreditasi',category:'TATA KELOLA',icon:Award,allowedRoles:admins},
+  {id:'announcements',label:'Pengumuman',category:'AKADEMIK & SISWA',icon:MessageSquare,allowedRoles:[...admins,...teachers,'STUDENT']},
   {id:'events',label:'Kegiatan & Ekstrakurikuler',category:'AKADEMIK & SISWA',icon:Calendar,allowedRoles:['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','STUDENT','PARENT_GUARDIAN'],badge:'M25'},
   {
     id: 'overview',
@@ -490,11 +480,34 @@ export default function App() {
   useEffect(()=>{const v=vault.current;if(!v||!vaultReady)return;const copy=[...offlineAttendance];vaultWork.current=vaultWork.current.catch(()=>{}).then(()=>v.save(copy)).catch(()=>{setVaultError('Penyimpanan terenkripsi gagal. Jangan tutup halaman sebelum sinkron.');});},[offlineAttendance,vaultReady]);
 
   const [availableMemberships, setAvailableMemberships] = useState<MembershipOption[]>([]);
-  const [currentTab, setCurrentTab] = useState<TabId>('overview');
+  const [currentTab, updateCurrentTab] = useState<TabId>(()=>parseTab(window.location.hash)||'overview');
+  const [favorites,setFavorites]=useState<TabId[]>([]);
+  const [recent,setRecent]=useState<TabId[]>([]);
+  const [selectedSessionId,setSelectedSessionId]=useState('');
+  const [dataErrors,setDataErrors]=useState<string[]>([]);
+  const scopeKey=useRef('');
+  const dataCache=useRef(new Map<string,number>());
+  const preferenceKey=activeContext&&user?'edumora.nav.'+user.id+':'+activeContext.tenantId+':'+activeContext.role:'';
+  useEffect(()=>{setFavorites([]);setRecent([]);if(preferenceKey){try{const v=JSON.parse(localStorage.getItem(preferenceKey)||'{}');setFavorites(Array.isArray(v.favorites)?v.favorites:[]);setRecent(Array.isArray(v.recent)?v.recent:[]);}catch{}}},[preferenceKey]);
+  const saveNavigation=(f:TabId[],r:TabId[])=>{setFavorites(f);setRecent(r);if(preferenceKey)try{localStorage.setItem(preferenceKey,JSON.stringify({favorites:f,recent:r}));}catch{}};
+  const navigate=(tab:TabId,replace=false)=>{updateCurrentTab(tab);const hash='#/school/'+tab;if(window.location.hash!==hash){if(replace)history.replaceState(null,'',hash);else history.pushState(null,'',hash);}window.scrollTo({top:0});};
+  const setCurrentTab=(tab:TabId)=>{if(!entitled(tab)){notify('Menu tidak tersedia untuk peran atau paket ini.','error');return;}navigate(tab);saveNavigation(favorites,[tab,...recent.filter(t=>t!==tab)].slice(0,6));};
+  useEffect(()=>{const onPop=()=>{const tab=parseTab(window.location.hash);if(tab)updateCurrentTab(tab);};window.addEventListener('popstate',onPop);window.addEventListener('hashchange',onPop);return()=>{window.removeEventListener('popstate',onPop);window.removeEventListener('hashchange',onPop);};},[]);
+
 
   // Modern UI Shell states
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isBottomSheetOpen, setIsBottomSheetOpen] = useState(false);
+  useEffect(()=>{
+    if(!isBottomSheetOpen)return;
+    const prev=document.activeElement as HTMLElement|null;
+    const dialog=()=>document.querySelector<HTMLElement>('[aria-label="Menu workspace"][role="dialog"]');
+    const getFocusable=()=>Array.from(dialog()?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')||[]).filter(el=>el.getClientRects().length>0);
+    const timer=requestAnimationFrame(()=>getFocusable()[0]?.focus());
+    const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){setIsBottomSheetOpen(false);return;}if(e.key==='Tab'){const items=getFocusable();if(!items.length)return;const first=items[0],last=items[items.length-1];if(e.shiftKey&&(document.activeElement===first||!dialog()?.contains(document.activeElement))){e.preventDefault();last.focus();}else if(!e.shiftKey&&(document.activeElement===last||!dialog()?.contains(document.activeElement))){e.preventDefault();first.focus();}}};
+    document.addEventListener('keydown',key);const old=document.body.style.overflow;document.body.style.overflow='hidden';
+    return()=>{cancelAnimationFrame(timer);document.removeEventListener('keydown',key);document.body.style.overflow=old;prev?.focus();};
+  },[isBottomSheetOpen]);
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const [schoolDropdownOpen, setSchoolDropdownOpen] = useState(false);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
@@ -529,7 +542,9 @@ export default function App() {
 
   // Collections
   const [students, setStudents] = useState<StudentItem[]>([]);
+  const [detailStudent,setDetailStudent]=useState<StudentItem|null>(null);
   const [attendanceSessions, setAttendanceSessions] = useState<AttendanceSessionItem[]>([]);
+  const activeSession=attendanceSessions.find(x=>x.id===selectedSessionId)||attendanceSessions[0];
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
   const [modules, setModules] = useState<ModuleItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
@@ -574,6 +589,10 @@ export default function App() {
 
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
+  const [scheduleDay,setScheduleDay]=useState('');
+  const [classFilter,setClassFilter]=useState('');
+  const [invoiceFilter,setInvoiceFilter]=useState('');
+  const [gradeAssessment,setGradeAssessment]=useState('');
   const [sheetSearch, setSheetSearch] = useState('');
   const [selectedPhaseFilter, setSelectedPhaseFilter] = useState<number | 'ALL'>('ALL');
 
@@ -582,7 +601,7 @@ export default function App() {
   const [newStudentForm, setNewStudentForm] = useState({ nis: '', nisn: '', fullName: '', gender: 'L', classroomId: '' });
 
   const [showNewInvoiceModal, setShowNewInvoiceModal] = useState(false);
-  const [newInvoiceForm, setNewInvoiceForm] = useState({ studentId: '', title: 'SPP Bulan Depan', amountDue: 850000 });
+  const [newInvoiceForm, setNewInvoiceForm] = useState({ studentId: '', title: '', amountDue: 0, dueDate: '' });
 
   const [showAddSlotModal, setShowAddSlotModal] = useState(false);
   const [newSlotForm, setNewSlotForm] = useState({
@@ -609,9 +628,16 @@ export default function App() {
   // Interactive CBT Exam State
   const [activeCbtExam, setActiveCbtExam] = useState<ExamPaperItem | null>(null);
   const [cbtTokenInput, setCbtTokenInput] = useState('');
+  const [cbtTokens,setCbtTokens]=useState<Record<string,string>>({});
+  const [cbtDeadline,setCbtDeadline]=useState(0);
+  const [cbtRemaining,setCbtRemaining]=useState(0);
+  const [cbtQuestionIndex,setCbtQuestionIndex]=useState(0);
+  const [cbtSubmitting,setCbtSubmitting]=useState(false);
+
   const [cbtQuestions, setCbtQuestions] = useState<{ id: string; prompt: string; options: string[] }[]>([]);
   const [cbtAnswers, setCbtAnswers] = useState<Record<string, number>>({});
   const [cbtResult, setCbtResult] = useState<{ autoScore: number } | null>(null);
+  useEffect(()=>{if(!cbtDeadline||!activeCbtExam||cbtResult)return;const tick=()=>setCbtRemaining(Math.max(0,Math.ceil((cbtDeadline-Date.now())/1000)));tick();const t=window.setInterval(tick,1000);return()=>clearInterval(t);},[cbtDeadline,activeCbtExam,cbtResult]);
 
   // Adversarial test runner state
   const [testResults, setTestResults] = useState<{ name: string; passed: boolean; message: string }[] | null>(null);
@@ -628,25 +654,25 @@ export default function App() {
     fetchModules();
   }, []);
 
-  const tabEntitlements:Partial<Record<TabId,string[]>>={overview:['M04'],portals:['M21','M22','M29'],students:['M05'],timetables:['M06'],attendance:['M07'],lms:['M09'],cbt:['M10'],grading:['M08'],canteen_wallet:['M12','M13','M14'],finance:['M11'],hr_payroll:['M16'],library:['M17','M18'],counseling_safety:['M19','M27','M35','M36','M37'],facilities:['M26','M42','M44','M45'],ppdb:['M15'],website:['M24'],audit:['M46'],events:['M25']};
-  const entitled=(tab:TabId)=>activeContext?.role==='PLATFORM_SUPER_ADMIN'||!tabEntitlements[tab]||!!planModules?.some(m=>tabEntitlements[tab]?.includes(m));
+  const entitled=(tab:TabId)=>canAccess(tab,activeContext?.role||'',planModules,demo,!!activeContext?.schoolId);
   useEffect(()=>{
-    if(!token||saasOpen){setPlanModules(null);return;}
+    setPlanModules(null);
+    if(!token||saasOpen)return;
     const controller=new AbortController();
     const headers={Authorization:'Bearer '+token};
-    fetch('/api/v1/saas/me',{headers,signal:controller.signal}).then(r=>r.ok?r.json():null).then(r=>{if(!controller.signal.aborted)setPlanModules(r?.data?.active?r.data.plan?.modules||[]:[]);}).catch(()=>{if(!controller.signal.aborted)setPlanModules([]);});
+    fetch('/api/v1/saas/me',{headers,signal:controller.signal}).then(r=>{if(!r.ok)throw Error('Paket tidak dapat dimuat');return r.json();}).then(r=>{if(!controller.signal.aborted)setPlanModules(r?.data?.active?r.data.plan?.modules||[]:[]);}).catch(()=>{if(!controller.signal.aborted){setPlanModules([]);notify('Tidak dapat memuat izin paket. Coba buka ulang workspace.','error');}});
     if(activeContext?.role==='YAYASAN_ADMIN')fetch('/api/v1/saas/setup',{headers,signal:controller.signal}).then(r=>r.ok?r.json():null).then(r=>{if(r&&!controller.signal.aborted)setSchoolOptions(r.data.schools);}).catch(()=>{});
     return ()=>controller.abort();
   },[token,saasOpen,activeContext?.tenantId,activeContext?.role]);
   useEffect(()=>{
-    if(planModules===null||entitled(currentTab))return;
-    const next=ALL_NAV_ITEMS.find(i=>entitled(i.id)&&(i.allowedRoles.includes('ALL')||i.allowedRoles.includes(activeContext?.role||'')));
-    if(next)setCurrentTab(next.id);
-  },[planModules,currentTab,activeContext?.role]);
+    if(planModules===null||saasOpen||!token)return;
+    if(!entitled(currentTab)){const preferred=defaultTab(activeContext?.role||'');const next=entitled(preferred)?preferred:ALL_NAV_ITEMS.find(i=>entitled(i.id))?.id;if(next)navigate(next,true);return;}
+    if(activeContext?.schoolId)void loadSchoolData(token,activeContext.schoolId,currentTab,false);
+  },[planModules,currentTab,activeContext?.schoolId,activeContext?.role,activeContext?.tenantId,token,saasOpen]);
 
   const completeLogin=async(session:any)=>{
         vault.current=null;setVaultReady(false);setOfflineAttendance([]);
-        setSaasOpen(['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN'].includes(session.activeContext.role));
+        setPlanModules(null);setSaasOpen(['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN'].includes(session.activeContext.role));schoolRequest.current?.abort();dataCache.current.clear();
         setSchoolOptions([]);
         const schoolResponse=await fetch('/api/v1/schools',{headers:{Authorization:'Bearer '+session.token}});
         if(schoolResponse.ok)setSchoolOptions((await schoolResponse.json()).data);
@@ -655,21 +681,11 @@ export default function App() {
         setAvailableMemberships(session.availableMemberships || []);
         setToken(session.token);
         
-        const newRole = session.activeContext?.role || 'SCHOOL_PRINCIPAL';
-        const allowedItems = ALL_NAV_ITEMS.filter(item => {
-          if (item.allowedRoles.includes('ALL')) return true;
-          return item.allowedRoles.includes(newRole);
-        });
-        if (!allowedItems.some(item => item.id === currentTab)) {
-          if (newRole === 'PARENT_GUARDIAN' || newRole === 'STUDENT') {
-            setCurrentTab('portals');
-          } else {
-            setCurrentTab('overview');
-          }
-        }
+        const newRole=session.activeContext?.role||'';
+        navigate(parseTab(window.location.hash)||defaultTab(newRole),true);
         setIsBottomSheetOpen(false);
         setRoleDropdownOpen(false);
-        loadSchoolData(session.token, session.activeContext.schoolId);
+
   };
   const loginDefaultUser = async (email: string, password?:string, mfaCode?:string) => {
     if(!password&&!demo)return;
@@ -696,14 +712,26 @@ export default function App() {
     }
   };
 
-  const loadSchoolData = async (authToken: string, schoolId: string | null) => {
+  const loadSchoolData = async (authToken: string, schoolId: string | null, tab:TabId=currentTab,force=true) => {
     schoolRequest.current?.abort();
     const controller=new AbortController();schoolRequest.current=controller;
+    const scope=authToken+':'+activeContext?.tenantId+':'+schoolId+':'+activeContext?.role;
+    if(scopeKey.current!==scope){scopeKey.current=scope;dataCache.current.clear();setDetailStudent(null);setSelectedSessionId('');setClassFilter('');setInvoiceFilter('');setGradeAssessment('');setCbtTokens({});setCbtTokenInput('');setShowNewInvoiceModal(false);setShowAddSlotModal(false);setShowAddStudentModal(false);
     setClassroomOptions([]);setNewStudentForm(f=>({...f,classroomId:''}));setMetrics(null);setSchoolWebsite(null);setActiveCbtExam(null);setCbtAnswers({});setCbtResult(null);
-    setStudents([]);setAttendanceSessions([]);setInvoices([]);setAuditLogs([]);setSubjects([]);setTimetables([]);setAssessments([]);setGrades([]);setReportCards([]);setCourseModules([]);setAssignments([]);setExams([]);setAnnouncements([]);setPpdbApplications([]);setWallets([]);setCanteenItems([]);setSmartCards([]);setEmployees([]);setStaffAttendances([]);setLeaveRequests([]);setPayrollSlips([]);setLibraryBooks([]);setAssetItems([]);setCounselingCases([]);setBehaviorRecords([]);setTransportRoutes([]);setHealthProfiles([]);setClinicVisits([]);setFacilities([]);setFacilityReservations([]);setDocuments([]);setEmergencyDrills([]);setBullyingReports([]);setInclusivePlans([]);setAccreditationStandards([]);setBudgetPlans([]);setCbtQuestions([]);
-    if(!schoolId)return;
+    setStudents([]);setAttendanceSessions([]);setInvoices([]);setAuditLogs([]);setSubjects([]);setTimetables([]);setAssessments([]);setGrades([]);setReportCards([]);setCourseModules([]);setAssignments([]);setExams([]);setAnnouncements([]);setPpdbApplications([]);setWallets([]);setCanteenItems([]);setSmartCards([]);setEmployees([]);setStaffAttendances([]);setLeaveRequests([]);setPayrollSlips([]);setLibraryBooks([]);setAssetItems([]);setCounselingCases([]);setBehaviorRecords([]);setTransportRoutes([]);setHealthProfiles([]);setClinicVisits([]);setFacilities([]);setFacilityReservations([]);setDocuments([]);setEmergencyDrills([]);setBullyingReports([]);setInclusivePlans([]);setAccreditationStandards([]);setBudgetPlans([]);setCbtQuestions([]);}
+    if(!schoolId){setLoading(false);return;}
+    if(!force&&Date.now()-(dataCache.current.get(tab)||0)<30000){setLoading(false);setDataErrors([]);return;}
+    if(force)dataCache.current.clear();else dataCache.current.delete(tab);setLoading(true);setDataErrors([]);
     const targetSchool = schoolId;
-    const scopedFetch=(url:string,options:RequestInit)=>fetch(url,{...options,signal:controller.signal});
+    const errors:string[]=[];
+    const scopedFetch=async(url:string,options:RequestInit)=>{
+      const segment=url.split('/')[5]||'';
+      if(!shouldRead(tab,segment,activeContext?.role||'',planModules,demo))return new Response(null,{status:403});
+      try{const response=await fetch(url,{...options,signal:controller.signal});
+        if(!response.ok)errors.push(segment+' ('+response.status+')');
+        return response;
+      }catch(e){if(controller.signal.aborted)throw e;errors.push(segment);return new Response(null,{status:503});}
+    };
     const headers = { Authorization: `Bearer ${authToken}` };
 
     try {
@@ -822,8 +850,8 @@ export default function App() {
       const audRes = await scopedFetch(`/api/v1/schools/${targetSchool}/audit-logs`, { headers });
       if (audRes.ok) setAuditLogs((await audRes.json()).data);
     } catch {
-      notify('Kendala saat memuat data sekolah', 'error');
-    }
+      if(!controller.signal.aborted)errors.push('Koneksi sekolah');
+    } finally {if(!controller.signal.aborted){setDataErrors([...new Set(errors)]);if(!errors.length)dataCache.current.set(tab,Date.now());setLoading(false);}}
   };
 
   const fetchModules = async () => {
@@ -1048,7 +1076,7 @@ export default function App() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(newInvoiceForm),
+        body: JSON.stringify({...newInvoiceForm,dueDate:newInvoiceForm.dueDate||undefined}),
       });
       if (res.ok) {
         notify('Tagihan baru berhasil diterbitkan');
@@ -1095,16 +1123,18 @@ export default function App() {
   const handleStartCbtExam = async (exam: ExamPaperItem) => {
     if (!token || !activeContext?.schoolId) return;
     setCbtResult(null);
-    setCbtAnswers({});
+    setCbtAnswers({});setCbtQuestionIndex(0);
+    const examToken=activeContext.role==='STUDENT'?cbtTokens[exam.id]?.trim():exam.token;
+    if(!examToken){notify('Masukkan token ujian dari guru.','error');return;}setCbtTokenInput(examToken);
 
     try {
-      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/cbt/exams/${exam.id}/questions?token=${exam.token}`, {
+      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/cbt/exams/${exam.id}/questions?token=${encodeURIComponent(examToken)}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
       if (res.ok) {
         setActiveCbtExam(exam);
-        setCbtQuestions(data.data.questions);
+        setCbtQuestions(data.data.questions);setCbtRemaining(exam.durationMinutes*60);setCbtDeadline(Date.now()+exam.durationMinutes*60000);
       } else {
         notify(data.error?.message || 'Gagal memulai ujian CBT', 'error');
       }
@@ -1115,8 +1145,8 @@ export default function App() {
 
   // Action: CBT Submit Exam
   const handleSubmitCbtExam = async () => {
-    if (!token || !activeContext?.schoolId || !activeCbtExam) return;
-
+    if (!token || !activeContext?.schoolId || !activeCbtExam || cbtSubmitting || activeContext.role!=='STUDENT') return;
+    setCbtSubmitting(true);
     try {
       const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/cbt/exams/${activeCbtExam.id}/submit`, {
         method: 'POST',
@@ -1132,13 +1162,12 @@ export default function App() {
       if (res.ok) {
         setCbtResult(data.data);
         notify(`Ujian berhasil disubmit! Nilai otomatis: ${data.data.autoScore}/100`);
-        loadSchoolData(token, activeContext.schoolId);
       } else {
         notify(data.error?.message || 'Gagal submit ujian', 'error');
       }
     } catch {
       notify('Koneksi ujian gagal', 'error');
-    }
+    }finally{setCbtSubmitting(false);}
   };
 
   // Action: Run Adversarial Security Tests
@@ -1174,19 +1203,15 @@ export default function App() {
       await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum pindah.','error');return;}
       const r=await fetch('/api/v1/auth/switch-context',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({tenantId,schoolId,role})});
       const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Konteks ditolak');
-      vault.current=null;setVaultReady(false);setOfflineAttendance([]);setActiveContext(j.data.activeContext);setSchoolDropdownOpen(false);setCurrentTab(role==='STUDENT'||role==='PARENT_GUARDIAN'?'portals':'overview');
-      await loadSchoolData(token,schoolId);
+      vault.current=null;setVaultReady(false);setOfflineAttendance([]);setActiveContext(j.data.activeContext);setSchoolDropdownOpen(false);setPlanModules(null);navigate(defaultTab(role),true);setIsBottomSheetOpen(false);
+      if(activeContext?.tenantId===tenantId&&activeContext?.role===role)setPlanModules(planModules);
     }catch(err){notify(err instanceof Error?err.message:'Gagal berpindah','error');}finally{setLoading(false);}
   };
-  const logout=async()=>{if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}if(offlineAttendance.length&&!window.confirm(vaultReady?'Keluar? Arsip terenkripsi tetap tersimpan.':'Presensi belum tersinkron. Keluar dan buang antrean?'))return;await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum keluar.','error');return;}vault.current=null;setVaultReady(false);setOfflineAttendance([]);schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);loadSchoolData('',null);}};
-  if(!token)return <TenantLogin onLogin={loginDefaultUser} onSso={completeLogin} demo={demo}/>;
-  if(saasOpen&&activeContext)return <SaaSPanel key={activeContext.tenantId+':'+activeContext.role} token={token} role={activeContext?.role||''} onClose={()=>setSaasOpen(false)} onLogout={logout}/>;
+  const logout=async()=>{if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}if(offlineAttendance.length&&!window.confirm(vaultReady?'Keluar? Arsip terenkripsi tetap tersimpan.':'Presensi belum tersinkron. Keluar dan buang antrean?'))return;await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum keluar.','error');return;}vault.current=null;setVaultReady(false);setOfflineAttendance([]);schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);setPlanModules(null);history.replaceState(null,'',window.location.pathname);updateCurrentTab('overview');loadSchoolData('',null);}};
+  if(!token)return <Suspense fallback={<p className="p-4">Memuat Edumora…</p>}><TenantLogin onLogin={loginDefaultUser} onSso={completeLogin} demo={demo}/></Suspense>;
+  if(saasOpen&&activeContext)return <Suspense fallback={<p className="p-4">Memuat workspace…</p>}><SaaSPanel key={activeContext.tenantId+':'+activeContext.role} token={token} role={activeContext?.role||''} onClose={()=>setSaasOpen(false)} onLogout={logout}/></Suspense>;
   return (
     <div className="min-h-screen bg-[#fdfbf7] dark:bg-[#0b0f17] text-stone-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
-      <div className="fixed bottom-20 lg:bottom-3 right-3 z-50 flex flex-wrap gap-1 rounded-lg bg-white dark:bg-slate-900 shadow-lg border p-1.5 text-xs">
-        {activeContext?.role==='YAYASAN_ADMIN'&&<select aria-label="Pilih sekolah" className="max-w-36 rounded p-1" value={activeContext?.schoolId||''} onChange={e=>switchSchool(activeContext.tenantId,e.target.value||null,activeContext.role)}><option value="">Yayasan</option>{schoolOptions.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select>}
-        <button className="px-2 py-1 rounded bg-indigo-700 text-white" onClick={()=>setSaasOpen(true)}>SaaS</button><button className="px-2 py-1" onClick={logout}>Keluar</button>
-      </div>
       {/* PWA Offline / Installation Banner */}
       <PWAInstallPrompt variant="banner" />
 
@@ -1218,35 +1243,13 @@ export default function App() {
       {/* COMPUTED NAVIGATION LOGIC BASED ON ACTIVE ROLE */}
       {(() => {
         const currentRole = activeContext?.role || 'SCHOOL_PRINCIPAL';
-        const allowedNavItems = ALL_NAV_ITEMS.filter(item => {
-          if(!entitled(item.id))return false;
-          if (item.allowedRoles.includes('ALL')) return true;
-          return item.allowedRoles.includes(currentRole);
-        });
-
-        const categories: Array<'UTAMA' | 'AKADEMIK & SISWA' | 'OPERASIONAL' | 'KESELAMATAN & SARPRAS' | 'PORTAL & AI' | 'TATA KELOLA'> = [
-          'UTAMA',
-          'AKADEMIK & SISWA',
-          'OPERASIONAL',
-          'KESELAMATAN & SARPRAS',
-          'PORTAL & AI',
-          'TATA KELOLA',
-        ];
-
-        const mobilePrimary = allowedNavItems.filter(item => {
-          const isAllowed = item.allowedRoles.includes('ALL') || item.allowedRoles.includes(currentRole);
-          return isAllowed && item.mobilePrimaryFor?.includes(currentRole);
-        }).slice(0, 4);
-
-        const finalMobileItems = mobilePrimary.length > 0 ? mobilePrimary : allowedNavItems.slice(0, 4);
-
-        const filteredSheetItems = sheetSearch.trim()
-          ? allowedNavItems.filter(i =>
-              i.label.toLowerCase().includes(sheetSearch.toLowerCase()) ||
-              (i.badge && i.badge.toLowerCase().includes(sheetSearch.toLowerCase()))
-            )
-          : allowedNavItems;
-
+        const allowedNavItems=ALL_NAV_ITEMS.filter(i=>entitled(i.id)).map(i=>({...i,label:i.id==='overview'?'Beranda':i.id==='portals'?(consumers.includes(currentRole)?'Beranda':'Edumora AI'):i.id==='modules'?'Katalog Modul':i.id==='audit'?'Audit & Keamanan':i.id==='facilities'?'Fasilitas & Transportasi':i.label}));
+        const categories=schoolGroups.map(g=>g.label);
+        const groupItems=(label:string)=>schoolGroups.find(g=>g.label===label)?.tabs.flatMap(t=>allowedNavItems.filter(i=>i.id===t))||[];
+        const finalMobileItems=mobileTabs(currentRole,allowedNavItems.map(i=>i.id)).flatMap(t=>allowedNavItems.filter(i=>i.id===t));
+        const filteredSheetItems=allowedNavItems.filter(i=>!sheetSearch.trim()||[i.label,i.badge,i.category,groupFor(i.id)?.label].join(' ').toLowerCase().includes(sheetSearch.toLowerCase()));
+        const activeItems=groupItems(groupFor(currentTab)?.label||'');
+        const title=allowedNavItems.find(i=>i.id===currentTab)?.label||'Workspace';
         return (
           <>
             {/* 1. DESKTOP SIDEBAR (FIXED ON LEFT - MODERN ACADEMIC) */}
@@ -1295,10 +1298,10 @@ export default function App() {
                     >
                       <div className="min-w-0">
                         <div className="text-[10px] font-bold text-indigo-900 dark:text-indigo-400 uppercase tracking-wider truncate font-mono">
-                          {activeContext?.tenantName || 'Yayasan Pendidikan Nusantara'}
+                          {activeContext?.tenantName || 'Workspace'}
                         </div>
                         <div className="text-xs font-serif font-bold text-stone-900 dark:text-slate-100 truncate">
-                          {activeContext?.schoolName || 'SD Nusantara'}
+                          {activeContext?.schoolName || 'Semua unit'}
                         </div>
                       </div>
                       <ChevronDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
@@ -1316,7 +1319,7 @@ export default function App() {
                             className="w-full text-left px-2 py-2 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-indigo-900 dark:hover:text-indigo-300 transition-colors flex items-center justify-between cursor-pointer"
                           >
                             <span className="truncate font-medium">{m.schoolName || 'Semua Unit'}</span>
-                            <span className="text-[10px] text-stone-500 dark:text-slate-400 font-mono">{m.role}</span>
+                            <span className="text-[10px] text-stone-500 dark:text-slate-400 font-mono">{roleLabels[m.role]||m.role}</span>
                           </button>
                         ))}
                       </div>
@@ -1328,7 +1331,7 @@ export default function App() {
               {/* Navigation Menu by Category */}
               <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4 no-scrollbar">
                 {categories.map(cat => {
-                  const catItems = allowedNavItems.filter(i => i.category === cat);
+                  const catItems = groupItems(cat);
                   if (catItems.length === 0) return null;
 
                   return (
@@ -1345,7 +1348,7 @@ export default function App() {
                         return (
                           <button
                             key={item.id}
-                            onClick={() => setCurrentTab(item.id)}
+                            aria-current={isActive?'page':undefined} onClick={() => setCurrentTab(item.id)}
                             className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl text-xs transition-all cursor-pointer ${
                               isActive
                                 ? 'bg-indigo-950 dark:bg-indigo-600 text-white font-semibold shadow-xs'
@@ -1394,7 +1397,7 @@ export default function App() {
                       <div className="min-w-0 flex-1">
                         <div className="text-xs font-bold text-stone-900 dark:text-slate-100 truncate">{user?.name}</div>
                         <div className="text-[10px] text-indigo-900 dark:text-indigo-400 font-semibold truncate font-mono">
-                          {activeContext?.role}
+                          {roleLabels[activeContext?.role||'']||activeContext?.role}
                         </div>
                       </div>
                     )}
@@ -1466,15 +1469,14 @@ export default function App() {
                   E
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[11px] text-stone-500 dark:text-slate-400 font-medium hidden sm:flex items-center gap-2 truncate">
-                    <span>{activeContext?.tenantName}</span>
-                    <span>&bull;</span>
+                  <div className="text-[11px] text-stone-500 dark:text-slate-400 font-medium flex items-center gap-2 truncate">
+                    <span className="hidden sm:inline">{activeContext?.tenantName}</span>
+                    <span className="hidden sm:inline">&bull;</span>
                     <span className="font-semibold text-indigo-950 dark:text-indigo-300">{activeContext?.schoolName || 'Semua Unit'}</span>
-                    <span>&bull;</span>
-                    <span className="font-mono text-[10px] text-stone-400 dark:text-slate-500">Tapel 2024/2025</span>
+
                   </div>
                   <h1 className="text-sm lg:text-base font-serif font-bold text-stone-900 dark:text-slate-100 tracking-tight leading-tight truncate">
-                    {ALL_NAV_ITEMS.find(i => i.id === currentTab)?.label || 'Dashboard'}
+                    {title}
                   </h1>
                 </div>
               </div>
@@ -1491,6 +1493,7 @@ export default function App() {
                     <span className="sm:hidden">Demo</span>
                   </span>
                 )}
+                <button type="button" className="hidden sm:flex touch-target items-center justify-center rounded-lg border px-2" aria-label="Cari menu dan data" onClick={()=>setIsBottomSheetOpen(true)}><Search className="w-4 h-4"/></button>
                 {/* PWA Install Button (Header badge) */}
                 <PWAInstallPrompt variant="header-button" />
 
@@ -1542,15 +1545,15 @@ export default function App() {
                 >
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
                   <span className="font-bold text-indigo-900 dark:text-indigo-300 truncate max-w-[130px] text-[11px] font-mono">
-                    {activeContext?.role}
+                    {roleLabels[activeContext?.role||'']||activeContext?.role}
                   </span>
                   <ChevronDown className="w-3.5 h-3.5 text-indigo-700 dark:text-indigo-400" />
                 </button>
               </div>
             </header>
-
+            {activeItems.length>1&&<div className={`workspace-tabs sticky top-[57px] z-20 bg-white dark:bg-slate-900 border-b px-4 py-2 ${isSidebarCollapsed?'lg:pl-24':'lg:pl-72'}`} aria-label={groupFor(currentTab)?.label}><div className="flex flex-wrap gap-2 items-center">{activeItems.map(i=><button key={i.id} aria-current={currentTab===i.id?'page':undefined} onClick={()=>setCurrentTab(i.id)} className={`px-3 py-2 rounded-md text-sm ${currentTab===i.id?'bg-indigo-950 text-white dark:bg-indigo-600':'text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'}`}>{i.label}</button>)}</div></div>}
             {/* 3. FIXED MOBILE BOTTOM NAVIGATION BAR (< lg) */}
-            <nav className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#141c28]/95 backdrop-blur-md border-t border-[#e8e3d8] dark:border-slate-800 py-1 px-2 flex items-center justify-around shadow-lg">
+            <nav aria-label="Navigasi utama" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#141c28]/95 backdrop-blur-md border-t border-[#e8e3d8] dark:border-slate-800 py-1 px-2 pb-[max(4px,env(safe-area-inset-bottom))] flex items-center justify-around shadow-lg">
               {finalMobileItems.map(item => {
                 const Icon = item.icon;
                 const isActive = currentTab === item.id;
@@ -1558,7 +1561,7 @@ export default function App() {
                 return (
                   <button
                     key={item.id}
-                    onClick={() => setCurrentTab(item.id)}
+                    aria-current={isActive?'page':undefined} onClick={() => setCurrentTab(item.id)}
                     className={`flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all touch-target cursor-pointer ${
                       isActive
                         ? 'text-indigo-900 dark:text-indigo-400 font-bold'
@@ -1566,7 +1569,7 @@ export default function App() {
                     }`}
                   >
                     <Icon className={`w-5 h-5 mb-0.5 ${isActive ? 'text-indigo-900 dark:text-indigo-400 scale-105' : 'text-stone-500 dark:text-slate-400'}`} />
-                    <span className="text-[10px] truncate max-w-[64px]">{item.label}</span>
+                    <span className="text-[11px] truncate max-w-[72px]">{item.id==='portals'&&!consumers.includes(currentRole)?'AI':shortLabels[item.id]||item.label}</span>
                   </button>
                 );
               })}
@@ -1588,7 +1591,7 @@ export default function App() {
                   onClick={() => setIsBottomSheetOpen(false)}
                 />
 
-                <div className="relative bg-[#fdfbf7] dark:bg-[#141c28] rounded-t-3xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden z-10 border-t border-[#e8e3d8] dark:border-slate-800 animate-in slide-in-from-bottom duration-200">
+                <div role="dialog" aria-modal="true" aria-label="Menu workspace" className="relative bg-[#fdfbf7] dark:bg-[#141c28] rounded-t-3xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden z-10 border-t border-[#e8e3d8] dark:border-slate-800 animate-in slide-in-from-bottom duration-200">
                   {/* Drag Handle */}
                   <div className="pt-3 pb-2 flex justify-center">
                     <div className="w-12 h-1.5 bg-stone-300 dark:bg-slate-700 rounded-full" />
@@ -1604,7 +1607,7 @@ export default function App() {
                         <div className="text-sm font-bold text-stone-900 dark:text-slate-100 flex items-center gap-2">
                           <span className="truncate max-w-[150px]">{user?.name}</span>
                           <span className="text-[10px] font-mono font-semibold text-indigo-900 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded border border-indigo-200 dark:border-indigo-800">
-                            {activeContext?.role}
+                            {roleLabels[activeContext?.role||'']||activeContext?.role}
                           </span>
                         </div>
                         <div className="text-xs text-stone-500 dark:text-slate-400 truncate max-w-[220px]">{user?.email}</div>
@@ -1644,8 +1647,13 @@ export default function App() {
 
                   {/* Sheet Body */}
                   <div className="overflow-y-auto px-5 py-4 space-y-5 flex-1">
-                    {/* Role Switcher */}
-                    <div>
+                    <section className="space-y-2">
+                      <h2 className="text-sm font-semibold">Workspace & akun</h2>
+                      {availableMemberships.map(m=><button key={m.id} className="w-full border rounded-lg px-3 py-2 text-left text-sm" onClick={()=>switchSchool(m.tenantId,m.schoolId,m.role)}>{m.schoolName||m.tenantName} · {roleLabels[m.role]||m.role}</button>)}
+                      {currentRole==='YAYASAN_ADMIN'&&<select aria-label="Pilih sekolah" className="w-full border rounded-lg p-2" value={activeContext?.schoolId||''} onChange={e=>switchSchool(activeContext!.tenantId,e.target.value||null,currentRole)}><option value="">Yayasan</option>{schoolOptions.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select>}
+                      <div className="flex flex-wrap gap-2"><button className="border rounded-lg px-3 py-2 text-sm" onClick={()=>{setIsBottomSheetOpen(false);setSaasOpen(true);}}>{['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN'].includes(currentRole)?'Workspace & Langganan':'Pengaturan akun & Bantuan'}</button><button className="border rounded-lg px-3 py-2 text-sm" onClick={logout}>Keluar</button></div>
+                    </section>
+                    {demo&&<div>
                       <div className="text-[11px] font-mono font-bold text-stone-400 dark:text-slate-500 uppercase tracking-wider mb-2">
                         Ganti Akun Demo / Peran Cepat
                       </div>
@@ -1717,45 +1725,16 @@ export default function App() {
                           <div className="text-[10px] text-stone-500 dark:text-slate-400">Sekolah Mandiri</div>
                         </button>
                       </div>
-                    </div>
+                    </div>}
+                    {activeContext?.schoolId&&planModules&&<Suspense fallback={<p className="text-xs">Memuat alat workspace…</p>}><WorkspaceUtilities key={activeContext.tenantId+':'+activeContext.schoolId+':'+currentRole} token={token} schoolId={activeContext.schoolId} role={currentRole} modules={planModules} demo={demo} currentTab={currentTab} onNavigate={t=>{setCurrentTab(t);setIsBottomSheetOpen(false);}}/></Suspense>}
+                    {recent.some(t=>entitled(t))&&<section><h2 className="text-sm font-semibold mb-2">Terakhir dibuka</h2><div className="flex flex-wrap gap-2">{recent.filter(t=>entitled(t)).map(t=><button key={t} className="border rounded-lg p-2 text-xs" onClick={()=>{setCurrentTab(t);setIsBottomSheetOpen(false);}}>{allowedNavItems.find(i=>i.id===t)?.label}</button>)}</div></section>}
+                    {favorites.some(t=>entitled(t))&&<section><h2 className="text-sm font-semibold mb-2">Favorit</h2><div className="flex flex-wrap gap-2">{favorites.filter(t=>entitled(t)).map(t=><button key={t} className="border rounded-lg p-2 text-xs" onClick={()=>{setCurrentTab(t);setIsBottomSheetOpen(false);}}>{allowedNavItems.find(i=>i.id===t)?.label}</button>)}</div></section>}
 
-                    {/* Module List */}
-                    <div>
-                      <div className="text-[11px] font-mono font-bold text-stone-400 dark:text-slate-500 uppercase tracking-wider mb-2">
-                        Menu &amp; Modul Terotorisasi ({filteredSheetItems.length})
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        {filteredSheetItems.map(item => {
-                          const Icon = item.icon;
-                          const isActive = currentTab === item.id;
-                          return (
-                            <button
-                              key={item.id}
-                              onClick={() => {
-                                setCurrentTab(item.id);
-                                setIsBottomSheetOpen(false);
-                              }}
-                              className={`p-3 rounded-xl border text-left flex items-start gap-2.5 transition-all cursor-pointer ${
-                                isActive
-                                  ? 'bg-indigo-950 dark:bg-indigo-600 text-white border-indigo-950 dark:border-indigo-600 shadow-xs'
-                                  : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-800 dark:text-slate-200 hover:bg-stone-50'
-                              }`}
-                            >
-                              <Icon className={`w-4 h-4 shrink-0 mt-0.5 ${isActive ? 'text-amber-300 dark:text-white' : 'text-indigo-950 dark:text-indigo-400'}`} />
-                              <div className="min-w-0">
-                                <div className="font-semibold text-xs leading-tight truncate">{item.label}</div>
-                                {item.badge && (
-                                  <div className={`text-[9px] font-mono mt-0.5 ${isActive ? 'text-indigo-200' : 'text-stone-400 dark:text-slate-400'}`}>
-                                    {item.badge}
-                                  </div>
-                                )}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
+                    <section className="space-y-4">
+                      <h2 className="text-sm font-semibold">Menu ({filteredSheetItems.length})</h2>
+                      {schoolGroups.map(g=>{const items=g.tabs.flatMap(t=>filteredSheetItems.filter(i=>i.id===t));return items.length>0&&<div key={g.id}><h3 className="text-xs text-stone-500 dark:text-slate-400 mb-1.5">{g.label}</h3><div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{items.map(i=><div key={i.id} className="flex items-center border rounded-lg dark:border-slate-700"><button aria-current={currentTab===i.id?'page':undefined} className="flex-1 min-w-0 flex gap-2 items-center p-3 text-left text-sm" onClick={()=>{setCurrentTab(i.id);setIsBottomSheetOpen(false);}}><i.icon className="h-4 w-4 shrink-0"/>{i.label}</button><button aria-label={(favorites.includes(i.id)?'Hapus favorit ':'Tambah favorit ')+i.label} className="touch-target" onClick={()=>saveNavigation(favorites.includes(i.id)?favorites.filter(t=>t!==i.id):[...favorites,i.id],recent)}>{favorites.includes(i.id)?'★':'☆'}</button></div>)}</div></div>})}
+                      {!filteredSheetItems.length&&<p className="text-sm text-stone-500">Tidak ada menu yang cocok.</p>}
+                    </section>
                     {/* Bottom Actions */}
                     <div className="pt-2 border-t border-[#e8e3d8] dark:border-slate-800 flex items-center gap-2">
                       <button
@@ -1785,23 +1764,27 @@ export default function App() {
 
       {/* Main Viewport Container */}
       <main
-        className={`transition-all duration-300 min-h-screen px-4 lg:px-8 py-6 pb-24 lg:pb-12 ${
+        className={`transition-all duration-300 min-h-screen px-3 sm:px-5 lg:px-8 py-4 pb-24 lg:pb-12 ${
           isSidebarCollapsed ? 'lg:pl-24' : 'lg:pl-72'
         }`}
       >
-        {loading ? (
+        {dataErrors.length>0&&<div role="alert" className="mb-3 rounded-lg border border-amber-300 p-3 text-sm">Sebagian data tidak dapat dimuat: {dataErrors.join(", ")}. <button className="underline" onClick={()=>loadSchoolData(token,activeContext?.schoolId||null)}>Coba lagi</button></div>}
+        <Suspense fallback={<p role="status" className="p-4 text-sm">Memuat halaman…</p>}>{planModules===null||loading ? (
           <div className="py-20 text-center">
             <div className="inline-block animate-spin rounded-full h-8 w-8 border-2 border-indigo-600 border-t-transparent mb-3" />
             <p className="text-xs font-medium text-slate-500">Memuat data operasional...</p>
           </div>
+        ) : !entitled(currentTab) ? (
+          <section className="rounded-lg border p-4"><h2 className="text-lg font-bold">Workspace belum tersedia</h2><p className="text-sm">Pilih unit sekolah atau hubungi administrator untuk mengaktifkan akses.</p><button className="mt-3 border rounded-lg p-2" onClick={()=>setSaasOpen(true)}>Pengaturan akun</button></section>
         ) : (
           <>
             {/* VIEW 1: OVERVIEW & DASHBOARD (MODERN ACADEMIC INSTITUTIONAL COCKPIT) */}
             {entitled(currentTab) && currentTab === 'overview' && (
               <div className="space-y-6">
-                {activeContext?.schoolId&&planModules?.includes('M28')&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<AnalyticsPanel token={token} schoolId={activeContext.schoolId}/>}
+                {activeContext?.schoolId&&planModules?.includes('M28')&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<AnalyticsPanel key={activeContext.schoolId} token={token} schoolId={activeContext.schoolId}/>}
                 {planModules?.includes('M23')&&['TEACHER','HOMEROOM_TEACHER'].includes(activeContext?.role||'')&&<TeacherPortalPanel token={token}/>}
-                {/* Academic Institution Masthead Banner */}
+                {teachers.includes(activeContext?.role||'')?<section className="space-y-3"><h1 className="text-xl font-semibold">Aktivitas mengajar</h1><div className="grid grid-cols-2 gap-2">{ALL_NAV_ITEMS.filter(i=>['attendance','lms','grading','timetables','cbt','portals'].includes(i.id)&&entitled(i.id)).map(i=><button className="rounded-lg border p-3 flex items-center gap-2 text-sm" key={i.id} onClick={()=>setCurrentTab(i.id)}><i.icon className="w-5 h-5"/>{i.label}</button>)}</div></section>:<>
+                 {/* Academic Institution Masthead Banner */}
                 <div className="bg-white dark:bg-[#141c28] border border-[#e8e3d8] dark:border-slate-800 rounded-2xl p-6 shadow-xs relative overflow-hidden">
                   <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/5 dark:bg-amber-400/5 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none" />
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
@@ -1829,14 +1812,14 @@ export default function App() {
 
                     <div className="flex items-center gap-2.5 self-start md:self-auto">
                       <button
-                        onClick={() => setCurrentTab('portals')}
+                        disabled={!entitled('portals')} onClick={() => setCurrentTab('portals')}
                         className="px-3.5 py-2 text-xs font-semibold text-indigo-950 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 border border-indigo-200 dark:border-indigo-800 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
                       >
                         <Sparkles className="w-3.5 h-3.5 text-amber-500" />
                         <span>Portal &amp; AI Merdeka</span>
                       </button>
                       <button
-                        onClick={() => setCurrentTab('audit')}
+                        disabled={!entitled('audit')} onClick={() => setCurrentTab('audit')}
                         className="px-3.5 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-[#f6f3eb] dark:bg-slate-800 hover:bg-stone-200/70 border border-[#e8e3d8] dark:border-slate-700 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
                       >
                         <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
@@ -1847,7 +1830,7 @@ export default function App() {
                 </div>
 
                 {/* 4 Metric Ledger Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                   <div className="bg-white dark:bg-[#141c28] p-5 rounded-2xl border border-[#e8e3d8] dark:border-slate-800 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-600 transition-colors">
                     <div className="text-xs font-mono font-semibold text-stone-500 dark:text-slate-400 uppercase tracking-wider flex items-center justify-between">
                       <span>Siswa Terdaftar (SIS)</span>
@@ -1855,7 +1838,7 @@ export default function App() {
                     </div>
                     <div className="mt-3 flex items-baseline justify-between">
                       <span className="text-3xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100 tabular-nums">
-                        {metrics?.activeStudents ?? 0}
+                        {metrics?.activeStudents ?? '—'}
                       </span>
                       <span className="text-xs text-stone-400 font-mono">Siswa</span>
                     </div>
@@ -1871,7 +1854,7 @@ export default function App() {
                     </div>
                     <div className="mt-3 flex items-baseline justify-between">
                       <span className="text-3xl font-serif font-bold tracking-tight text-emerald-700 dark:text-emerald-400 tabular-nums">
-                        {metrics?.attendanceCheckInsToday ?? 0}
+                        {metrics?.attendanceCheckInsToday ?? '—'}
                       </span>
                       <span className="text-xs text-stone-400 font-mono">Check-in</span>
                     </div>
@@ -1887,7 +1870,7 @@ export default function App() {
                     </div>
                     <div className="mt-3">
                       <span className="text-2xl font-mono font-bold tracking-tight text-stone-900 dark:text-slate-100 tabular-nums block truncate">
-                        {formatIDR(metrics?.totalPaidIDR ?? 0)}
+                        {metrics?formatIDR(metrics.totalPaidIDR):'—'}
                       </span>
                     </div>
                     <div className="mt-2 text-xs text-stone-500 dark:text-slate-400 truncate">
@@ -1913,9 +1896,9 @@ export default function App() {
                 </div>
 
                 {/* Quick Navigation Strip (Editorial Cards) */}
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                   <button
-                    onClick={() => setCurrentTab('lms')}
+                    disabled={!entitled('lms')} onClick={() => setCurrentTab('lms')}
                     className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
                   >
                     <div>
@@ -1927,7 +1910,7 @@ export default function App() {
                   </button>
 
                   <button
-                    onClick={() => setCurrentTab('cbt')}
+                    disabled={!entitled('cbt')} onClick={() => setCurrentTab('cbt')}
                     className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
                   >
                     <div>
@@ -1939,7 +1922,7 @@ export default function App() {
                   </button>
 
                   <button
-                    onClick={() => setCurrentTab('ppdb')}
+                    disabled={!entitled('ppdb')} onClick={() => setCurrentTab('ppdb')}
                     className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
                   >
                     <div>
@@ -1951,7 +1934,7 @@ export default function App() {
                   </button>
 
                   <button
-                    onClick={() => setCurrentTab('website')}
+                    disabled={!entitled('website')} onClick={() => setCurrentTab('website')}
                     className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
                   >
                     <div>
@@ -1962,6 +1945,7 @@ export default function App() {
                     <ArrowRight className="w-4 h-4 text-stone-400 group-hover:text-amber-600 group-hover:translate-x-0.5 transition-all mt-1" />
                   </button>
                 </div>
+              </>}
               </div>
             )}
 
@@ -2022,7 +2006,7 @@ export default function App() {
                           <div className="mt-3 pt-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
                             <span className="text-slate-500">Maks. Nilai: {asg.maxScore}</span>
                             <span className="font-semibold text-indigo-600">
-                              {asg.submissionsCount ?? 1} Pengumpulan Siswa
+                              {asg.submissionsCount ?? 0} Pengumpulan Siswa
                             </span>
                           </div>
                         </div>
@@ -2038,10 +2022,10 @@ export default function App() {
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                    CBT &amp; Examination Engine (M10)
+                    Ujian berbasis komputer
                   </h1>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Ujian berbasis komputer dengan proteksi token, timer server, dan koreksi otomatis.
+                    Ujian berbasis komputer dengan proteksi token dan koreksi otomatis. Pengingat waktu berjalan pada perangkat ini.
                   </p>
                 </div>
 
@@ -2052,7 +2036,7 @@ export default function App() {
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-bold text-indigo-700">{exam.subjectName}</span>
                           <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-200">
-                            AKTIF
+                            {exam.isActive?'AKTIF':'NONAKTIF'}
                           </span>
                         </div>
                         <div className="text-sm font-bold text-slate-900 mt-2">{exam.title}</div>
@@ -2060,17 +2044,17 @@ export default function App() {
 
                         <div className="mt-3 p-2.5 bg-slate-50 rounded border border-slate-200 flex items-center justify-between text-xs">
                           <span className="text-slate-500 font-medium">Token Akses:</span>
-                          <span className="font-mono font-bold text-indigo-700 tracking-wider">{exam.token}</span>
+                          {activeContext?.role==='STUDENT'?<input aria-label={'Token ujian '+exam.title} type="password" autoComplete="off" value={cbtTokens[exam.id]||''} onChange={e=>setCbtTokens(v=>({...v,[exam.id]:e.target.value}))} className="min-w-0 w-28 rounded border p-2" placeholder="Token guru"/>:<span className="font-mono font-bold text-indigo-700 tracking-wider">{exam.token}</span>}
                         </div>
                       </div>
 
                       <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
                         <span className="text-[11px] text-slate-400 font-mono">{exam.questionsCount} Butir Soal</span>
                         <button
-                          onClick={() => handleStartCbtExam(exam)}
+                          disabled={!exam.isActive} onClick={() => handleStartCbtExam(exam)}
                           className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-semibold shadow-xs transition-colors"
                         >
-                          Simulasi Ujian
+                          {activeContext?.role==='STUDENT'?'Mulai ujian':'Pratinjau soal'}
                         </button>
                       </div>
                     </div>
@@ -2079,15 +2063,15 @@ export default function App() {
 
                 {/* Live CBT Simulator Modal / Interface */}
                 {activeCbtExam && (
-                  <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
-                    <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-6 border border-slate-200 max-h-[90vh] overflow-y-auto">
+                  <div role="dialog" aria-modal="true" aria-label="Ujian" className="fixed inset-0 z-[60] bg-white dark:bg-slate-900 overflow-y-auto p-3 sm:p-6">
+                    <div className="max-w-3xl mx-auto w-full space-y-3">
                       <div className="flex items-center justify-between pb-3 border-b border-slate-200">
                         <div>
-                          <div className="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">CBT Online Exam Simulator</div>
+                          <div className="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">{activeContext?.role==='STUDENT'?'Ujian berlangsung':'Pratinjau soal'}</div>
                           <h2 className="text-base font-bold text-slate-900 mt-0.5">{activeCbtExam.title}</h2>
                         </div>
                         <button
-                          onClick={() => setActiveCbtExam(null)}
+                          onClick={() => {if(cbtResult||activeContext?.role!=='STUDENT'||confirm('Keluar tanpa mengirim jawaban?'))setActiveCbtExam(null);}}
                           className="text-xs font-semibold text-slate-400 hover:text-slate-600"
                         >
                           Tutup
@@ -2105,7 +2089,7 @@ export default function App() {
                             Hasil jawaban telah dikoreksi otomatis oleh server dan dicatat ke audit log.
                           </p>
                           <button
-                            onClick={() => setActiveCbtExam(null)}
+                            onClick={() => {if(cbtResult||activeContext?.role!=='STUDENT'||confirm('Keluar tanpa mengirim jawaban?'))setActiveCbtExam(null);}}
                             className="mt-3 px-4 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold"
                           >
                             Kembali ke Portal
@@ -2113,7 +2097,9 @@ export default function App() {
                         </div>
                       ) : (
                         <div className="mt-4 space-y-4">
-                          {cbtQuestions.map((q, qIdx) => (
+                          <div className="flex justify-between items-center"><span className="text-sm">Soal {cbtQuestionIndex+1}/{cbtQuestions.length}</span><span role="status" className="font-mono font-bold">{Math.floor(cbtRemaining/60)}:{String(cbtRemaining%60).padStart(2,'0')}</span></div>
+                          <div className="flex flex-wrap gap-2">{cbtQuestions.map((q,i)=><button aria-label={'Soal '+(i+1)} aria-current={i===cbtQuestionIndex?'step':undefined} className={'touch-target border rounded-md '+(i===cbtQuestionIndex?'bg-indigo-900 text-white':cbtAnswers[q.id]!==undefined?'bg-emerald-100 text-emerald-900':'')} key={q.id} onClick={()=>setCbtQuestionIndex(i)}>{i+1}</button>)}</div>
+                          {cbtQuestions.map((q, qIdx) => qIdx===cbtQuestionIndex&&(
                             <div key={q.id} className="p-4 bg-slate-50 rounded-lg border border-slate-200">
                               <div className="text-xs font-bold text-slate-900 mb-2">
                                 Soal No. {qIdx + 1}: {q.prompt}
@@ -2142,16 +2128,17 @@ export default function App() {
                             </div>
                           ))}
 
-                          <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
+                          <div className="flex justify-between gap-2"><button className="border rounded-lg px-4 py-2" disabled={cbtQuestionIndex===0} onClick={()=>setCbtQuestionIndex(i=>i-1)}>Sebelumnya</button><button className="border rounded-lg px-4 py-2" disabled={cbtQuestionIndex===cbtQuestions.length-1} onClick={()=>setCbtQuestionIndex(i=>i+1)}>Berikutnya</button></div>
+                          <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
                             <span className="text-xs text-slate-500">
                               Terjawab {Object.keys(cbtAnswers).length} dari {cbtQuestions.length} butir
                             </span>
-                            <button
-                              onClick={handleSubmitCbtExam}
+                            {activeContext?.role==='STUDENT'&&<button disabled={cbtSubmitting}
+                              onClick={()=>{if(confirm('Kirim jawaban ujian?'))void handleSubmitCbtExam();}}
                               className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
                             >
                               Kirim Jawaban &amp; Selesai
-                            </button>
+                            </button>}
                           </div>
                         </div>
                       )}
@@ -2380,7 +2367,7 @@ export default function App() {
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <div className="relative">
                       <Search className="w-3.5 h-3.5 text-stone-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
@@ -2404,6 +2391,7 @@ export default function App() {
                   </div>
                 </div>
 
+                <label className="block text-sm">Rombel<select className="ml-2 border rounded-lg p-2" value={classFilter} onChange={e=>setClassFilter(e.target.value)}><option value="">Semua kelas</option>{classroomOptions.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
                 {/* Desktop View Table */}
                 <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-hidden shadow-xs hidden sm:block">
                   <table className="w-full text-left border-collapse text-xs">
@@ -2419,12 +2407,12 @@ export default function App() {
                     </thead>
                     <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
                       {students
-                        .filter(s => !searchQuery || s.fullName.toLowerCase().includes(searchQuery.toLowerCase()) || s.nis.includes(searchQuery))
+                        .filter(s => (!classFilter||s.classroomId===classFilter)&&(!searchQuery || s.fullName.toLowerCase().includes(searchQuery.toLowerCase()) || s.nis.includes(searchQuery)))
                         .map(student => (
                           <tr key={student.id} className="hover:bg-[#f6f3eb]/40 dark:hover:bg-slate-800/40 transition-colors">
                             <td className="py-3 px-4 font-mono font-bold text-indigo-950 dark:text-indigo-400 tabular-nums">{student.nis}</td>
                             <td className="py-3 px-4 font-mono text-stone-500 dark:text-slate-400 tabular-nums">{student.nisn || '-'}</td>
-                            <td className="py-3 px-4 font-semibold text-stone-900 dark:text-slate-100">{student.fullName}</td>
+                            <td className="py-3 px-4 font-semibold text-stone-900 dark:text-slate-100"><button className="underline underline-offset-2 text-left" onClick={()=>setDetailStudent(student)}>{student.fullName}</button></td>
                             <td className="py-3 px-4">
                               <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
                                 student.gender === 'L' ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800' : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
@@ -2447,7 +2435,7 @@ export default function App() {
                 {/* Mobile View Cards */}
                 <div className="sm:hidden space-y-2.5">
                   {students
-                    .filter(s => !searchQuery || s.fullName.toLowerCase().includes(searchQuery.toLowerCase()) || s.nis.includes(searchQuery))
+                    .filter(s => (!classFilter||s.classroomId===classFilter)&&(!searchQuery || s.fullName.toLowerCase().includes(searchQuery.toLowerCase()) || s.nis.includes(searchQuery)))
                     .map(student => (
                       <div key={student.id} className="p-3.5 bg-white dark:bg-[#141c28] border border-[#e8e3d8] dark:border-slate-800 rounded-xl space-y-2 shadow-xs">
                         <div className="flex items-center justify-between">
@@ -2456,7 +2444,7 @@ export default function App() {
                             {student.status}
                           </span>
                         </div>
-                        <div className="font-bold text-sm text-stone-900 dark:text-slate-100">{student.fullName}</div>
+                        <button className="font-bold text-sm text-stone-900 dark:text-slate-100 text-left underline underline-offset-2" onClick={()=>setDetailStudent(student)}>{student.fullName}</button>
                         <div className="flex items-center justify-between text-xs text-stone-500 dark:text-slate-400 pt-1 border-t border-[#e8e3d8]/60 dark:border-slate-800">
                           <span>Kelas: <strong className="text-stone-800 dark:text-slate-200">{student.classroomName}</strong></span>
                           <span className="font-mono text-[11px]">{student.gender === 'L' ? 'Laki-laki' : 'Perempuan'}</span>
@@ -2494,7 +2482,9 @@ export default function App() {
                   )}
                 </div>
 
-                <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-hidden shadow-xs">
+                <label className="block text-sm">Hari<select className="ml-2 border rounded-lg p-2" value={scheduleDay} onChange={e=>setScheduleDay(e.target.value)}><option value="">Semua hari</option>{[...new Set(timetables.map(x=>x.dayOfWeek))].map(d=><option key={d}>{d}</option>)}</select></label>
+                <div className="sm:hidden grid gap-2">{timetables.filter(t=>!scheduleDay||t.dayOfWeek===scheduleDay).map(t=><article key={t.id} className="border rounded-lg bg-white dark:bg-slate-900 p-3"><p className="text-xs text-stone-500">{t.dayOfWeek} · {t.startTime}–{t.endTime}</p><h2 className="text-sm font-semibold">{t.subjectName}</h2><p className="text-xs">{t.classroomName} · {t.roomName} · {t.teacherName}</p></article>)}</div>
+                <div className="hidden sm:block bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-x-auto shadow-xs">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-[#fdfbf7] dark:bg-[#101721] border-b border-[#e8e3d8] dark:border-slate-800 text-stone-500 dark:text-slate-400 font-mono font-semibold uppercase tracking-wider text-[10px]">
@@ -2507,7 +2497,7 @@ export default function App() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
-                      {timetables.map(slot => (
+                      {timetables.filter(t=>!scheduleDay||t.dayOfWeek===scheduleDay).map(slot => (
                         <tr key={slot.id} className="hover:bg-[#f6f3eb]/40 dark:hover:bg-slate-800/40 transition-colors">
                           <td className="py-3 px-4 font-mono font-bold text-indigo-950 dark:text-indigo-400">{slot.dayOfWeek}</td>
                           <td className="py-3 px-4 font-mono font-medium text-stone-800 dark:text-slate-200 tabular-nums">
@@ -2539,39 +2529,42 @@ export default function App() {
 
                 {planModules?.includes('M49')&&<div className="border rounded-xl p-3 space-y-2"><p className="font-semibold text-sm">Arsip presensi offline terenkripsi</p><p className="text-xs">Opsional pada perangkat pribadi. Gunakan frasa sandi khusus minimal 16 karakter, bukan sandi akun. Arsip berlaku maksimal 72 jam dan hanya dapat dibuka setelah masuk kembali ke konteks yang sama.</p>{!vaultReady&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();const f=e.currentTarget;const pass=String(new FormData(f).get('phrase'));f.reset();void unlockOffline(pass);}}><label className="text-xs">Frasa sandi arsip<input name="phrase" type="password" autoComplete="off" minLength={16} maxLength={256} required className="block border rounded p-2"/></label><button disabled={vaultBusy} className="border rounded p-2">Aktifkan / pulihkan arsip</button></form>}{vaultReady&&<p className="text-xs">Arsip aktif; antrean disimpan terenkripsi di perangkat ini.</p>}{vaultError&&<p role="alert" className="text-xs text-red-600">{vaultError}</p>}</div>}
                 {offlineAttendance.length>0&&<div className="border rounded-xl p-3 bg-amber-50 text-amber-950 space-y-2"><p role="status" className="text-sm font-semibold">{offlineAttendance.length} presensi belum tersinkron</p><p className="text-xs">{vaultReady?'Arsip terenkripsi aktif.':'Hanya tersimpan di memori tab. Jangan tutup atau pindah sekolah sebelum sinkron.'} Konflik tidak menimpa catatan server.</p><div className="flex flex-wrap gap-2"><button disabled={syncingAttendance} onClick={syncAttendance} className="border rounded-lg px-3 py-2">Sinkronkan</button><button disabled={syncingAttendance} onClick={()=>{if(window.confirm('Buang seluruh presensi sementara?'))setOfflineAttendance([]);}} className="border rounded-lg px-3 py-2">Buang antrean</button></div></div>}
-                {attendanceSessions.length > 0 && (
+                {attendanceSessions.length===0&&<p className="border rounded-lg p-4 text-sm">Belum ada sesi presensi yang tersedia.</p>}
+                {attendanceSessions.length>0&&<label className="block text-sm font-medium">Sesi presensi<select className="block mt-1 w-full border rounded-lg p-2" value={activeSession?.id||''} onChange={e=>setSelectedSessionId(e.target.value)}>{attendanceSessions.map(a=><option key={a.id} value={a.id}>{a.date} · {a.classroomName} · {a.sessionType}</option>)}</select></label>}
+                {activeSession && (
                   <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 p-5 shadow-xs space-y-4">
                     <div className="flex items-center justify-between pb-3 border-b border-[#e8e3d8] dark:border-slate-800">
                       <div className="text-sm font-serif font-bold text-stone-900 dark:text-slate-100">
-                        {attendanceSessions[0].classroomName} &bull; {attendanceSessions[0].date} ({attendanceSessions[0].sessionType})
+                        {activeSession.classroomName} &bull; {activeSession.date} ({activeSession.sessionType})
                       </div>
                       <span className="text-xs font-mono text-stone-500 dark:text-slate-400 bg-stone-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-stone-200 dark:border-slate-700">
-                        {attendanceSessions[0].totalRecords} Siswa Terabsen
+                        {activeSession.totalRecords} Siswa Terabsen
                       </span>
                     </div>
 
                     <div className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
-                      {students.filter(student=>student.classroomId===attendanceSessions[0].classroomId).map(student => (
-                        <div key={student.id} className="py-3 flex items-center justify-between">
+                      {students.filter(student=>student.classroomId===activeSession.classroomId).map(student => (
+                        <div key={student.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
                           <div>
                             <div className="font-semibold text-stone-900 dark:text-slate-100 text-xs">{student.fullName}</div>
                             <div className="text-[11px] text-stone-400 dark:text-slate-500 font-mono">NIS: {student.nis}</div>
                           </div>
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
                             <button
-                              onClick={() => handleCheckIn(attendanceSessions[0].id, student.id, 'HADIR')}
+                              onClick={() => handleCheckIn(activeSession.id, student.id, 'HADIR')}
                               className="px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 border border-emerald-300 dark:border-emerald-800 rounded-lg transition-colors cursor-pointer"
                             >
                               Hadir
                             </button>
                             <button
-                              onClick={() => handleCheckIn(attendanceSessions[0].id, student.id, 'TERLAMBAT')}
+                              onClick={() => handleCheckIn(activeSession.id, student.id, 'TERLAMBAT')}
                               className="px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 border border-amber-300 dark:border-amber-800 rounded-lg transition-colors cursor-pointer"
                             >
                               Terlambat
                             </button>
+                            {['SAKIT','IZIN'].map(status=><button key={status} className="px-2 py-2 text-xs border rounded-lg" onClick={()=>handleCheckIn(activeSession.id,student.id,status)}>{status==='SAKIT'?'Sakit':'Izin'}</button>)}
                             <button
-                              onClick={() => handleCheckIn(attendanceSessions[0].id, student.id, 'ALFA')}
+                              onClick={() => handleCheckIn(activeSession.id, student.id, 'ALFA')}
                               className="px-3 py-1.5 text-xs font-semibold text-rose-800 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 border border-rose-300 dark:border-rose-800 rounded-lg transition-colors cursor-pointer"
                             >
                               Alfa
@@ -2597,7 +2590,9 @@ export default function App() {
                   </p>
                 </div>
 
-                <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-hidden shadow-xs">
+                {(admins.includes(activeContext?.role||'')||teachers.includes(activeContext?.role||''))&&<details className="border rounded-lg p-3 space-y-3"><summary className="cursor-pointer font-semibold">Input nilai & asesmen</summary><form className="grid gap-2 sm:grid-cols-2" onSubmit={async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));try{const r=await fetch('/api/v1/schools/'+activeContext!.schoolId+'/grades',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...f,score:Number(f.score)})});const j=await r.json();notify(r.ok?'Nilai tersimpan':j.error?.message||'Gagal menyimpan',r.ok?'success':'error');if(r.ok)void loadSchoolData(token,activeContext!.schoolId);}catch{notify('Koneksi gagal','error');}}}><label className="text-sm">Asesmen<select name="assessmentId" required value={gradeAssessment} onChange={e=>setGradeAssessment(e.target.value)} className="block w-full border rounded-lg p-2"><option value="">Pilih asesmen</option>{assessments.map(a=><option key={a.id} value={a.id}>{a.title} · {a.classroomName}</option>)}</select></label><label className="text-sm">Siswa<select name="studentId" required className="block w-full border rounded-lg p-2"><option value="">Pilih siswa</option>{students.filter(x=>x.classroomId===assessments.find(a=>a.id===gradeAssessment)?.classroomId).map(x=><option key={x.id} value={x.id}>{x.fullName}</option>)}</select></label><label className="text-sm">Nilai<input name="score" type="number" required min="0" max={assessments.find(a=>a.id===gradeAssessment)?.maxScore||100} className="block w-full border rounded-lg p-2"/></label><label className="text-sm">Catatan<input name="feedback" className="block w-full border rounded-lg p-2"/></label><button className="bg-indigo-950 text-white rounded-lg p-2">Simpan nilai</button></form>{grades.filter(x=>!gradeAssessment||x.assessmentId===gradeAssessment).slice(0,10).map(g=><p className="text-sm" key={g.id}>{g.studentName} · {g.assessmentTitle} · {g.score}</p>)}</details>}
+                <h2 className="text-sm font-semibold">Rapor & publikasi</h2>
+                <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-x-auto shadow-xs">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-[#fdfbf7] dark:bg-[#101721] border-b border-[#e8e3d8] dark:border-slate-800 text-stone-500 dark:text-slate-400 font-mono font-semibold uppercase tracking-wider text-[10px]">
@@ -2610,7 +2605,7 @@ export default function App() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
-                      {reportCards.map(rep => (
+                      {reportCards.filter(r=>activeContext?.role!=='PARENT_GUARDIAN'||r.status==='PUBLISHED').map(rep => (
                         <tr key={rep.id} className="hover:bg-[#f6f3eb]/40 dark:hover:bg-slate-800/40 transition-colors">
                           <td className="py-3 px-4 font-mono font-medium text-stone-800 dark:text-slate-200">{rep.studentNis}</td>
                           <td className="py-3 px-4 font-semibold text-stone-900 dark:text-slate-100">{rep.studentName}</td>
@@ -2622,7 +2617,7 @@ export default function App() {
                             </span>
                           </td>
                           <td className="py-3 px-4 text-right">
-                            {rep.status === 'APPROVED' && (
+                            {['SCHOOL_PRINCIPAL','YAYASAN_ADMIN','PLATFORM_SUPER_ADMIN'].includes(activeContext?.role||'') && rep.status === 'APPROVED' && (
                               <button
                                 onClick={() => handlePublishReportCard(rep.id)}
                                 className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs cursor-pointer"
@@ -2630,7 +2625,7 @@ export default function App() {
                                 Terbitkan ke Wali
                               </button>
                             )}
-                            {rep.status === 'DRAFT' && (
+                            {['SCHOOL_PRINCIPAL','YAYASAN_ADMIN','PLATFORM_SUPER_ADMIN'].includes(activeContext?.role||'') && rep.status === 'DRAFT' && (
                               <button
                                 onClick={() => handleApproveReportCard(rep.id)}
                                 className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-xs cursor-pointer"
@@ -2658,7 +2653,7 @@ export default function App() {
                     <h1 className="text-xl font-bold tracking-tight text-slate-900">Keuangan &amp; Tagihan SPP (M11)</h1>
                     <p className="text-xs text-slate-500 mt-0.5">Buku besar tagihan siswa, status pembayaran, dan rekonsiliasi kas.</p>
                   </div>
-                  <button
+                  {['SCHOOL_PRINCIPAL','YAYASAN_ADMIN','PLATFORM_SUPER_ADMIN'].includes(activeContext?.role||'')&&<button
                     onClick={() => {
                       if (students.length > 0) setNewInvoiceForm(prev => ({ ...prev, studentId: students[0].id }));
                       setShowNewInvoiceModal(true);
@@ -2667,10 +2662,11 @@ export default function App() {
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Terbitkan Tagihan Baru</span>
-                  </button>
+                  </button>}
                 </div>
 
-                <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-hidden shadow-xs">
+                <label className="block text-sm">Status pembayaran<select className="ml-2 border rounded-lg p-2" value={invoiceFilter} onChange={e=>setInvoiceFilter(e.target.value)}><option value="">Semua</option><option value="PAID">Lunas</option><option value="UNPAID">Belum lunas</option></select></label>
+                <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-x-auto shadow-xs">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
                       <tr className="bg-[#fdfbf7] dark:bg-[#101721] border-b border-[#e8e3d8] dark:border-slate-800 text-stone-500 dark:text-slate-400 font-mono font-semibold uppercase tracking-wider text-[10px]">
@@ -2683,7 +2679,7 @@ export default function App() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
-                      {invoices.map(invoice => (
+                      {invoices.filter(x=>!invoiceFilter||(invoiceFilter==='UNPAID'?x.status!=='PAID':x.status===invoiceFilter)).map(invoice => (
                         <tr key={invoice.id} className="hover:bg-[#f6f3eb]/40 dark:hover:bg-slate-800/40 transition-colors">
                           <td className="py-3 px-4 font-mono font-medium text-indigo-950 dark:text-indigo-400 tabular-nums">{invoice.invoiceNumber}</td>
                           <td className="py-3 px-4 font-semibold text-stone-900 dark:text-slate-100">{invoice.studentName}</td>
@@ -2697,7 +2693,7 @@ export default function App() {
                           <td className="py-3 px-4 text-right">
                             {invoice.status !== 'PAID' ? (
                               <button
-                                onClick={() => handlePayInvoice(invoice.id)}
+                                disabled={activeContext?.role==='PARENT_GUARDIAN'&&!entitled('portals')} onClick={() => activeContext?.role==='PARENT_GUARDIAN'?setCurrentTab('portals'):handlePayInvoice(invoice.id)}
                                 className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold shadow-xs cursor-pointer transition-colors"
                               >
                                 Proses Bayar
@@ -2792,7 +2788,7 @@ export default function App() {
                   </p>
                 </div>
 
-                <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-xs">
+                {demo&&activeContext?.role==='PLATFORM_SUPER_ADMIN'&&<div className="bg-white p-5 rounded-lg border border-slate-200 shadow-xs">
                   <div className="flex items-center justify-between pb-4 border-b border-slate-200">
                     <div>
                       <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
@@ -2825,7 +2821,7 @@ export default function App() {
                       ))}
                     </div>
                   )}
-                </div>
+                </div>}
 
                 <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-xs">
                   <div className="px-5 py-3 border-b border-slate-200">
@@ -2859,7 +2855,7 @@ export default function App() {
 
             {/* VIEW: CANTEEN & WALLET (M12, M13, M14) */}
             {entitled(currentTab) && currentTab === 'canteen_wallet' && (
-              <CanteenWalletView
+              <CanteenWalletView planModules={planModules||[]} key={activeContext?.schoolId}
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
@@ -2888,7 +2884,7 @@ export default function App() {
 
             {/* VIEW: LIBRARY & ASSETS (M17, M18) */}
             {entitled(currentTab) && currentTab === 'library' && (
-              <LibraryAssetsView
+              <LibraryAssetsView planModules={planModules||[]} key={activeContext?.schoolId}
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
                 notify={notify}
@@ -2900,7 +2896,7 @@ export default function App() {
 
             {/* VIEW: COUNSELING, SAFETY & HEALTH (M19, M27, M35, M36, M37) */}
             {entitled(currentTab) && currentTab === 'counseling_safety' && (
-              <CounselingSafetyView
+              <CounselingSafetyView planModules={planModules||[]} key={activeContext?.schoolId}
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
@@ -2916,10 +2912,10 @@ export default function App() {
               />
             )}
 
-            {currentTab==='facilities'&&planModules?.includes('M45')&&activeContext?.schoolId&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<MediaPanel token={token} schoolId={activeContext.schoolId}/>}
+            {currentTab==='media'&&planModules?.includes('M45')&&activeContext?.schoolId&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<MediaPanel token={token} schoolId={activeContext.schoolId}/>}
             {/* VIEW: FACILITIES, LOGISTICS & BUDGET (M26, M42, M43, M44, M45) */}
-            {entitled(currentTab) && currentTab === 'facilities' && (
-              <FacilitiesBudgetView
+            {entitled(currentTab) && ['facilities','budget','accreditation'].includes(currentTab) && (
+              <FacilitiesBudgetView key={currentTab} section={currentTab==='budget'?'budget':currentTab==='accreditation'?'accreditation':undefined} planModules={planModules||[]}
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
@@ -2934,10 +2930,12 @@ export default function App() {
               />
             )}
 
-            {currentTab==='portals'&&planModules?.includes('M47')&&activeContext?.schoolId&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<KnowledgePanel key={token+':'+activeContext.schoolId} token={token} schoolId={activeContext.schoolId}/>}
+            {currentTab==='knowledge'&&planModules?.includes('M47')&&activeContext?.schoolId&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<KnowledgePanel key={token+':'+activeContext.schoolId} token={token} schoolId={activeContext.schoolId}/>}
+            {currentTab==='analytics'&&activeContext?.schoolId&&<AnalyticsPanel token={token} schoolId={activeContext.schoolId}/>}
+            {currentTab==='announcements'&&<section className="space-y-3"><h1 className="text-xl font-bold">Pengumuman sekolah</h1>{announcements.length?announcements.map(a=><article key={a.id} className="border rounded-lg p-3"><h2 className="font-semibold">{a.title}</h2><p className="text-sm whitespace-pre-wrap">{a.content}</p></article>):<p className="text-sm">Belum ada pengumuman.</p>}</section>}
             {/* VIEW: STUDENT & PARENT PORTALS & AI ADVISOR (M21, M22, M29, M38, M47) */}
             {entitled(currentTab) && currentTab === 'portals' && (
-              <StudentParentPortalView key={token+':'+activeContext?.schoolId+':'+activeContext?.role}
+              <StudentParentPortalView planModules={planModules||[]} demo={demo} onNavigate={setCurrentTab} key={token+':'+activeContext?.schoolId+':'+activeContext?.role}
                 token={token}
                 userRole={activeContext?.role || 'HOMEROOM_TEACHER'}
                 userName={user?.name || ''}
@@ -2949,8 +2947,10 @@ export default function App() {
             )}
           </>
         )}
-      </main>
+      </Suspense></main>
 
+      {detailStudent&&entitled('students')&&currentTab==='students'&&<div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-label="Detail siswa"><section className="bg-white dark:bg-slate-900 rounded-xl p-4 max-w-md w-full space-y-3"><div className="flex justify-between items-start gap-2"><h2 className="text-xl font-semibold">{detailStudent.fullName}</h2><button aria-label="Tutup detail siswa" className="touch-target" onClick={()=>setDetailStudent(null)}><X className="w-5 h-5"/></button></div><dl className="grid grid-cols-2 gap-3 text-sm"><div><dt className="text-xs text-stone-500">NIS</dt><dd>{detailStudent.nis}</dd></div><div><dt className="text-xs text-stone-500">NISN</dt><dd>{detailStudent.nisn||'—'}</dd></div><div><dt className="text-xs text-stone-500">Rombel</dt><dd>{detailStudent.classroomName||'—'}</dd></div><div><dt className="text-xs text-stone-500">Status</dt><dd>{detailStudent.status}</dd></div></dl><div className="flex flex-wrap gap-2">{(['attendance','grading','finance'] as TabId[]).filter(t=>entitled(t)).map(t=><button className="border rounded-lg p-2 text-sm" key={t} onClick={()=>{setDetailStudent(null);setCurrentTab(t);}}>{ALL_NAV_ITEMS.find(i=>i.id===t)?.label}</button>)}</div></section></div>}
+      {showNewInvoiceModal&&entitled('finance')&&<div role="dialog" aria-modal="true" aria-label="Terbitkan tagihan" className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-3"><form onSubmit={handleCreateInvoice} className="max-w-md w-full bg-white dark:bg-slate-900 rounded-xl border p-4 space-y-3"><h2 className="text-lg font-semibold">Terbitkan tagihan baru</h2><label className="block text-sm">Siswa<select className="block w-full border rounded-lg p-2" required value={newInvoiceForm.studentId} onChange={e=>setNewInvoiceForm(f=>({...f,studentId:e.target.value}))}><option value="">Pilih siswa</option>{students.filter(x=>x.status==='ACTIVE').map(x=><option key={x.id} value={x.id}>{x.fullName}</option>)}</select></label><label className="block text-sm">Judul<input className="block w-full border rounded-lg p-2" required value={newInvoiceForm.title} onChange={e=>setNewInvoiceForm(f=>({...f,title:e.target.value}))}/></label><label className="block text-sm">Nominal (Rp)<input className="block w-full border rounded-lg p-2" type="number" min="1" max="1000000000" required value={newInvoiceForm.amountDue||''} onChange={e=>setNewInvoiceForm(f=>({...f,amountDue:Number(e.target.value)}))}/></label><label className="block text-sm">Jatuh tempo<input className="block w-full border rounded-lg p-2" type="date" value={newInvoiceForm.dueDate} onChange={e=>setNewInvoiceForm(f=>({...f,dueDate:e.target.value}))}/></label><div className="flex gap-2 justify-end"><button type="button" className="border rounded-lg px-4 py-2" onClick={()=>setShowNewInvoiceModal(false)}>Batal</button><button className="bg-indigo-950 text-white rounded-lg px-4 py-2">Terbitkan</button></div></form></div>}
       {/* Modal: Tambah Jadwal Pelajaran (with Clash Detection Alert) */}
       {showAddSlotModal && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -3121,11 +3121,11 @@ export default function App() {
             <span>The Complete Education Operating System &bull; Standar UU PDP No. 27/2022</span>
           </div>
           <div className="flex items-center gap-3 text-stone-400 dark:text-slate-500 font-mono text-[11px]">
-            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">68 Automated Tests Passed</span>
+            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Workspace pendidikan</span>
             <span>&bull;</span>
-            <span>50 Modul Master Aktif</span>
+            <span>50 Modul dalam katalog</span>
             <span>&bull;</span>
-            <span className="text-indigo-700 dark:text-indigo-400 font-semibold">PWA Offline Ready (M49)</span>
+            <span className="text-indigo-700 dark:text-indigo-400 font-semibold">PWA · Sinkronisasi</span>
           </div>
         </div>
       </footer>

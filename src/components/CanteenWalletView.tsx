@@ -17,6 +17,7 @@ const getFoodType = (name: string) => {
 };
 
 interface CanteenWalletViewProps {
+  planModules:string[];
   token: string;
   schoolId: string;
   userRole: string;
@@ -28,7 +29,7 @@ interface CanteenWalletViewProps {
 }
 
 export default function CanteenWalletView({
-  token,
+  planModules, token,
   schoolId,
   userRole,
   notify,
@@ -37,7 +38,7 @@ export default function CanteenWalletView({
   smartCards,
   onRefresh,
 }: CanteenWalletViewProps) {
-  const [selectedStudentId, setSelectedStudentId] = useState<string>(wallets[0]?.studentId || 'std_001');
+  const [selectedStudentId, setSelectedStudentId] = useState<string>(wallets[0]?.studentId || '');
   const [topupAmount, setTopupAmount] = useState<number>(50000);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showAddItemModal, setShowAddItemModal] = useState(false);
@@ -115,7 +116,7 @@ export default function CanteenWalletView({
   };
 
   const activeWallet = wallets.find(w => w.studentId === selectedStudentId) || wallets[0];
-  const activeCard = smartCards.find(c => c.studentId === selectedStudentId) || smartCards[0];
+  const activeCard = smartCards.find(c => c.studentId === activeWallet?.studentId);
 
   const handleTopup = async (amount: number) => {
     if (!token || !activeWallet) return;
@@ -200,16 +201,16 @@ export default function CanteenWalletView({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* 1. Academic Institution Masthead Banner */}
-      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-6 sm:p-8 relative overflow-hidden shadow-academic-lg">
+      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-3 sm:p-4 relative overflow-hidden shadow-academic-lg">
         <div className="absolute top-0 right-1/4 w-80 h-80 bg-[#B48228]/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 relative z-10">
           <div className="space-y-1.5 max-w-xl">
             <div className="flex items-center gap-2">
               <span className="w-1.5 h-6 bg-[#B48228] rounded-full inline-block" />
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-white tracking-tight">
+              <h1 className="text-xl sm:text-2xl font-serif font-bold text-white tracking-tight">
                 Dompet Digital &amp; POS Kantin
               </h1>
             </div>
@@ -226,7 +227,7 @@ export default function CanteenWalletView({
             </div>
           </div>
 
-          <div className="w-full sm:w-80 h-28 lg:h-32 shrink-0 flex items-center justify-center">
+          <div className="hidden lg:flex w-36 h-16 shrink-0 items-center justify-center">
             <CanteenWalletHeroEngraving className="w-full h-full max-h-32 object-contain" />
           </div>
         </div>
@@ -235,7 +236,7 @@ export default function CanteenWalletView({
       {/* 2. Section Header & Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3 flex-1 min-w-0">
-          <h2 className="text-xl sm:text-2xl font-serif font-bold text-[#19183F] dark:text-[#FBF8F1] tracking-tight shrink-0">
+          <h2 className="text-lg sm:text-xl font-serif font-bold text-[#19183F] dark:text-[#FBF8F1] tracking-tight shrink-0">
             Transaksi Digital &amp; Kasir Kantin
           </h2>
           <div className="h-[1px] bg-[#B48228]/40 flex-1 hidden sm:block" />
@@ -250,10 +251,11 @@ export default function CanteenWalletView({
         </button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
         {/* Card 1: Student Digital Wallet */}
-        <div className="bg-white dark:bg-[#15142E] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] p-6 flex flex-col justify-between shadow-xs hover:border-[#B48228] transition-all">
+        <div hidden={!planModules.includes('M12')} className="bg-white dark:bg-[#15142E] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] p-6 flex flex-col justify-between shadow-xs hover:border-[#B48228] transition-all">
           <div>
+            <label className="block text-xs mb-3">Pilih siswa<select className="block w-full mt-1 border rounded-lg p-2" value={activeWallet?.studentId||''} onChange={e=>setSelectedStudentId(e.target.value)}>{wallets.map(w=><option key={w.studentId} value={w.studentId}>{w.studentName}</option>)}</select></label>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-lg bg-[#19183F] text-[#DFBF73] flex items-center justify-center border border-[#B48228]/40">
@@ -262,7 +264,7 @@ export default function CanteenWalletView({
                 <h3 className="font-serif font-bold text-base text-[#19183F] dark:text-white">Dompet Siswa</h3>
               </div>
               <span className={`text-[10px] font-mono font-bold px-2.5 py-1 rounded-md border ${activeWallet?.isFrozen ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800' : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'}`}>
-                {activeWallet?.isFrozen ? 'DIBEKUKAN' : 'AKTIF'}
+                {!activeWallet?'BELUM TERSEDIA':activeWallet.isFrozen ? 'DIBEKUKAN' : 'AKTIF'}
               </span>
             </div>
 
@@ -272,15 +274,15 @@ export default function CanteenWalletView({
                 Rp {(activeWallet?.balance || 0).toLocaleString('id-ID')}
               </div>
               <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-[11px] text-[#E5DFD5]">
-                <span>Pemilik: <strong className="text-white">{activeWallet?.studentName || 'Kenji Pratama'}</strong></span>
-                <span className="font-mono">NIS: {activeWallet?.nis || '202605001'}</span>
+                <span>Pemilik: <strong className="text-white">{activeWallet?.studentName || 'Belum tersedia'}</strong></span>
+                <span className="font-mono">NIS: {activeWallet?.nis || '—'}</span>
               </div>
             </div>
 
             <div className="mt-4 text-xs text-[#4A4868] dark:text-[#C5C3DC] space-y-2">
               <div className="flex justify-between">
                 <span className="text-[#79768F] dark:text-[#A8A5C0]">Batas Belanja Harian:</span>
-                <span className="font-mono font-bold text-[#19183F] dark:text-white tabular-nums">Rp {(activeWallet?.dailySpendingLimit || 50000).toLocaleString('id-ID')}</span>
+                <span className="font-mono font-bold text-[#19183F] dark:text-white tabular-nums">Rp {(activeWallet?.dailySpendingLimit ?? 0).toLocaleString('id-ID')}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#79768F] dark:text-[#A8A5C0]">Perlindungan Orang Tua:</span>
@@ -307,7 +309,7 @@ export default function CanteenWalletView({
         </div>
 
         {/* Card 2: Virtual Smart Student Card (NFC/QR) */}
-        <div className="bg-white dark:bg-[#15142E] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] p-6 flex flex-col justify-between shadow-xs hover:border-[#B48228] transition-all">
+        <div hidden={!planModules.includes('M14')} className="bg-white dark:bg-[#15142E] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] p-6 flex flex-col justify-between shadow-xs hover:border-[#B48228] transition-all">
           <div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
@@ -317,16 +319,16 @@ export default function CanteenWalletView({
                 <h3 className="font-serif font-bold text-base text-[#19183F] dark:text-white">Kartu Pelajar Pintar</h3>
               </div>
               <span className={`text-[10px] font-mono font-bold px-2.5 py-1 rounded-md border ${activeCard?.status === 'ACTIVE' ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' : 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800'}`}>
-                {activeCard?.status || 'ACTIVE'}
+                {activeCard?.status || '—'}
               </span>
             </div>
 
             <div className="mt-4 p-5 border border-dashed border-[#B48228]/50 rounded-xl bg-[#FBF8F1] dark:bg-[#100F24] flex items-center justify-between">
               <div>
                 <div className="text-[10px] font-mono uppercase tracking-wider text-[#79768F] dark:text-[#A8A5C0]">UID Chip RFID/NFC</div>
-                <div className="text-xs font-mono font-bold text-[#19183F] dark:text-[#DFBF73] mt-0.5">{activeCard?.cardUid || 'NFC-SDN-882190'}</div>
+                <div className="text-xs font-mono font-bold text-[#19183F] dark:text-[#DFBF73] mt-0.5">{activeCard?.cardUid || '—'}</div>
                 <div className="text-[10px] font-mono text-[#79768F] dark:text-[#A8A5C0] mt-2.5">Token Dinamis Anti-Clone:</div>
-                <div className="text-xs font-mono text-[#19183F] dark:text-white font-semibold truncate max-w-[140px]">{activeCard?.qrToken || 'EDUMORA_TOKEN_KENJI'}</div>
+                <div className="text-xs font-mono text-[#19183F] dark:text-white font-semibold truncate max-w-[140px]">{activeCard?.qrToken || '—'}</div>
               </div>
               <div className="w-16 h-16 bg-[#19183F] border border-[#B48228] rounded-xl flex items-center justify-center p-2 shadow-xs shrink-0">
                 <span className="font-serif font-bold text-sm text-[#DFBF73]">QR</span>
@@ -356,7 +358,7 @@ export default function CanteenWalletView({
         </div>
 
         {/* Card 3: Canteen POS Terminal Menu */}
-        <div className="bg-white dark:bg-[#15142E] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] p-6 flex flex-col justify-between shadow-xs hover:border-[#B48228] transition-all">
+        <div hidden={!planModules.includes('M13')} className="bg-white dark:bg-[#15142E] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] p-6 flex flex-col justify-between shadow-xs hover:border-[#B48228] transition-all">
           <div>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
