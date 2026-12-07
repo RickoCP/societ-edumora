@@ -31,4 +31,15 @@ assert.equal(shouldRead('finance','invoices','PARENT_GUARDIAN',['M21']),false);
 assert.equal(shouldRead('budget','budget','SCHOOL_PRINCIPAL',all),true);
 const tabs=schoolGroups.flatMap(x=>Array.from(x.tabs));
 assert.equal(tabs.length,new Set(tabs).size);
-console.log('28 navigation and scoped-read checks passed');
+
+assert.equal(canAccess('library','LIBRARIAN',['M17']),true);
+assert.equal(canAccess('library','LIBRARIAN',['M18']),false);
+assert.equal(canAccess('canteen_wallet','CANTEEN_OPERATOR',['M13']),true);
+assert.equal(canAccess('finance','CANTEEN_OPERATOR',all),false);
+assert.equal(canAccess('library','STUDENT',['M17']),true);
+assert.equal(canAccess('canteen_wallet','STUDENT',['M12']),false);
+
+assert.equal(canAccess('finance','FINANCE_OFFICER',['M11']),true);
+assert.equal(canAccess('grading','FINANCE_OFFICER',all),false);
+assert.equal(parseTab('#/school/students?record=std_001'),'students');
+console.log('Navigation and scoped-read checks passed');

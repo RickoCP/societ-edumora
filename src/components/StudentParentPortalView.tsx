@@ -61,7 +61,7 @@ export default function StudentParentPortalView({
   const [aiSubject, setAiSubject] = useState('Matematika');
   const [aiGrade, setAiGrade] = useState('5');
   const [aiNeed, setAiNeed] = useState('Diferensiasi murid yang kesulitan memahami konsep pembilang dan penyebut');
-  const [aiPrompt, setAiPrompt] = useState('Bagaimana rancangan aktivitas kelompok dan rubrik asesmen formatif yang tepat?');
+  const [aiPrompt, setAiPrompt] = useState(()=>{const context=sessionStorage.getItem('edumora.ai.context');sessionStorage.removeItem('edumora.ai.context');return context?'Bagaimana panduan penggunaan fitur '+context+' dan praktik terbaiknya?':'Bagaimana rancangan aktivitas kelompok dan rubrik asesmen formatif yang tepat?';});
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiMode,setAiMode]=useState('');
   const [aiSources,setAiSources]=useState<{id:string;title:string}[]>([]);

@@ -120,3 +120,30 @@ test('mobile layout has no document overflow in key school pages',async({page})=
   await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth),{message:tab}).toBeLessThanOrEqual(2);
  }
 });
+
+test('weekly calendar, gradebook and scoped student record',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await login(page,'kepala.sd@yayasannusantara.org');
+ await page.evaluate(()=>location.hash='#/school/timetables');
+ await expect(page.getByRole('heading',{name:'Kalender jadwal mingguan'})).toBeVisible();
+ await page.getByRole('button',{name:'Minggu ini'}).click();
+ await page.evaluate(()=>location.hash='#/school/grading');
+ await expect(page.getByRole('heading',{name:'Matriks nilai kelas'})).toBeVisible();
+ await page.evaluate(()=>location.hash='#/school/students');
+ await page.getByRole('button',{name:'Kenji Pratama',exact:true}).filter({visible:true}).click();
+ const dialog=page.getByRole('dialog',{name:'Detail siswa'});
+ await expect(dialog.getByText(/Presensi \(/)).toBeVisible();
+ await dialog.getByRole('button',{name:'Tutup detail siswa'}).click();
+});
+
+test('student library and private inbox',async({page})=>{
+ await page.setViewportSize({width:390,height:844});
+ await login(page,'kenji@siswa.yayasannusantara.org');
+ await page.evaluate(()=>location.hash='#/school/library');
+ await expect(page.getByRole('heading',{name:'Perpustakaan',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Riwayat peminjaman'})).toBeVisible();
+ await expect(page.getByText('Catat peminjaman')).toHaveCount(0);
+ await page.getByRole('navigation',{name:'Navigasi utama'}).getByRole('button',{name:'Menu',exact:true}).click();
+ await expect(page.getByRole('heading',{name:/Inbox sekolah/})).toBeVisible();
+ await expect(page.getByRole('checkbox',{name:'PUSH',exact:true})).toBeVisible();
+});

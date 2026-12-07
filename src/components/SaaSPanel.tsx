@@ -1061,6 +1061,9 @@ export default function SaaSPanel({
                   'TEACHER',
                   'PARENT_GUARDIAN',
                   'STUDENT',
+                  'LIBRARIAN',
+                  'CANTEEN_OPERATOR',
+                  'FINANCE_OFFICER',
                 ].map(r => (
                   <option key={r}>{r}</option>
                 ))}
@@ -1423,6 +1426,9 @@ export default function SaaSPanel({
                       'TEACHER',
                       'PARENT_GUARDIAN',
                       'STUDENT',
+                  'LIBRARIAN',
+                  'CANTEEN_OPERATOR',
+                  'FINANCE_OFFICER',
                     ].map(r => (
                       <option key={r}>{r}</option>
                     ))}

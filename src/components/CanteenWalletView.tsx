@@ -384,7 +384,7 @@ export default function CanteenWalletView({
 
             <div className="mt-4 space-y-2.5 max-h-[220px] overflow-y-auto pr-1">
               {canteenItems.map((item: any) => (
-                <div key={item.id} className="p-3 bg-[#FBF8F1] dark:bg-[#100F24] hover:bg-[#F4EFE6] dark:hover:bg-[#1B193A] rounded-xl border border-[#EADBCE] dark:border-[#2D2B59] flex items-center justify-between text-xs transition-colors gap-2">
+                <div key={item.id} data-record-id={item.id} className="p-3 bg-[#FBF8F1] dark:bg-[#100F24] hover:bg-[#F4EFE6] dark:hover:bg-[#1B193A] rounded-xl border border-[#EADBCE] dark:border-[#2D2B59] flex items-center justify-between text-xs transition-colors gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-10 h-10 rounded-xl bg-white dark:bg-stone-800 flex items-center justify-center shrink-0 border border-stone-200/80 shadow-2xs">
                       <FoodIllustration type={getFoodType(item.name)} className="w-8 h-8" />

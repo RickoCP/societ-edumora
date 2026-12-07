@@ -111,3 +111,5 @@ main { min-width: 0; }
   main :where(.overflow-hidden):has(> table) { overflow-x: auto; }
   main :where(.p-6, .p-5) { padding: 12px; }
 }
+
+.record-highlight { outline: 2px solid #a67725; outline-offset: -2px; }

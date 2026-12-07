@@ -9,6 +9,8 @@ export function notificationConfig(channel:string){
 export async function deliverNotification(job:BroadcastOutboxItem,now=Date.now(),send=fetch){
  if(job.deliveryMode!=='GATEWAY'||job.status!=='QUEUED'||(job.nextAttemptAt||0)>now)return false;
  if(!tenantActive(job.tenantId)||!db.memberships.some(m=>m.tenantId===job.tenantId&&m.schoolId===job.schoolId&&m.userId===job.recipientTarget&&m.status==='ACTIVE')){job.status='FAILED';return true;}
+ const prefs=db.workspacePreferences.find(p=>p.tenantId===job.tenantId&&p.schoolId===job.schoolId&&p.userId===job.recipientTarget);
+ if(prefs?.channels[job.channel]===false){job.status='SUPPRESSED';return true;}
  const config=notificationConfig(job.channel);if(!config)return false;
  try{
   const r=await send(config.url,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+config.secret,'Content-Type':'application/json','Idempotency-Key':job.id},body:JSON.stringify({tenantId:job.tenantId,schoolId:job.schoolId,recipientUserId:job.recipientTarget,channel:job.channel,message:job.message}),signal:AbortSignal.timeout(8000)});

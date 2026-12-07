@@ -23,7 +23,7 @@ export const tabModules: Partial<Record<TabId,string[]>> = {
 export const admins = ['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'];
 export const teachers = ['TEACHER','HOMEROOM_TEACHER'];
 export const consumers = ['STUDENT','PARENT_GUARDIAN'];
-export const roleLabels:Record<string,string> = {PLATFORM_SUPER_ADMIN:'Super Admin',YAYASAN_ADMIN:'Admin Yayasan',SCHOOL_PRINCIPAL:'Kepala Sekolah',SCHOOL_ADMIN:'Admin Sekolah',HOMEROOM_TEACHER:'Wali Kelas',TEACHER:'Guru',STUDENT:'Siswa',PARENT_GUARDIAN:'Orang Tua'};
+export const roleLabels:Record<string,string> = {PLATFORM_SUPER_ADMIN:'Super Admin',YAYASAN_ADMIN:'Admin Yayasan',SCHOOL_PRINCIPAL:'Kepala Sekolah',SCHOOL_ADMIN:'Admin Sekolah',HOMEROOM_TEACHER:'Wali Kelas',TEACHER:'Guru',STUDENT:'Siswa',PARENT_GUARDIAN:'Orang Tua',LIBRARIAN:'Petugas Perpustakaan',CANTEEN_OPERATOR:'Petugas Kantin',FINANCE_OFFICER:'Bendahara'};
 export const shortLabels:Partial<Record<TabId,string>> = {overview:'Beranda',portals:'Beranda',timetables:'Jadwal',attendance:'Presensi',grading:'Nilai',lms:'Belajar',cbt:'Ujian',finance:'Tagihan',students:'Siswa',canteen_wallet:'Kantin',events:'Kegiatan',analytics:'Laporan',announcements:'Info'};
 export function canAccess(tab:TabId, role:string, modules:string[]|null, demo=false, school=true):boolean {
   if(!school && tab!=='modules')return false;
@@ -32,10 +32,13 @@ export function canAccess(tab:TabId, role:string, modules:string[]|null, demo=fa
   const teacher=teachers.includes(role);
   const student=role==='STUDENT', parent=role==='PARENT_GUARDIAN';
   const allowed=admin||teacher&&['overview','students','timetables','attendance','lms','cbt','grading','portals','announcements'].includes(tab)
-    ||student&&['portals','timetables','lms','cbt','events','announcements'].includes(tab)
-    ||parent&&['portals','finance','grading','events'].includes(tab);
+    ||student&&['portals','timetables','lms','cbt','events','announcements','library','canteen_wallet'].includes(tab)
+    ||role==='LIBRARIAN'&&tab==='library'||role==='CANTEEN_OPERATOR'&&tab==='canteen_wallet'||role==='FINANCE_OFFICER'&&tab==='finance'
+    ||parent&&['portals','finance','grading','events','announcements'].includes(tab);
   if(!allowed)return false;
   if(tab==='modules')return admin;
+  if(tab==='library'&&(student||role==='LIBRARIAN'))return !!modules?.includes('M17');
+  if(tab==='canteen_wallet'&&(student||role==='CANTEEN_OPERATOR'))return !!modules?.includes('M13');
   if(tab==='portals')return !!modules?.includes(student?'M22':parent?'M21':'M29')||(demo&&role==='PLATFORM_SUPER_ADMIN');
   return (demo&&role==='PLATFORM_SUPER_ADMIN')||!!modules?.some(m=>tabModules[tab]?.includes(m));
 }
@@ -52,10 +55,10 @@ const primary:Record<string,TabId[]> = {
 export function mobileTabs(role:string, allowed:TabId[]):TabId[] {
   return [...new Set([...(primary[role]||[]),...allowed])].filter(t=>allowed.includes(t)).slice(0,4);
 }
-export function defaultTab(role:string):TabId {return consumers.includes(role)?'portals':'overview';}
+export function defaultTab(role:string):TabId {return role==='FINANCE_OFFICER'?'finance':role==='LIBRARIAN'?'library':role==='CANTEEN_OPERATOR'?'canteen_wallet':consumers.includes(role)?'portals':'overview';}
 export function groupFor(tab:TabId) {return schoolGroups.find(g=>(g.tabs as readonly string[]).includes(tab));}
 export function parseTab(hash:string):TabId|null {
-  const match=hash.match(/^#\/school\/([a-z_]+)$/);
+  const match=hash.match(/^#\/school\/([a-z_]+)(?:\?record=[A-Za-z0-9_-]+)?$/);
   return match&&schoolGroups.some(g=>(g.tabs as readonly string[]).includes(match[1]))?match[1] as TabId:null;
 }
 const segments:Record<TabId,string[]> = {
@@ -71,6 +74,7 @@ export function shouldRead(tab:TabId, segment:string, role:string, modules:strin
   if(!segments[tab].includes(segment)||!modules?.includes(segmentModules[segment]))return false;
   if(admins.includes(role)||demo&&role==='PLATFORM_SUPER_ADMIN')return true;
   if(teachers.includes(role))return ['overview','subjects','classrooms','timetables','announcements','lms','students','attendance','assessments','grades','report-cards','cbt'].includes(segment);
+  if(role==='FINANCE_OFFICER')return ['invoices','students'].includes(segment);
   if(role==='STUDENT')return ['students','invoices','report-cards','lms','timetables','cbt','announcements'].includes(segment);
-  return role==='PARENT_GUARDIAN'&&['students','invoices','report-cards'].includes(segment);
+  return role==='PARENT_GUARDIAN'&&['students','invoices','report-cards','announcements'].includes(segment);
 }

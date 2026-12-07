@@ -13,12 +13,14 @@ const sources:Source[]=[
  {tab:'ppdb',segment:'admissions',path:'admissions/applications',map:x=>({id:x.id,title:x.candidateName,detail:x.registrationNumber,tab:'ppdb',status:x.status})},
  {tab:'grading',segment:'report-cards',path:'report-cards',map:x=>({id:x.id,title:'Rapor '+(x.studentName||''),detail:x.predicate||'',tab:'grading',status:x.status})},
  {tab:'announcements',segment:'announcements',path:'announcements',map:x=>({id:x.id,title:x.title,detail:x.content,tab:'announcements',date:x.publishedAt})},
+ {tab:'library',segment:'library',path:'library/books',map:x=>({id:x.id,title:x.title,detail:x.author+' · '+x.category,tab:'library'})},
+ {tab:'canteen_wallet',segment:'canteen',path:'canteen/items',map:x=>({id:x.id,title:x.name,detail:'Rp '+x.price+' · stok '+x.stock,tab:'canteen_wallet'})},
  {tab:'events',segment:'events',path:'events',select:x=>x.events||[],map:x=>({id:x.id,title:x.title,detail:x.location||'',tab:'events',date:x.startAt,status:x.status})}
 ];
 const modes:Record<Mode,string>={search:'Pencarian data',notifications:'Pusat informasi',actions:'Pekerjaan tertunda',calendar:'Agenda sekolah',export:'Ekspor ringkasan',help:'Panduan halaman'};
 const csvCell=(v:string)=>'"'+(/^[=+\-@\t\r]/.test(v)?"'":'')+v.replaceAll('"','""')+'"';
-const guide:Partial<Record<TabId,string>>={attendance:'Pilih sesi, tandai status setiap siswa, lalu periksa antrean sinkronisasi jika sedang offline.',finance:'Saring tagihan berdasarkan status. Penerbitan tagihan hanya tersedia kepada petugas yang berwenang.',cbt:'Siswa memasukkan token dari guru. Pilih nomor soal, periksa jawaban, lalu kirim. Pengingat waktu di perangkat bukan validasi durasi server.',grading:'Pilih asesmen dan siswa untuk input nilai. Persetujuan serta publikasi rapor hanya oleh pengguna berwenang.',portals:'Gunakan ringkasan yang sesuai dengan peran Anda. Orang tua dapat memilih anak terkait.',timetables:'Pilih hari untuk mempersempit jadwal.',events:'Pilih bulan dan buka kegiatan untuk melihat detail atau pendaftaran.'};
-export default function WorkspaceUtilities({token,schoolId,role,modules,demo,currentTab,onNavigate}:{token:string;schoolId:string;role:string;modules:string[];demo:boolean;currentTab:TabId;onNavigate:(tab:TabId)=>void}){
+const guide:Partial<Record<TabId,string>>={attendance:'Pilih sesi, tandai status setiap siswa, lalu periksa antrean sinkronisasi jika sedang offline.',finance:'Saring tagihan berdasarkan status. Penerbitan tagihan hanya tersedia kepada petugas yang berwenang.',cbt:'Siswa memasukkan token dari guru. Pilih nomor soal, periksa jawaban, lalu kirim. Jawaban disimpan per soal di server; batas waktu mengikuti sesi server.',grading:'Pilih asesmen dan siswa untuk input nilai. Persetujuan serta publikasi rapor hanya oleh pengguna berwenang.',portals:'Gunakan ringkasan yang sesuai dengan peran Anda. Orang tua dapat memilih anak terkait.',timetables:'Pilih hari untuk mempersempit jadwal.',events:'Pilih bulan dan buka kegiatan untuk melihat detail atau pendaftaran.'};
+export default function WorkspaceUtilities({token,schoolId,role,modules,demo,currentTab,onNavigate}:{token:string;schoolId:string;role:string;modules:string[];demo:boolean;currentTab:TabId;onNavigate:(tab:TabId,record?:string)=>void}){
  const [mode,setMode]=useState<Mode>('search');
  const [query,setQuery]=useState('');
  const [rows,setRows]=useState<Row[]>([]);
@@ -31,7 +33,7 @@ export default function WorkspaceUtilities({token,schoolId,role,modules,demo,cur
    setRows([]);setSearched(false);setError('');
    if(mode==='help'||mode==='search'&&!query.trim())return;
    const controller=new AbortController();
-   const allowed=sources.filter(s=>canAccess(s.tab,role,modules,demo,true)&&(s.tab==='events'||shouldRead(s.tab,s.segment,role,modules,demo)));
+   const allowed=sources.filter(s=>canAccess(s.tab,role,modules,demo,true)&&(s.tab==='events'||s.tab==='library'&&modules.includes('M17')||s.tab==='canteen_wallet'&&modules.includes('M13')||shouldRead(s.tab,s.segment,role,modules,demo)));
    const selected=allowed.filter(s=>mode==='notifications'?s.tab==='announcements'||s.tab==='events':mode==='actions'?['finance','ppdb','grading','lms'].includes(s.tab):mode==='calendar'?['timetables','lms','events'].includes(s.tab):mode==='export'?s.tab===currentTab:true);
    const timer=window.setTimeout(async()=>{
      setBusy(true);const failures:string[]=[];
@@ -40,7 +42,7 @@ export default function WorkspaceUtilities({token,schoolId,role,modules,demo,cur
          try{const res=await fetch('/api/v1/schools/'+encodeURIComponent(schoolId)+'/'+s.path,{headers:{Authorization:'Bearer '+token},signal:controller.signal});if(!res.ok)throw Error(String(res.status));const j=await res.json();return (s.select?s.select(j.data):Array.isArray(j.data)?j.data:[]).map(s.map);}
          catch(e){if(!controller.signal.aborted)failures.push(s.tab);return [];}
        }));
-       if(!controller.signal.aborted){setRows(result.flat().filter(r=>mode!=='actions'||r.tab==='finance'&&r.status!=='PAID'||r.tab==='ppdb'&&!['ENROLLED','REJECTED'].includes(r.status||'')||r.tab==='grading'&&['DRAFT','APPROVED'].includes(r.status||'')||r.tab==='lms'&&r.date&&Date.parse(r.date)>=Date.now()).slice(0,200));setError(failures.length?'Sebagian sumber tidak tersedia.':'');setSearched(true);}
+       if(!controller.signal.aborted){setRows(result.flat().filter(r=>mode!=='search'||[r.title,r.detail,r.status].join(' ').toLowerCase().includes(query.trim().toLowerCase())).filter(r=>mode!=='actions'||r.tab==='finance'&&r.status!=='PAID'||r.tab==='ppdb'&&!['ENROLLED','REJECTED'].includes(r.status||'')||r.tab==='grading'&&['DRAFT','APPROVED'].includes(r.status||'')||r.tab==='lms'&&r.date&&Date.parse(r.date)>=Date.now()).slice(0,200));setError(failures.length?'Sebagian sumber tidak tersedia.':'');setSearched(true);}
      }finally{if(!controller.signal.aborted)setBusy(false);}
    },mode==='search'?350:0);
    return()=>{clearTimeout(timer);controller.abort();setBusy(false);};
@@ -55,6 +57,6 @@ export default function WorkspaceUtilities({token,schoolId,role,modules,demo,cur
    {busy&&<p role="status" className="text-xs">Memuat data…</p>}{error&&<p role="alert" className="text-xs text-amber-700">{error}</p>}
    {!busy&&searched&&visible.length===0&&<p className="text-xs text-slate-500">Tidak ada data yang cocok atau tersedia untuk halaman/peran ini.</p>}
    {mode==='export'&&visible.length>0&&<button onClick={download} className="border rounded-lg p-2 text-sm">Unduh CSV ringkasan ({visible.length})</button>}
-   <div className="max-h-64 overflow-y-auto divide-y">{visible.slice(0,30).map(r=><button key={r.tab+':'+r.id} className="block w-full text-left py-2 text-sm" onClick={()=>onNavigate(r.tab)}><span className="font-medium">{r.title}</span><span className="block text-xs text-stone-500 line-clamp-2">{[r.detail,r.date,r.status].filter(Boolean).join(' · ')}</span></button>)}</div></>}
+   <div className="max-h-64 overflow-y-auto divide-y">{visible.slice(0,30).map(r=><button key={r.tab+':'+r.id} className="block w-full text-left py-2 text-sm" onClick={()=>onNavigate(r.tab,r.id)}><span className="font-medium">{r.title}</span><span className="block text-xs text-stone-500 line-clamp-2">{[r.detail,r.date,r.status].filter(Boolean).join(' · ')}</span></button>)}</div></>}
  </section>;
 }
