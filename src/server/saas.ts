@@ -4,6 +4,7 @@ import type { Router, Request, Response, RequestHandler } from 'express';
 import { db, type School } from './db.ts';
 import type { AuthContext } from './auth.ts';
 import { demoMode, deny, planFor, tenantActive } from './scope.ts';
+import {emailConfigured,issueVerification} from './identity.ts';
 import type { SaaSInvoice, PlanCode } from './saas-model.ts';
 
 const id = (prefix:string)=>prefix+'_'+crypto.randomUUID();
@@ -35,7 +36,7 @@ function provision(input:z.infer<typeof registration>) {
 }
 const midtrans=()=>({key:process.env.MIDTRANS_SERVER_KEY,live:process.env.MIDTRANS_ENV==='production'});
 const providerHeaders=(key:string)=>({Authorization:'Basic '+Buffer.from(key+':').toString('base64'),'Content-Type':'application/json',Accept:'application/json'});
-async function providerStatus(invoice:SaaSInvoice) {
+export async function providerStatus(invoice:SaaSInvoice) {
  const {key,live}=midtrans();if(!key)throw new Error('MIDTRANS_NOT_CONFIGURED');
  const res=await fetch(`https://api${live?'':'.sandbox'}.midtrans.com/v2/${encodeURIComponent(invoice.id)}/status`,{headers:providerHeaders(key),signal:AbortSignal.timeout(12000)});
  if(!res.ok)throw new Error('PROVIDER_STATUS_FAILED');
@@ -45,7 +46,7 @@ async function providerStatus(invoice:SaaSInvoice) {
 }
 export function applyProviderStatus(invoice:SaaSInvoice,status:Record<string,string>) {
  const state=status.transaction_status;
- invoice.providerStatus=state;
+ invoice.providerStatus=state;invoice.lastReconciledAt=now();
  if(state==='settlement'||state==='capture'&&status.fraud_status==='accept'){
   if(invoice.status==='PAID'||invoice.status==='REFUNDED'||invoice.status==='REVIEW')return;
   const tenant=db.tenants.find(t=>t.id===invoice.tenantId);const sub=db.subscriptions.find(s=>s.tenantId===invoice.tenantId);
@@ -53,7 +54,7 @@ export function applyProviderStatus(invoice:SaaSInvoice,status:Record<string,str
   const plan=db.plans.find(p=>p.code===invoice.plan);
   if(!plan||db.schools.filter(s=>s.tenantId===tenant.id).length>plan.maxSchools||db.students.filter(s=>s.tenantId===tenant.id&&s.status==='ACTIVE').length>plan.maxStudents||db.memberships.filter(m=>m.tenantId===tenant.id&&m.status==='ACTIVE').length>plan.maxUsers){invoice.status='REVIEW';return;}
   const start=Math.max(Date.now(),sub.plan===invoice.plan&&sub.status==='ACTIVE'?Date.parse(sub.periodEnd):0);
-  invoice.status='PAID';invoice.paidAt=now();sub.plan=invoice.plan;sub.status='ACTIVE';sub.periodEnd=new Date(start+30*86400000).toISOString();tenant.tier=invoice.plan;tenant.status='ACTIVE';tenant.updatedAt=now();
+  invoice.status='PAID';invoice.paidAt=now();sub.plan=invoice.plan;sub.status='ACTIVE';sub.periodEnd=new Date(start+(invoice.durationDays||30)*86400000).toISOString();tenant.tier=invoice.plan;tenant.status='ACTIVE';tenant.updatedAt=now();
  }else if(['refund','partial_refund','chargeback','partial_chargeback'].includes(state)){
   // Finance review: never automatically reactivate from later duplicate settlement.
   invoice.status=state==='refund'?'REFUNDED':'REVIEW';
@@ -68,8 +69,10 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
  router.get('/saas/plans',(_req,res)=>res.json({data:db.plans}));
  router.post('/saas/register',(req,res)=>{
   if(!demoMode()&&process.env.EDUMORA_SELF_SIGNUP!=='true')return deny(res,403,'SIGNUP_DISABLED','Hubungi administrator untuk aktivasi sekolah.');
+  if(!demoMode()&&!emailConfigured())return deny(res,503,'EMAIL_NOT_CONFIGURED','Email verifikasi belum aktif.');
   const parsed=registration.safeParse(req.body); if(!parsed.success)return deny(res,400,'INVALID_INPUT','Data pendaftaran tidak valid.');
   const result=provision(parsed.data);if(!result)return deny(res,409,'ALREADY_EXISTS','Email atau slug tidak tersedia.');
+  if(!demoMode())issueVerification(parsed.data.email.toLowerCase());
   return res.status(201).json({data:result});
  });
  router.post('/saas/platform/provision',requireAuth,authPlatform,(req,res)=>{
@@ -81,13 +84,13 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   const a=context(req);const plan=planFor(a.tenantId);
   return res.json({data:{tenant:db.tenants.find(t=>t.id===a.tenantId),plan,subscription:db.subscriptions.find(s=>s.tenantId===a.tenantId)||null,active:tenantActive(a.tenantId),settings:db.saasSettings.find(s=>s.tenantId===a.tenantId),usage:{schools:db.schools.filter(s=>s.tenantId===a.tenantId).length,students:db.students.filter(s=>s.tenantId===a.tenantId&&s.status==='ACTIVE').length,users:db.memberships.filter(m=>m.tenantId===a.tenantId&&m.status==='ACTIVE').length,ai:db.saasUsage.find(x=>x.tenantId===a.tenantId&&x.month===now().slice(0,7))?.ai||0}}});
  });
- router.get('/saas/platform/overview',requireAuth,authPlatform,(_req,res)=>res.json({data:{tenants:db.tenants.filter(t=>t.slug!=='edumora-platform'),subscriptions:db.subscriptions,invoices:db.saasInvoices,tickets:db.supportTickets,stats:{active:db.subscriptions.filter(s=>s.status==='ACTIVE'&&Date.parse(s.periodEnd)>Date.now()).length,trial:db.subscriptions.filter(s=>s.status==='TRIAL'&&Date.parse(s.periodEnd)>Date.now()).length,collected:db.saasInvoices.filter(i=>i.status==='PAID').reduce((sum,i)=>sum+i.amount,0)}}}));
+ router.get('/saas/platform/overview',requireAuth,authPlatform,(_req,res)=>res.json({data:{tenants:db.tenants.filter(t=>t.slug!=='edumora-platform'),subscriptions:db.subscriptions,invoices:db.saasInvoices,tickets:db.supportTickets,operations:{queuedEmail:db.emailJobs.filter(j=>j.status==='QUEUED').length,failedEmail:db.emailJobs.filter(j=>j.status==='FAILED').length,uncertainCheckout:db.saasInvoices.filter(i=>i.checkoutState==='UNKNOWN'&&i.status==='PENDING').length,paymentReview:db.saasInvoices.filter(i=>i.status==='REVIEW'||i.status==='REFUNDED').length,openTickets:db.supportTickets.filter(t=>t.status==='OPEN').length},stats:{active:db.subscriptions.filter(s=>s.status==='ACTIVE'&&Date.parse(s.periodEnd)>Date.now()).length,trial:db.subscriptions.filter(s=>s.status==='TRIAL'&&Date.parse(s.periodEnd)>Date.now()).length,collected:db.saasInvoices.filter(i=>i.status==='PAID').reduce((sum,i)=>sum+i.amount,0)}}}));
  router.patch('/saas/platform/plans/:code',requireAuth,authPlatform,(req,res)=>{
   const plan=db.plans.find(p=>p.code===req.params.code);
   if(!plan)return deny(res,404,'NOT_FOUND','Paket tidak ditemukan.');
-  const parsed=z.object({price:z.number().int().min(0).max(1000000000),maxSchools:z.number().int().positive(),maxStudents:z.number().int().positive(),maxUsers:z.number().int().positive(),aiMonthly:z.number().int().nonnegative(),modules:z.array(z.string().regex(/^M(0[1-9]|[1-4][0-9]|50)$/)).max(50)}).partial().safeParse(req.body);
+  const parsed=z.object({price:z.number().int().min(0).max(1000000000),annualPrice:z.number().int().positive().max(12000000000).optional(),maxSchools:z.number().int().positive(),maxStudents:z.number().int().positive(),maxUsers:z.number().int().positive(),aiMonthly:z.number().int().nonnegative(),modules:z.array(z.string().regex(/^M(0[1-9]|[1-4][0-9]|50)$/)).max(50)}).partial().safeParse(req.body);
   if(!parsed.success)return deny(res,400,'INVALID_INPUT','Paket tidak valid.');
-  Object.assign(plan,parsed.data);audit(req,'PLAN_UPDATE',plan.code);return res.json({data:plan});
+  Object.assign(plan,parsed.data);plan.version=(plan.version||1)+1;audit(req,'PLAN_UPDATE',plan.code);return res.json({data:plan});
  });
  router.patch('/saas/platform/tenants/:id/status',requireAuth,authPlatform,(req,res)=>{
   const tenant=db.tenants.find(t=>t.id===req.params.id&&t.slug!=='edumora-platform');const sub=db.subscriptions.find(s=>s.tenantId===tenant?.id);
@@ -150,7 +153,7 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   db.students.push(...imported);audit(req,'STUDENTS_IMPORTED',classroom.id,{count:imported.length});return res.status(201).json({data:{count:imported.length}});
  });
  router.get('/saas/export',requireAuth,authOwner,(req,res)=>{
-  const a=context(req);const data=Object.fromEntries(Object.entries(db).filter(([key,val])=>Array.isArray(val)&&!['users','persistedSessions','plans','integrationConnectors','auditLogs'].includes(key)).map(([key,val])=>[key,(val as any[]).filter(x=>x.tenantId===a.tenantId)]));
+  const a=context(req);const data=Object.fromEntries(Object.entries(db).filter(([key,val])=>Array.isArray(val)&&!['users','persistedSessions','plans','integrationConnectors','auditLogs','identityChallenges','mfaProfiles','emailJobs'].includes(key)).map(([key,val])=>[key,(val as any[]).filter(x=>x.tenantId===a.tenantId)]));
   audit(req,'TENANT_EXPORT',a.tenantId);res.setHeader('Content-Disposition','attachment; filename="edumora-tenant-export.json"');return res.json({data,exportedAt:now()});
  });
  router.patch('/saas/settings',requireAuth,authOwner,active,(req,res)=>{
@@ -166,13 +169,19 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   if(!db.subscriptions.some(s=>s.tenantId===a.tenantId&&s.status!=='CANCELLED'))return deny(res,409,'SUBSCRIPTION_REQUIRED','Hubungi administrator.');
   if(db.saasInvoices.some(i=>i.tenantId===a.tenantId&&i.status==='PENDING'))return deny(res,409,'PAYMENT_PENDING','Selesaikan tagihan sebelumnya.');
   const {key,live}=midtrans();if(!key)return deny(res,503,'PAYMENT_NOT_CONFIGURED','Midtrans belum dikonfigurasi.');
-  const invoice:SaaSInvoice={id:id('edumora'),tenantId:a.tenantId,plan:p.code,amount:p.price,status:'PENDING',createdAt:now()};
+  const cycle=z.enum(['MONTHLY','ANNUAL']).default('MONTHLY').safeParse(req.body?.billingCycle);if(!cycle.success)return deny(res,400,'INVALID_CYCLE','Siklus tidak valid.');
+  const invoice:SaaSInvoice={id:id('edumora'),tenantId:a.tenantId,plan:p.code,amount:cycle.data==='ANNUAL'?(p.annualPrice||p.price*12):p.price,status:'PENDING',createdAt:now(),billingCycle:cycle.data,durationDays:cycle.data==='ANNUAL'?365:30,planVersion:p.version||1,checkoutState:'CREATING'};
+  db.saasInvoices.push(invoice);
   try{
    const response=await fetch(`https://app${live?'':'.sandbox'}.midtrans.com/snap/v1/transactions`,{method:'POST',headers:providerHeaders(key),body:JSON.stringify({transaction_details:{order_id:invoice.id,gross_amount:invoice.amount},customer_details:{email:a.user.email}}),signal:AbortSignal.timeout(12000)});
    const data=await response.json() as {redirect_url?:string};
    if(!response.ok||!data.redirect_url||!data.redirect_url.startsWith('https://'))throw new Error('Checkout failure');
-   invoice.paymentUrl=data.redirect_url;db.saasInvoices.push(invoice);audit(req,'INVOICE_CREATED',invoice.id);return res.status(201).json({data:invoice});
-  }catch{return deny(res,502,'PAYMENT_PROVIDER_ERROR','Checkout gagal.');}
+   invoice.paymentUrl=data.redirect_url;invoice.checkoutState='READY';audit(req,'INVOICE_CREATED',invoice.id);return res.status(201).json({data:invoice});
+  }catch{invoice.checkoutState='UNKNOWN';audit(req,'INVOICE_CHECKOUT_UNCERTAIN',invoice.id);return res.status(202).json({data:invoice,message:'Status checkout belum pasti. Jangan membuat pembayaran kedua; lakukan rekonsiliasi.'});}
+ });
+ router.post('/saas/platform/invoices/:id/reconcile',requireAuth,authPlatform,async(req,res)=>{
+  const invoice=db.saasInvoices.find(i=>i.id===req.params.id);if(!invoice)return deny(res,404,'NOT_FOUND','Invoice tidak ditemukan.');
+  try{applyProviderStatus(invoice,await providerStatus(invoice));audit(req,'INVOICE_RECONCILED',invoice.id);return res.json({data:invoice});}catch{return deny(res,502,'PAYMENT_PROVIDER_ERROR','Status belum dapat dikonfirmasi.');}
  });
  router.post('/saas/invoices/:id/reconcile',requireAuth,authOwner,async(req,res)=>{
   const invoice=db.saasInvoices.find(i=>i.id===req.params.id&&i.tenantId===context(req).tenantId);

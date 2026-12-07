@@ -625,7 +625,7 @@ export default function App() {
     if(next)setCurrentTab(next.id);
   },[planModules,currentTab,activeContext?.role]);
 
-  const loginDefaultUser = async (email: string, password?:string) => {
+  const loginDefaultUser = async (email: string, password?:string, mfaCode?:string) => {
     if(!password&&!demo)return;
     schoolRequest.current?.abort();
     setLoading(true);
@@ -633,7 +633,7 @@ export default function App() {
       const res = await fetch('/api/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password: password || 'password123' }),
+        body: JSON.stringify({ email, password: password || 'password123',mfaCode }),
       });
       const data = await res.json();
       if (res.ok) {

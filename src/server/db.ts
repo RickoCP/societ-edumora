@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import type {IdentityChallenge,MfaProfile,EmailJob} from './identity.ts';
 import { defaultPlans, type Plan, type Subscription, type SaaSInvoice, type SaaSUsage, type SaaSSettings, type PersistedSession, type SupportTicket, type PlanCode } from './saas-model.ts';
 
 export interface Tenant {
@@ -27,6 +28,7 @@ export interface User {
   email: string;
   name: string;
   passwordHash: string;
+  emailVerifiedAt?: string;
   phone?: string;
   isActive: boolean;
   createdAt: string;
@@ -933,6 +935,9 @@ export interface IntegrationConnector {
 }
 
 export class RelationalDatabase {
+  public identityChallenges: IdentityChallenge[] = [];
+  public mfaProfiles: MfaProfile[] = [];
+  public emailJobs: EmailJob[] = [];
   public plans: Plan[] = structuredClone(defaultPlans);
   public subscriptions: Subscription[] = [];
   public saasInvoices: SaaSInvoice[] = [];

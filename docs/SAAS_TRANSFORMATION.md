@@ -36,3 +36,5 @@ The compatibility bridge can be backed up as an authenticated AES-256-GCM snapsh
 5. Start staging against the restored database; validate tenant counts, login, entitlement, and business records before approving recovery.
 
 Proposed staging retention: daily 14 days, weekly 8 weeks, monthly 6 months, adjusted to contractual retention and privacy obligations. Automating schedules, retention deletion, secret rotation, point-in-time recovery, off-site replication and RPO/RTO monitoring remains a production task.
+
+Relational staging migration and operations: [SAAS_RELATIONAL_OPERATIONS.md](SAAS_RELATIONAL_OPERATIONS.md). This supersedes the bridge-only status above; the compatibility adapter is retained.

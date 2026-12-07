@@ -37,3 +37,15 @@ jobs:
           EDUMORA_DEMO_MODE: 'false'
           EDUMORA_ADMIN_EMAIL: ci-admin@example.org
           EDUMORA_ADMIN_PASSWORD: ci-testing-strong-password
+      - run: node tests/saas-identity.ts
+        env:
+          EDUMORA_DEMO_MODE: 'true'
+      - run: |
+          PGPASSWORD=ci-testing-only createdb -h localhost -U edumora edumora_relational
+          node tests/saas-relational.ts
+        env:
+          DATABASE_URL: postgresql://edumora:ci-testing-only@localhost:5432/edumora_relational
+          EDUMORA_STORAGE_MODE: 'relational'
+          EDUMORA_DEMO_MODE: 'false'
+          EDUMORA_ADMIN_EMAIL: ci-admin@example.org
+          EDUMORA_ADMIN_PASSWORD: ci-testing-strong-password

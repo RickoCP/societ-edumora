@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { Pool } from 'pg';
+import {createRelationalSchema,hasRelational,readRelational,writeRelational} from '../src/server/storage/relational.ts';
 const magic=Buffer.from('EDUMORA-STAGING-1\n');
 function key(){
  const value=process.env.EDUMORA_BACKUP_KEY||'';
@@ -25,26 +26,33 @@ export function decryptBackup(file:Buffer,secret:Buffer){
 async function main(){
  const [mode,filename]=process.argv.slice(2);
  if(!['backup','restore'].includes(mode)||!filename)throw new Error('Usage: node scripts/staging-backup.ts backup|restore <encrypted-file>');
- if(process.env.EDUMORA_ALLOW_TRANSITIONAL_STORAGE!=='true'||!process.env.DATABASE_URL)throw new Error('Explicit staging bridge configuration required');
+ if((process.env.EDUMORA_STORAGE_MODE!=='relational'&&process.env.EDUMORA_ALLOW_TRANSITIONAL_STORAGE!=='true')||!process.env.DATABASE_URL)throw new Error('Explicit staging bridge configuration required');
  const secret=key();const pool=new Pool({connectionString:process.env.DATABASE_URL,connectionTimeoutMillis:5000});
  try{
   if(mode==='backup'){
-   const r=await pool.query('SELECT payload,updated_at FROM edumora_state WHERE id=1');
-   if(r.rowCount!==1)throw new Error('No staging state found');
-   await writeFile(filename,encryptBackup(r.rows[0].payload,secret),{flag:'wx',mode:0o600});
+   const client=await pool.connect();
+   try{
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    let payload;
+    if(await hasRelational(client))payload=await readRelational(client);
+    else{const r=await client.query('SELECT payload FROM edumora_state WHERE id=1');if(r.rowCount!==1)throw Error('No staging state found');payload=r.rows[0].payload;}
+    await client.query('COMMIT');
+    await writeFile(filename,encryptBackup(payload,secret),{flag:'wx',mode:0o600});
+   }catch(e){await client.query('ROLLBACK').catch(()=>{});throw e;}finally{client.release();}
    console.log('Encrypted staging backup created.');
   }else{
    if(process.env.EDUMORA_CONFIRM_EMPTY_RESTORE!=='true')throw new Error('Restore requires EDUMORA_CONFIRM_EMPTY_RESTORE=true and an empty destination database');
    const payload=decryptBackup(await readFile(filename),secret);
    // Invalidate all tokens on restore. Never restore into a live app database.
-   payload.persistedSessions=[];
+   payload.persistedSessions=[];payload.identityChallenges=[];payload.emailJobs=[];
    const client=await pool.connect();
    try{
     await client.query('BEGIN');await client.query('SELECT pg_advisory_xact_lock(82733001)');
-    const r=await client.query("SELECT tablename FROM pg_tables WHERE schemaname=current_schema()");
+    const r=await client.query("SELECT tablename FROM pg_tables WHERE schemaname IN (current_schema(),'edumora')");
     if(r.rowCount!==0)throw new Error('Restore refused: destination schema is not empty');
+    if(process.env.EDUMORA_STORAGE_MODE==='relational'){await createRelationalSchema(client);await writeRelational(client,{},payload);}else{
     await client.query('CREATE TABLE edumora_state (id integer PRIMARY KEY CHECK(id=1), payload jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
-    await client.query('INSERT INTO edumora_state(id,payload) VALUES(1,$1)',[JSON.stringify(payload)]);
+    await client.query('INSERT INTO edumora_state(id,payload) VALUES(1,$1)',[JSON.stringify(payload)]);}
     await client.query('COMMIT');console.log('Restored to empty staging database; sessions invalidated.');
    }catch(e){await client.query('ROLLBACK');throw e;}finally{client.release();}
   }

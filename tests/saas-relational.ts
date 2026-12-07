@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import {Pool} from 'pg';
+import {once} from 'node:events';
+import {spawnSync} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import express from 'express';
+import {apiRouter} from '../src/server/api.ts';
+import {initializeStorage} from '../src/server/persistence.ts';
+import {db} from '../src/server/db.ts';
+import {schema} from '../src/server/storage/schema.ts';
+const pool=new Pool({connectionString:process.env.DATABASE_URL});
+if(process.env.EDUMORA_TEST_LEGACY_MIGRATION==='true'){
+ const payload=Object.fromEntries(Object.entries(db).filter(([,v])=>Array.isArray(v)));
+ const now=new Date().toISOString();
+ payload.tenants.push({id:'platform',name:'Edumora Platform',slug:'edumora-platform',tier:'ENTERPRISE',status:'ACTIVE',createdAt:now,updatedAt:now});
+ payload.users.push({id:'platform-admin',name:'Platform Admin',email:process.env.EDUMORA_ADMIN_EMAIL,passwordHash:db.hashPassword(process.env.EDUMORA_ADMIN_PASSWORD!),isActive:true,createdAt:now});
+ payload.memberships.push({id:'platform-admin-membership',tenantId:'platform',userId:'platform-admin',schoolId:null,role:'PLATFORM_SUPER_ADMIN',status:'ACTIVE',createdAt:now});
+ await pool.query('CREATE TABLE edumora_state(id integer PRIMARY KEY,payload jsonb NOT NULL,updated_at timestamptz DEFAULT now())');await pool.query('INSERT INTO edumora_state(id,payload) VALUES(1,$1)',[JSON.stringify(payload)]);
+}
+const app=express();app.use(express.json());app.use('/api/v1',await initializeStorage(),apiRouter);
+const server=app.listen(0,'127.0.0.1');await once(server,'listening');
+const base='http://127.0.0.1:'+(server.address() as any).port+'/api/v1';
+async function req(path:string,status:number,token?:string,body?:unknown){
+ const r=await fetch(base+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:body===undefined?undefined:JSON.stringify(body)});const j=await r.json();assert.equal(r.status,status,path+' '+JSON.stringify(j));return j.data;
+}
+try{
+ const tables=await pool.query("SELECT count(*)::int AS n FROM pg_tables WHERE schemaname='edumora'");assert.equal(tables.rows[0].n,Object.keys(schema).length+1);
+ const admin=await req('/auth/login',200,undefined,{email:process.env.EDUMORA_ADMIN_EMAIL,password:process.env.EDUMORA_ADMIN_PASSWORD});
+ const tenant=async(n:string)=>req('/saas/platform/provision',201,admin.token,{tenantName:'Test '+n,slug:'test-'+n,name:'Test User',email:n+'@example.org',password:'strong-password-example',school:{name:'School '+n,npsn:'12345678',level:'SD'}});
+ const a=await tenant('alpha'),b=await tenant('bravo');
+ const owner=await req('/auth/login',200,undefined,{email:'alpha@example.org',password:'strong-password-example'});
+ const schools=await req('/schools',200,owner.token);assert.equal(schools.length,1);assert.equal(schools[0].id,a.schoolId);
+ await req('/schools/'+b.schoolId+'/students',403,owner.token);
+ const y=await req('/saas/setup/year',201,owner.token,{schoolId:a.schoolId,name:'2026/2027',semester:'GANJIL',startDate:'2026-07-01',endDate:'2026-12-31'});
+ const c=await req('/saas/setup/classroom',201,owner.token,{academicYearId:y.id,name:'1A',gradeLevel:1});
+ await req('/saas/setup/import-students',201,owner.token,{classroomId:c.id,rows:[{nis:'101',fullName:'Student Alpha',gender:'L'}],preview:false});
+ const student=await pool.query('SELECT "tenantId" FROM edumora.students');assert.equal(student.rows[0].tenantId,a.tenantId);
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');await client.query("SELECT set_config('edumora.tenant_id',$1,true)",[a.tenantId]);await client.query('SET LOCAL ROLE edumora_tenant_runtime');
+  const r=await client.query('SELECT id FROM edumora.schools');assert.deepEqual(r.rows.map(x=>x.id),[a.schoolId]);
+  const u=await client.query('SELECT email FROM edumora.users');assert.deepEqual(u.rows.map(x=>x.email),['alpha@example.org']);
+  const update=await client.query('UPDATE edumora.schools SET name=$1 WHERE id=$2',['forbidden',b.schoolId]);assert.equal(update.rowCount,0);
+  await assert.rejects(client.query('INSERT INTO edumora.students SELECT id||\'x\',$1,"schoolId","userId",nis||\'x\',nisn,"fullName",gender,"classroomId",status,"createdAt","_position" FROM edumora.students LIMIT 1',[b.tenantId]));
+  await client.query('ROLLBACK');
+ }finally{client.release();}
+ const work=spawnSync(process.execPath,['scripts/ops-worker.ts','--once'],{env:process.env,encoding:'utf8'});assert.equal(work.status,0,work.stderr);
+ const temp=await mkdtemp(join(tmpdir(),'edumora-relational-backup-'));const file=join(temp,'backup.enc');
+ const destName='edumora_restore_rel_'+Date.now();const destUrl=new URL(process.env.DATABASE_URL!);destUrl.pathname='/'+destName;
+ try{
+  const env={...process.env,EDUMORA_BACKUP_KEY:randomBytes(32).toString('hex'),EDUMORA_CONFIRM_EMPTY_RESTORE:'true'};
+  const backup=spawnSync(process.execPath,['scripts/staging-backup.ts','backup',file],{env,encoding:'utf8'});assert.equal(backup.status,0,backup.stderr);
+  await pool.query('CREATE DATABASE '+destName);
+  const restore=spawnSync(process.execPath,['scripts/staging-backup.ts','restore',file],{env:{...env,DATABASE_URL:destUrl.toString()},encoding:'utf8'});assert.equal(restore.status,0,restore.stderr);
+  const dest=new Pool({connectionString:destUrl.toString()});try{assert.equal((await dest.query('SELECT count(*)::int AS n FROM edumora.students')).rows[0].n,1);assert.equal((await dest.query('SELECT count(*)::int AS n FROM edumora."persistedSessions"')).rows[0].n,0);}finally{await dest.end();}
+ }finally{await pool.query('DROP DATABASE IF EXISTS '+destName);await rm(temp,{recursive:true,force:true});}
+ console.log('Operations worker and relational encrypted backup/restore passed.');
+ console.log('Relational storage, onboarding, scoped API, and direct RLS checks passed ('+Object.keys(schema).length+' domain tables).');
+}catch(e){console.error(e);process.exitCode=1;}finally{server.close();await pool.end();process.exit(process.exitCode||0);}

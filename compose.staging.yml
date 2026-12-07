@@ -16,13 +16,22 @@ services:
     image: redis:7.4-alpine
     command: ["redis-server","--appendonly","yes"]
     volumes: [edumora_redis:/data]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
   app:
     build: .
     ports: ["127.0.0.1:3000:3000"]
-    environment:
+    environment: &app_env
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL:?Set the staging connection string using host db}
-      EDUMORA_ALLOW_TRANSITIONAL_STORAGE: "true"
+      EDUMORA_STORAGE_MODE: relational
+      REDIS_URL: redis://redis:6379
+      EDUMORA_IDENTITY_KEY: ${EDUMORA_IDENTITY_KEY:?Set 32 byte hex identity key}
+      EDUMORA_EMAIL_WEBHOOK_URL: ${EDUMORA_EMAIL_WEBHOOK_URL:-}
+      EDUMORA_EMAIL_WEBHOOK_SECRET: ${EDUMORA_EMAIL_WEBHOOK_SECRET:-}
       EDUMORA_DEMO_MODE: "false"
       EDUMORA_SELF_SIGNUP: "false"
       EDUMORA_ADMIN_EMAIL: ${EDUMORA_ADMIN_EMAIL:?Set admin email}
@@ -33,6 +42,16 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+  worker:
+    build: .
+    command: ["node","scripts/ops-worker.ts"]
+    environment: *app_env
+    depends_on:
+      app:
+        condition: service_started
+    restart: unless-stopped
 volumes:
   edumora_db:
   edumora_redis:

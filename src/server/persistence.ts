@@ -2,6 +2,7 @@ import { Pool } from 'pg';
 import type { RequestHandler } from 'express';
 import { db } from './db.ts';
 import { demoMode } from './scope.ts';
+import {createRelationalSchema,readRelational,writeRelational,enterTenantScope,hasRelational} from './storage/relational.ts';
 type Snapshot=Record<string,unknown[]>;
 function snapshot():Snapshot {
  return Object.fromEntries(Object.entries(db).filter(([,v])=>Array.isArray(v))) as Snapshot;
@@ -16,38 +17,56 @@ export async function initializeStorage():Promise<RequestHandler>{
   if(production()&&!demoMode())throw new Error('DATABASE_URL required outside demo mode');
   return (_req,_res,next)=>next();
  }
- if(process.env.EDUMORA_ALLOW_TRANSITIONAL_STORAGE!=='true')throw new Error('Transitional JSONB storage requires explicit EDUMORA_ALLOW_TRANSITIONAL_STORAGE=true; not production approved');
+ const relational=process.env.EDUMORA_STORAGE_MODE==='relational';
+ if(!relational&&process.env.EDUMORA_ALLOW_TRANSITIONAL_STORAGE!=='true')throw new Error('Enable relational staging or explicitly opt into compatibility storage');
  const pool=new Pool({connectionString:url,max:5,connectionTimeoutMillis:5000});
  const client=await pool.connect();
  try{
   await client.query('BEGIN');
   await client.query('SELECT pg_advisory_xact_lock(82733001)');
-  await client.query('CREATE TABLE IF NOT EXISTS edumora_state (id integer PRIMARY KEY CHECK(id=1), payload jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
-  const row=await client.query('SELECT payload FROM edumora_state WHERE id=1');
-  if(row.rowCount){restore(row.rows[0].payload);}
-  else{
+  const alreadyRelational=await hasRelational(client);
+  if(alreadyRelational&&!relational)throw Error('Relational database cannot be opened in legacy mode');
+  if(relational)await createRelationalSchema(client);
+  const legacyExists=!!(await client.query("SELECT to_regclass('public.edumora_state') AS name")).rows[0].name;
+  if(!relational)await client.query('CREATE TABLE IF NOT EXISTS edumora_state (id integer PRIMARY KEY CHECK(id=1), payload jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now())');
+  const row=legacyExists?await client.query('SELECT payload FROM edumora_state WHERE id=1'):{rowCount:0,rows:[]};
+  if(relational&&alreadyRelational){restore(await readRelational(client));}
+  else if(row.rowCount){
+   restore(row.rows[0].payload);
+   if(relational){await writeRelational(client,{},snapshot());}
+  }else{
    if(!demoMode()){
     const email=process.env.EDUMORA_ADMIN_EMAIL,password=process.env.EDUMORA_ADMIN_PASSWORD;
     if(!email||!password||password.length<16)throw new Error('Initial admin email and strong password required');
     const createdAt=new Date().toISOString();
     db.tenants.push({id:'platform',name:'Edumora Platform',slug:'edumora-platform',tier:'ENTERPRISE',status:'ACTIVE',createdAt,updatedAt:createdAt});
-    db.users.push({id:'platform-admin',email:email.toLowerCase(),name:'Platform Admin',passwordHash:db.hashPassword(password),isActive:true,createdAt});
+    db.users.push({id:'platform-admin',email:email.toLowerCase(),name:'Platform Admin',passwordHash:db.hashPassword(password),emailVerifiedAt:createdAt,isActive:true,createdAt});
     db.memberships.push({id:'platform-admin-membership',tenantId:'platform',userId:'platform-admin',schoolId:null,role:'PLATFORM_SUPER_ADMIN',status:'ACTIVE',createdAt});
    }
-   await client.query('INSERT INTO edumora_state (id,payload) VALUES (1,$1)',[JSON.stringify(snapshot())]);
+   if(relational)await writeRelational(client,{},snapshot());
+   else await client.query('INSERT INTO edumora_state (id,payload) VALUES (1,$1)',[JSON.stringify(snapshot())]);
   }
   await client.query('COMMIT');
  }catch(err){await client.query('ROLLBACK');throw err;}finally{client.release();}
  // Transitional adapter serializes requests across instances and persists before response.
  // Replace with domain repositories and RLS before production; do not expose database to tenants.
- return async (_req,res,next)=>{
-  let connection;
+ return async (req,res,next)=>{
+  let connection;let before:Snapshot={};
   try{
    connection=await pool.connect();
    await connection.query('BEGIN');
    await connection.query("SET LOCAL lock_timeout = '15s'");
-   const row=await connection.query('SELECT payload FROM edumora_state WHERE id=1 FOR UPDATE');
-   restore(row.rows[0].payload);
+   // Legacy handlers still share mutable arrays: serialize across processes during transition.
+   await connection.query('SELECT pg_advisory_xact_lock(82733001)');
+   if(relational){
+    const path=req.path;
+    // Identity, provisioning and provider callbacks use privileged control-plane transactions.
+    const tenantData=/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices)(?:\/|$))/.test(path);
+    const tenantScope=tenantData&&await enterTenantScope(connection,req.headers.authorization);
+    before=await readRelational(connection,tenantScope);restore(structuredClone(before));
+   }else{
+    const row=await connection.query('SELECT payload FROM edumora_state WHERE id=1 FOR UPDATE');restore(row.rows[0].payload);
+   }
   }catch{
    if(connection){await connection.query('ROLLBACK').catch(()=>{});connection.release();}
    res.status(503).json({error:{code:'STORAGE_UNAVAILABLE',message:'Storage unavailable'}});
@@ -59,7 +78,7 @@ export async function initializeStorage():Promise<RequestHandler>{
    void (async()=>{
     try{
      if(res.statusCode>=500){await dbClient.query('ROLLBACK');}
-     else{await dbClient.query('UPDATE edumora_state SET payload=$1,updated_at=now() WHERE id=1',[JSON.stringify(snapshot())]);await dbClient.query('COMMIT');}
+     else{if(relational)await writeRelational(dbClient,before,snapshot());else await dbClient.query('UPDATE edumora_state SET payload=$1,updated_at=now() WHERE id=1',[JSON.stringify(snapshot())]);await dbClient.query('COMMIT');}
      (originalEnd as any)(...args);
     }catch{
      await dbClient.query('ROLLBACK').catch(()=>{});
