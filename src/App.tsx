@@ -467,6 +467,8 @@ export default function App() {
   const [saasOpen,setSaasOpen]=useState(false);
   const [schoolOptions,setSchoolOptions]=useState<Array<{id:string;name:string}>>([]);
   const schoolRequest=useRef<AbortController|null>(null);
+  const [planModules,setPlanModules]=useState<string[]|null>(null);
+  const [classroomOptions,setClassroomOptions]=useState<Array<{id:string;name:string}>>([]);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [activeContext, setActiveContext] = useState<ActiveContext | null>(null);
   const [availableMemberships, setAvailableMemberships] = useState<MembershipOption[]>([]);
@@ -558,7 +560,7 @@ export default function App() {
 
   // Modals state
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
-  const [newStudentForm, setNewStudentForm] = useState({ nis: '', nisn: '', fullName: '', gender: 'L', classroomId: 'cls_5a' });
+  const [newStudentForm, setNewStudentForm] = useState({ nis: '', nisn: '', fullName: '', gender: 'L', classroomId: '' });
 
   const [showNewInvoiceModal, setShowNewInvoiceModal] = useState(false);
   const [newInvoiceForm, setNewInvoiceForm] = useState({ studentId: '', title: 'SPP Bulan Depan', amountDue: 850000 });
@@ -606,6 +608,22 @@ export default function App() {
     setLoading(false);
     fetchModules();
   }, []);
+
+  const tabEntitlements:Partial<Record<TabId,string[]>>={overview:['M04'],portals:['M21','M22','M29'],students:['M05'],timetables:['M06'],attendance:['M07'],lms:['M09'],cbt:['M10'],grading:['M08'],canteen_wallet:['M12','M13','M14'],finance:['M11'],hr_payroll:['M16'],library:['M17','M18'],counseling_safety:['M19','M27','M35','M36','M37'],facilities:['M26','M42','M44','M45'],ppdb:['M15'],website:['M24'],audit:['M46']};
+  const entitled=(tab:TabId)=>activeContext?.role==='PLATFORM_SUPER_ADMIN'||!tabEntitlements[tab]||!!planModules?.some(m=>tabEntitlements[tab]?.includes(m));
+  useEffect(()=>{
+    if(!token||saasOpen){setPlanModules(null);return;}
+    const controller=new AbortController();
+    const headers={Authorization:'Bearer '+token};
+    fetch('/api/v1/saas/me',{headers,signal:controller.signal}).then(r=>r.ok?r.json():null).then(r=>{if(!controller.signal.aborted)setPlanModules(r?.data?.active?r.data.plan?.modules||[]:[]);}).catch(()=>{if(!controller.signal.aborted)setPlanModules([]);});
+    if(activeContext?.role==='YAYASAN_ADMIN')fetch('/api/v1/saas/setup',{headers,signal:controller.signal}).then(r=>r.ok?r.json():null).then(r=>{if(r&&!controller.signal.aborted)setSchoolOptions(r.data.schools);}).catch(()=>{});
+    return ()=>controller.abort();
+  },[token,saasOpen,activeContext?.tenantId,activeContext?.role]);
+  useEffect(()=>{
+    if(planModules===null||entitled(currentTab))return;
+    const next=ALL_NAV_ITEMS.find(i=>entitled(i.id)&&(i.allowedRoles.includes('ALL')||i.allowedRoles.includes(activeContext?.role||'')));
+    if(next)setCurrentTab(next.id);
+  },[planModules,currentTab,activeContext?.role]);
 
   const loginDefaultUser = async (email: string, password?:string) => {
     if(!password&&!demo)return;
@@ -657,7 +675,7 @@ export default function App() {
   const loadSchoolData = async (authToken: string, schoolId: string | null) => {
     schoolRequest.current?.abort();
     const controller=new AbortController();schoolRequest.current=controller;
-    setMetrics(null);setSchoolWebsite(null);setActiveCbtExam(null);setCbtAnswers({});setCbtResult(null);
+    setClassroomOptions([]);setNewStudentForm(f=>({...f,classroomId:''}));setMetrics(null);setSchoolWebsite(null);setActiveCbtExam(null);setCbtAnswers({});setCbtResult(null);
     setStudents([]);setAttendanceSessions([]);setInvoices([]);setAuditLogs([]);setSubjects([]);setTimetables([]);setAssessments([]);setGrades([]);setReportCards([]);setCourseModules([]);setAssignments([]);setExams([]);setAnnouncements([]);setPpdbApplications([]);setWallets([]);setCanteenItems([]);setSmartCards([]);setEmployees([]);setStaffAttendances([]);setLeaveRequests([]);setPayrollSlips([]);setLibraryBooks([]);setAssetItems([]);setCounselingCases([]);setBehaviorRecords([]);setTransportRoutes([]);setHealthProfiles([]);setClinicVisits([]);setFacilities([]);setFacilityReservations([]);setDocuments([]);setEmergencyDrills([]);setBullyingReports([]);setInclusivePlans([]);setAccreditationStandards([]);setBudgetPlans([]);setCbtQuestions([]);
     if(!schoolId)return;
     const targetSchool = schoolId;
@@ -665,6 +683,8 @@ export default function App() {
     const headers = { Authorization: `Bearer ${authToken}` };
 
     try {
+      const classRes=await scopedFetch(`/api/v1/schools/${targetSchool}/classrooms`,{headers});
+      if(classRes.ok){const classes=(await classRes.json()).data;if(!controller.signal.aborted){setClassroomOptions(classes);setNewStudentForm(f=>({...f,classroomId:classes[0]?.id||''}));}}
       // 1. Overview
       const ovRes = await scopedFetch(`/api/v1/schools/${targetSchool}/overview`, { headers });
       if (ovRes.ok) {
@@ -912,7 +932,7 @@ export default function App() {
       if (res.ok) {
         notify(`Siswa ${newStudentForm.fullName} berhasil didaftarkan!`);
         setShowAddStudentModal(false);
-        setNewStudentForm({ nis: '', nisn: '', fullName: '', gender: 'L', classroomId: 'cls_5a' });
+        setNewStudentForm({ nis: '', nisn: '', fullName: '', gender: 'L', classroomId: classroomOptions[0]?.id||'' });
         loadSchoolData(token, activeContext.schoolId);
       } else {
         notify(data.error?.message || 'Gagal mendaftarkan siswa', 'error');
@@ -1145,6 +1165,7 @@ export default function App() {
       {(() => {
         const currentRole = activeContext?.role || 'SCHOOL_PRINCIPAL';
         const allowedNavItems = ALL_NAV_ITEMS.filter(item => {
+          if(!entitled(item.id))return false;
           if (item.allowedRoles.includes('ALL')) return true;
           return item.allowedRoles.includes(currentRole);
         });
@@ -1158,7 +1179,7 @@ export default function App() {
           'TATA KELOLA',
         ];
 
-        const mobilePrimary = ALL_NAV_ITEMS.filter(item => {
+        const mobilePrimary = allowedNavItems.filter(item => {
           const isAllowed = item.allowedRoles.includes('ALL') || item.allowedRoles.includes(currentRole);
           return isAllowed && item.mobilePrimaryFor?.includes(currentRole);
         }).slice(0, 4);
@@ -1712,7 +1733,7 @@ export default function App() {
         ) : (
           <>
             {/* VIEW 1: OVERVIEW & DASHBOARD (MODERN ACADEMIC INSTITUTIONAL COCKPIT) */}
-            {currentTab === 'overview' && (
+            {entitled(currentTab) && currentTab === 'overview' && (
               <div className="space-y-6">
                 {/* Academic Institution Masthead Banner */}
                 <div className="bg-white dark:bg-[#141c28] border border-[#e8e3d8] dark:border-slate-800 rounded-2xl p-6 shadow-xs relative overflow-hidden">
@@ -1879,7 +1900,7 @@ export default function App() {
             )}
 
             {/* VIEW: LMS & TUGAS (M09) */}
-            {currentTab === 'lms' && (
+            {entitled(currentTab) && currentTab === 'lms' && (
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-slate-900">
@@ -1947,7 +1968,7 @@ export default function App() {
             )}
 
             {/* VIEW: CBT EXAMINATION ENGINE (M10) */}
-            {currentTab === 'cbt' && (
+            {entitled(currentTab) && currentTab === 'cbt' && (
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-slate-900">
@@ -2075,7 +2096,7 @@ export default function App() {
             )}
 
             {/* VIEW: PPDB ADMISI & KONVERSI (M15) */}
-            {currentTab === 'ppdb' && (
+            {entitled(currentTab) && currentTab === 'ppdb' && (
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-slate-900">
@@ -2140,7 +2161,7 @@ export default function App() {
             )}
 
             {/* VIEW: WEBSITE BUILDER & CMS (M24) */}
-            {currentTab === 'website' && (
+            {entitled(currentTab) && currentTab === 'website' && (
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-slate-900">
@@ -2277,7 +2298,7 @@ export default function App() {
             )}
 
             {/* VIEW: SIS SISWA (MODERN ACADEMIC DATA-DENSE TABLE & MOBILE CARDS) */}
-            {currentTab === 'students' && (
+            {entitled(currentTab) && currentTab === 'students' && (
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
@@ -2377,7 +2398,7 @@ export default function App() {
             )}
 
             {/* VIEW: JADWAL & KURIKULUM (M06) */}
-            {currentTab === 'timetables' && (
+            {entitled(currentTab) && currentTab === 'timetables' && (
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
@@ -2435,7 +2456,7 @@ export default function App() {
             )}
 
             {/* VIEW: PRESENSI HARIAN (M07) */}
-            {currentTab === 'attendance' && (
+            {entitled(currentTab) && currentTab === 'attendance' && (
               <div className="space-y-4">
                 <div>
                   <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
@@ -2493,7 +2514,7 @@ export default function App() {
             )}
 
             {/* VIEW: PENILAIAN & RAPOR (M08) */}
-            {currentTab === 'grading' && (
+            {entitled(currentTab) && currentTab === 'grading' && (
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
@@ -2558,7 +2579,7 @@ export default function App() {
             )}
 
             {/* VIEW: KEUANGAN & SPP */}
-            {currentTab === 'finance' && (
+            {entitled(currentTab) && currentTab === 'finance' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -2622,7 +2643,7 @@ export default function App() {
             )}
 
             {/* VIEW: 50 MODUL MASTER SCOPE REGISTRY */}
-            {currentTab === 'modules' && (
+            {entitled(currentTab) && currentTab === 'modules' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -2688,7 +2709,7 @@ export default function App() {
             )}
 
             {/* VIEW: AUDIT & ADVERSARIAL PENETRATION TEST */}
-            {currentTab === 'audit' && (
+            {entitled(currentTab) && currentTab === 'audit' && (
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-slate-900">
@@ -2765,7 +2786,7 @@ export default function App() {
             )}
 
             {/* VIEW: CANTEEN & WALLET (M12, M13, M14) */}
-            {currentTab === 'canteen_wallet' && (
+            {entitled(currentTab) && currentTab === 'canteen_wallet' && (
               <CanteenWalletView
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
@@ -2779,7 +2800,7 @@ export default function App() {
             )}
 
             {/* VIEW: HR & PAYROLL (M16) */}
-            {currentTab === 'hr_payroll' && (
+            {entitled(currentTab) && currentTab === 'hr_payroll' && (
               <HRPayrollView
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
@@ -2794,7 +2815,7 @@ export default function App() {
             )}
 
             {/* VIEW: LIBRARY & ASSETS (M17, M18) */}
-            {currentTab === 'library' && (
+            {entitled(currentTab) && currentTab === 'library' && (
               <LibraryAssetsView
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
@@ -2806,7 +2827,7 @@ export default function App() {
             )}
 
             {/* VIEW: COUNSELING, SAFETY & HEALTH (M19, M27, M35, M36, M37) */}
-            {currentTab === 'counseling_safety' && (
+            {entitled(currentTab) && currentTab === 'counseling_safety' && (
               <CounselingSafetyView
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
@@ -2824,7 +2845,7 @@ export default function App() {
             )}
 
             {/* VIEW: FACILITIES, LOGISTICS & BUDGET (M26, M42, M43, M44, M45) */}
-            {currentTab === 'facilities' && (
+            {entitled(currentTab) && currentTab === 'facilities' && (
               <FacilitiesBudgetView
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
@@ -2841,7 +2862,7 @@ export default function App() {
             )}
 
             {/* VIEW: STUDENT & PARENT PORTALS & AI ADVISOR (M21, M22, M29, M38, M47) */}
-            {currentTab === 'portals' && (
+            {entitled(currentTab) && currentTab === 'portals' && (
               <StudentParentPortalView key={token+':'+activeContext?.schoolId+':'+activeContext?.role}
                 token={token}
                 userRole={activeContext?.role || 'HOMEROOM_TEACHER'}
@@ -2987,6 +3008,12 @@ export default function App() {
                   className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
                 />
               </div>
+              <label className="block text-xs font-semibold">Kelas
+                <select required value={newStudentForm.classroomId} onChange={e=>setNewStudentForm({...newStudentForm,classroomId:e.target.value})} className="block w-full p-2 rounded border"><option value="">Pilih kelas</option>{classroomOptions.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+              </label>
+              <label className="block text-xs font-semibold">Jenis kelamin
+                <select value={newStudentForm.gender} onChange={e=>setNewStudentForm({...newStudentForm,gender:e.target.value})} className="block w-full p-2 rounded border"><option value="L">Laki-laki</option><option value="P">Perempuan</option></select>
+              </label>
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#e8e3d8] dark:border-slate-800">
                 <button
                   type="button"

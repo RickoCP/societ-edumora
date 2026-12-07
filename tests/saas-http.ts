@@ -43,6 +43,15 @@ try{
  await request('/saas/schools',409,owner,{name:'SD Kedua',npsn:'99999999',level:'SD'});
  await request('/schools/'+registration.schoolId+'/hr/payroll',403,owner);
  await request('/schools/'+registration.schoolId+'/students',200,owner);
+ const year=await request('/saas/setup/year',201,owner,{schoolId:registration.schoolId,name:'2026/2027',semester:'GANJIL',startDate:'2026-07-01',endDate:'2026-12-31'});
+ await request('/saas/setup/year',400,owner,{schoolId:'sch_sd_nusantara',name:'2026/2027',semester:'GANJIL',startDate:'2026-07-01',endDate:'2026-12-31'});
+ const classroom=await request('/saas/setup/classroom',201,owner,{academicYearId:year.id,name:'Kelas 1A',gradeLevel:1});
+ const rows=[{nis:'UJI-1',fullName:'Siswa Uji',gender:'L'}];
+ await request('/saas/setup/import-students',404,owner,{classroomId:'cls_5a',rows,preview:true});
+ await request('/saas/setup/import-students',200,owner,{classroomId:classroom.id,rows,preview:true});
+ await request('/saas/setup/import-students',201,owner,{classroomId:classroom.id,rows,preview:false});
+ await request('/saas/setup/import-students',409,owner,{classroomId:classroom.id,rows,preview:false});
+ const setup=await request('/saas/setup',200,owner);assert(setup.classrooms.every((c:any)=>c.tenantId===registration.tenantId));
  await request('/saas/settings',200,owner,{displayName:'SD Uji',primaryColor:'#123456',logoUrl:''},'PATCH');
  await request('/saas/support',201,owner,{subject:'Pertanyaan',message:'Mohon bantuan konfigurasi.'});
  await request('/saas/support',200,owner);
