@@ -12,17 +12,17 @@ export interface AuthContext {
 // Store only token digests; storage adapter commits sessions with domain data.
 const digest = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 class SessionStore {
-  createSession(userId: string, tenantId: string, schoolId: string | null, role: string): string {
+  createSession(userId: string, tenantId: string, schoolId: string | null, role: string,ssoTenantId?:string): string {
     const token = 'edutok_' + crypto.randomBytes(32).toString('hex');
     db.persistedSessions = db.persistedSessions.filter(s=>s.expiresAt>Date.now());
-    db.persistedSessions.push({ tokenHash:digest(token),userId,tenantId,schoolId,role,expiresAt:Date.now()+86400000 });
+    db.persistedSessions.push({ tokenHash:digest(token),userId,tenantId,schoolId,role,expiresAt:Date.now()+86400000,ssoTenantId });
     return token;
   }
   getSession(token:string) {
     return db.persistedSessions.find(s=>s.tokenHash===digest(token)&&s.expiresAt>Date.now()) || null;
   }
   switchContext(token:string,tenantId:string,schoolId:string|null,role:string):boolean {
-    const session=this.getSession(token); if(!session)return false;
+    const session=this.getSession(token); if(!session||session.ssoTenantId&&(session.ssoTenantId!==tenantId||role==='PLATFORM_SUPER_ADMIN'))return false;
     Object.assign(session,{tenantId,schoolId,role}); return true;
   }
   removeSession(token:string) { db.persistedSessions=db.persistedSessions.filter(s=>s.tokenHash!==digest(token)); }
@@ -42,7 +42,7 @@ export const sessionStore = new SessionStore();
  */
 export function resolveAuthContext(token: string, headerTenantId?: string, headerSchoolId?: string): AuthContext | null {
   const session = sessionStore.getSession(token);
-  if (!session) return null;
+  if (!session||session.ssoTenantId&&session.ssoTenantId!==session.tenantId) return null;
 
   const user = db.users.find(u => u.id === session.userId && u.isActive);
   if (!user) return null;

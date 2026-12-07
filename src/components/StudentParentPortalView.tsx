@@ -55,6 +55,8 @@ export default function StudentParentPortalView({
   const [aiNeed, setAiNeed] = useState('Diferensiasi murid yang kesulitan memahami konsep pembilang dan penyebut');
   const [aiPrompt, setAiPrompt] = useState('Bagaimana rancangan aktivitas kelompok dan rubrik asesmen formatif yang tepat?');
   const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiMode,setAiMode]=useState('');
+  const [aiSources,setAiSources]=useState<{id:string;title:string}[]>([]);
   const [aiResult, setAiResult] = useState<string | null>(null);
 
   // Parent Conference Booking State
@@ -192,7 +194,7 @@ export default function StudentParentPortalView({
       });
       const data = await res.json();
       if (res.ok) {
-        setAiResult(data.data.advice);
+        setAiResult(data.data.advice);setAiMode(data.data.sourceMode+' · '+(data.data.retrievalMode||'LEXICAL'));setAiSources(data.data.sources||[]);
         notify('Rekomendasi pedagogis AI berhasil dibuat!');
       } else {
         notify(data.error?.message || 'Gagal menghasilkan saran AI', 'error');
@@ -748,6 +750,7 @@ export default function StudentParentPortalView({
                     <span className="text-[11px] font-mono text-slate-500">Kurikulum Merdeka 2026/2027</span>
                   </div>
 
+                  {aiResult&&<p className="text-xs font-semibold">{aiMode}{aiSources.length>0?' · Referensi: '+aiSources.map(x=>x.title).join(', '):''}</p>}
                   {aiResult ? (
                     <div className="prose prose-slate text-xs max-w-none space-y-3 font-sans whitespace-pre-wrap leading-relaxed">
                       {aiResult}
@@ -772,3 +775,4 @@ export default function StudentParentPortalView({
     </div>
   );
 }
+

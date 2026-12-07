@@ -1,3 +1,4 @@
+import {deliverNotification,notificationConfig} from '../src/server/notifications.ts';
 import {purgeExpiredMedia} from '../src/server/media.ts';
 import 'dotenv/config';
 import {Pool} from 'pg';
@@ -31,6 +32,7 @@ async function tick(){
     }catch{job.attempts++;job.status=job.attempts>=5?'FAILED':'QUEUED';job.nextAttemptAt=now+Math.min(3600000,60000*2**job.attempts);}
    }
   }
+  const notification=db.broadcastOutbox.find(b=>b.deliveryMode==='GATEWAY'&&b.status==='QUEUED'&&(b.nextAttemptAt||0)<=now&&notificationConfig(b.channel));if(notification)await deliverNotification(notification,now);
   if(process.env.MIDTRANS_SERVER_KEY){
    const invoice=db.saasInvoices.filter(i=>i.status==='PENDING'||i.status==='PAID'&&now-Date.parse(i.paidAt||i.createdAt)<7*86400000).filter(i=>!i.lastReconciledAt||now-Date.parse(i.lastReconciledAt)>300000).sort((a,b)=>(a.lastReconciledAt||'').localeCompare(b.lastReconciledAt||''))[0];
    if(invoice){try{applyProviderStatus(invoice,await providerStatus(invoice));}catch{invoice.lastReconciledAt=new Date().toISOString();}}

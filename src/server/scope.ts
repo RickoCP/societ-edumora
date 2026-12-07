@@ -24,7 +24,7 @@ export function ownsStudent(auth:AuthContext,studentId:string) {
  if(auth.role==='PARENT_GUARDIAN')return db.guardians.some(g=>g.userId===auth.user.id&&g.tenantId===auth.tenantId&&db.studentGuardians.some(l=>l.guardianId===g.id&&l.studentId===studentId));
  return false;
 }
-const modules:Record<string,string>={overview:'M04',students:'M05',attendance:'M07',invoices:'M11','audit-logs':'M46',subjects:'M04',classrooms:'M04',timetables:'M06',assessments:'M08',grades:'M08','report-cards':'M08',lms:'M09',cbt:'M10',announcements:'M20',broadcasts:'M20',website:'M24',admissions:'M15',wallets:'M12',canteen:'M13','smart-cards':'M14',hr:'M16',library:'M17',assets:'M18',counseling:'M19',transport:'M26',health:'M27',scholarships:'M40',cooperative:'M41',facilities:'M42',documents:'M45',media:'M45',events:'M25',emergency:'M35',wellbeing:'M36',inclusive:'M37',accreditation:'M43',budget:'M44',analytics:'M28',knowledge:'M47',automation:'M30',adaptive:'M31',portfolio:'M32',pbl:'M33',training:'M34','parent-conferences':'M38',alumni:'M39','early-warning':'M48','offline-sync':'M49',integrations:'M50'};
+export const schoolModulePolicy:Readonly<Record<string,string>>={overview:'M04',students:'M05',attendance:'M07',invoices:'M11','audit-logs':'M46',subjects:'M04',classrooms:'M04',timetables:'M06',assessments:'M08',grades:'M08','report-cards':'M08',lms:'M09',cbt:'M10',announcements:'M20',broadcasts:'M20',website:'M24',admissions:'M15',wallets:'M12',canteen:'M13','smart-cards':'M14',hr:'M16',library:'M17',assets:'M18',counseling:'M19',transport:'M26',health:'M27',scholarships:'M40',cooperative:'M41',facilities:'M42',documents:'M45',media:'M45',events:'M25',emergency:'M35',wellbeing:'M36',inclusive:'M37',accreditation:'M43',budget:'M44',analytics:'M28',knowledge:'M47',automation:'M30',adaptive:'M31',portfolio:'M32',pbl:'M33',training:'M34','parent-conferences':'M38',alumni:'M39','early-warning':'M48','offline-sync':'M49',integrations:'M50'};
 const collectionNames:Record<string,keyof typeof db>={classroomId:'classrooms',studentId:'students',subjectId:'subjects',academicYearId:'academicYears',teacherId:'users',sessionId:'attendanceSessions',assessmentId:'assessments',employeeId:'employees',bookId:'books',loanId:'bookLoans',facilityId:'facilityRooms',periodId:'admissionPeriods',invoiceId:'invoices',connectorId:'integrationConnectors',itemId:'canteenItems'};
 const objectCollections:Record<string,keyof typeof db>={'invoices':'invoices','report-cards':'reportCards','cbt':'examPapers','admissions':'admissionApplications','smart-cards':'smartCards','hr':'leaveRequests','parent-conferences':'parentConferences'};
 export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
@@ -40,7 +40,7 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
  if(schoolMatch){
   const schoolId=req.params.schoolId || decodeURIComponent(schoolMatch[1]);const segment=schoolMatch[2];
   if(!db.schools.some(s=>s.id===schoolId&&s.tenantId===auth.tenantId)||auth.schoolId&&auth.schoolId!==schoolId){deny(res,403,'FORBIDDEN_SCHOOL','Akses sekolah ditolak.');return false;}
-  const module=modules[segment];
+  const module=schoolModulePolicy[segment];
   if(!module||!planFor(auth.tenantId).modules.includes(module)){deny(res,403,'PLAN_REQUIRED','Modul tidak tersedia pada paket.');return false;}
   const admin=['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(auth.role)||(demoMode()&&auth.role==='PLATFORM_SUPER_ADMIN');
   const teacher=['TEACHER','HOMEROOM_TEACHER'].includes(auth.role);
@@ -59,10 +59,14 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
    const valid=key==='teacherId'?db.memberships.some(m=>m.userId===value&&m.tenantId===auth.tenantId&&m.schoolId===schoolId&&m.status==='ACTIVE'):rows.some(r=>r.id===value&&inScope(r));
    if(!valid){deny(res,400,'INVALID_REFERENCE','Referensi tidak berada dalam sekolah aktif.');return false;}
   }
-  if(teacher&&teacherWrite){
+  if(segment==='cbt'&&path.endsWith('/submit')&&auth.role!=='STUDENT'){deny(res,403,'FORBIDDEN_ROLE','Hanya siswa yang dapat mengirim ujian.');return false;}
+  if(teacher&&segment==='cbt'&&req.params.id&&!classAccess(auth,db.examPapers.find(e=>e.id===req.params.id)?.classroomId||'')){deny(res,403,'FORBIDDEN_CLASS','Kelas tidak ditugaskan.');return false;}
+  if(teacher&&teacherWrite&&!path.endsWith('/attendance/offline-batch')){
    const classroomId=req.body?.classroomId || db.attendanceSessions.find(x=>x.id===req.body?.sessionId)?.classroomId || db.assessments.find(x=>x.id===req.body?.assessmentId)?.classroomId;
    if(!classroomId||!classAccess(auth,classroomId)){deny(res,403,'FORBIDDEN_CLASS','Kelas tidak ditugaskan.');return false;}
   }
+  if(segment==='attendance'&&req.method==='POST'&&path.endsWith('/sessions')&&(!req.body?.classroomId||!['DAILY_MORNING','SUBJECT'].includes(req.body?.sessionType||'DAILY_MORNING'))){deny(res,400,'INVALID_ATTENDANCE','Kelas atau tipe sesi tidak valid.');return false;}
+  if(segment==='attendance'&&req.method==='POST'&&path.endsWith('/records')&&(!req.body?.studentId||!req.body?.sessionId||!['HADIR','TERLAMBAT','SAKIT','IZIN','ALFA'].includes(req.body?.status)||!['MANUAL','QR_SCAN','RFID','BIOMETRIC'].includes(req.body?.method||'MANUAL'))){deny(res,400,'INVALID_ATTENDANCE','Data presensi tidak valid.');return false;}
   if(segment==='attendance'&&req.body?.studentId&&req.body?.sessionId){
    const student=db.students.find(x=>x.id===req.body.studentId),session=db.attendanceSessions.find(x=>x.id===req.body.sessionId);
    if(!student||!session||student.classroomId!==session.classroomId||session.isClosed){deny(res,400,'INVALID_ATTENDANCE','Siswa atau sesi tidak valid.');return false;}
@@ -81,7 +85,7 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
   if(req.method==='POST'&&(segment==='students'||path.endsWith('/enroll'))){
    if(db.students.filter(s=>s.tenantId===auth.tenantId&&s.status==='ACTIVE').length>=planFor(auth.tenantId).maxStudents){deny(res,409,'QUOTA_EXCEEDED','Kuota siswa habis.');return false;}
   }
-  if(!demoMode() && req.method!=='GET' && (['wallets','canteen','integrations','broadcasts'].includes(segment)||path.endsWith('/pay'))){deny(res,503,'INTEGRATION_NOT_CONFIGURED','Integrasi produksi belum tersedia; tidak ada transaksi simulasi.');return false;}
+  if(!demoMode() && req.method!=='GET' && (['wallets','canteen','integrations'].includes(segment)||path.endsWith('/pay'))){deny(res,503,'INTEGRATION_NOT_CONFIGURED','Integrasi produksi belum tersedia; tidak ada transaksi simulasi.');return false;}
   return true;
  }
  if(path.startsWith('/student-portal/')){if(auth.role==='STUDENT'&&planFor(auth.tenantId).modules.includes('M22'))return true;}

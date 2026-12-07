@@ -30,8 +30,23 @@ export function attachGovernanceRoutes(router:Router,requireAuth:RequestHandler)
   const a=ctx(req);if(a.role!=='YAYASAN_ADMIN')return deny(res,403,'FORBIDDEN','Admin yayasan diperlukan.');
   const r=db.privacyRequests.find(x=>x.id===req.params.id&&x.tenantId===a.tenantId);if(!r)return deny(res,404,'NOT_FOUND','Permintaan tidak ditemukan.');
   const p=z.object({status:z.enum(['IN_REVIEW','RESOLVED','DECLINED']),decision:z.string().trim().min(5).max(2000)}).safeParse(req.body);if(!p.success||!['OPEN','IN_REVIEW'].includes(r.status))return deny(res,400,'INVALID_STATE','Status atau keputusan tidak valid.');
+  if(r.kind==='DELETE'&&p.data.status==='RESOLVED')return deny(res,409,'FULFILLMENT_REQUIRED','Penghapusan memerlukan tindakan penonaktifan akses terpisah dan retensi data yang direview.');
   // Deletion is a reviewed workflow, not an irreversible automatic action.
   Object.assign(r,p.data,{updatedAt:now()});db.addAuditLog({tenantId:a.tenantId,schoolId:a.schoolId,userId:a.user.id,userName:a.user.name,action:'PRIVACY_REQUEST_REVIEW',resource:'privacy',resourceId:r.id,details:{status:r.status}});return res.json({data:r});
+ });
+ router.post('/saas/privacy/:id/revoke-access',requireAuth,(req,res)=>{
+  const a=ctx(req);if(a.role!=='YAYASAN_ADMIN')return deny(res,403,'FORBIDDEN','Admin yayasan diperlukan.');
+  const p=z.object({confirmation:z.literal('REVOKE_TENANT_ACCESS'),decision:z.string().trim().min(10).max(1000)}).safeParse(req.body);
+  if(!p.success)return deny(res,400,'INVALID_CONFIRMATION','Konfirmasi tidak valid.');
+  const r=db.privacyRequests.find(x=>x.id===req.params.id&&x.tenantId===a.tenantId&&x.kind==='DELETE'&&x.status==='IN_REVIEW');
+  if(!r||r.userId===a.user.id)return deny(res,409,'INVALID_STATE','Permintaan tidak dapat diproses sendiri.');
+  if(db.memberships.some(m=>m.tenantId===a.tenantId&&m.userId===r.userId&&m.role==='YAYASAN_ADMIN'&&m.status==='ACTIVE')&&!db.memberships.some(m=>m.tenantId===a.tenantId&&m.userId!==r.userId&&m.role==='YAYASAN_ADMIN'&&m.status==='ACTIVE'))return deny(res,409,'LAST_OWNER','Pemilik terakhir tidak dapat dicabut.');
+  for(const m of db.memberships)if(m.tenantId===a.tenantId&&m.userId===r.userId)m.status='REVOKED';
+  db.persistedSessions=db.persistedSessions.filter(s=>s.tenantId!==a.tenantId||s.userId!==r.userId);
+  db.ssoBindings=db.ssoBindings.filter(s=>s.tenantId!==a.tenantId||s.userId!==r.userId);
+  // The underlying records are retained for lawful reviewed retention; do not mark deletion completed.
+  r.decision='Akses tenant dicabut. Penghapusan/retensi data masih perlu review. '+p.data.decision;r.updatedAt=now();
+  db.addAuditLog({tenantId:a.tenantId,schoolId:a.schoolId,userId:a.user.id,userName:a.user.name,action:'PRIVACY_ACCESS_REVOKED',resource:'privacy',resourceId:r.id,details:{}});return res.json({data:r});
  });
  router.get('/saas/domains',requireAuth,(req,res)=>{const a=ctx(req);if(a.role!=='YAYASAN_ADMIN')return deny(res,403,'FORBIDDEN','Admin yayasan diperlukan.');return res.json({data:db.domainClaims.filter(d=>d.tenantId===a.tenantId)});});
  router.post('/saas/domains',requireAuth,(req,res)=>{

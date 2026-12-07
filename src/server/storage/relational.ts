@@ -51,6 +51,9 @@ async function addEventConstraints(client:PoolClient){
  await client.query(`CREATE UNIQUE INDEX ON edumora."eventRegistrations" ("eventId","studentId") WHERE status<>'CANCELLED'`);
 }
 const condition=(name:string)=>name==='tenants'?'"id" = current_setting(\'edumora.tenant_id\',true)':name==='studentGuardians'?'"studentId" IN (SELECT id FROM edumora.students WHERE "tenantId" = current_setting(\'edumora.tenant_id\',true)) AND "guardianId" IN (SELECT id FROM edumora.guardians WHERE "tenantId" = current_setting(\'edumora.tenant_id\',true))':name==='users'?'"id" IN (SELECT "userId" FROM edumora.memberships WHERE "tenantId" = current_setting(\'edumora.tenant_id\',true))':'"tenantId" = current_setting(\'edumora.tenant_id\',true)';
+async function createListIndexes(client:PoolClient){
+ for(const [name,spec] of Object.entries(schema))if(spec.fields.tenantId&&spec.fields.schoolId)await client.query('CREATE INDEX IF NOT EXISTS '+ident('list_'+name.toLowerCase())+' ON '+table(name)+' ("tenantId","schoolId","_position",'+spec.key.map(ident).join(',')+')');
+}
 export async function createRelationalSchema(client:PoolClient){
  await client.query('CREATE SCHEMA IF NOT EXISTS edumora');
  await client.query("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='edumora_tenant_runtime') THEN CREATE ROLE edumora_tenant_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS; END IF; END $$");
@@ -62,7 +65,7 @@ export async function createRelationalSchema(client:PoolClient){
  const version=await client.query('SELECT version FROM edumora.schema_version WHERE id=1');
  if(version.rowCount){
   let v=version.rows[0].version;
-  if(v<1||v>6)throw Error('Unsupported relational schema version');
+  if(v<1||v>7)throw Error('Unsupported relational schema version');
   const add=async(name:string)=>{
    const spec=schema[name];const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
    const constraints=['PRIMARY KEY (id)','FOREIGN KEY ("tenantId") REFERENCES edumora.tenants(id) DEFERRABLE INITIALLY DEFERRED'];
@@ -83,6 +86,16 @@ export async function createRelationalSchema(client:PoolClient){
    await client.query('ALTER TABLE edumora."mediaAssets" ADD COLUMN IF NOT EXISTS "deletedAt" text, ADD COLUMN IF NOT EXISTS "purgeAfter" text');
    v=6;
   }
+  if(v===6){
+   await client.query('ALTER TABLE edumora."saasInvoices" ADD COLUMN IF NOT EXISTS "addonKind" text, ADD COLUMN IF NOT EXISTS "addonQuantity" double precision, ADD COLUMN IF NOT EXISTS "addonDays" double precision');
+   await add('knowledgeChunks');await add('ssoBindings');
+   await client.query('ALTER TABLE edumora."persistedSessions" ADD COLUMN IF NOT EXISTS "ssoTenantId" text');
+   await client.query('ALTER TABLE edumora."broadcastOutbox" ADD COLUMN IF NOT EXISTS "deliveryMode" text, ADD COLUMN IF NOT EXISTS attempts double precision, ADD COLUMN IF NOT EXISTS "nextAttemptAt" double precision');
+   v=7;
+  }
+  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
+  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');
+  await createListIndexes(client);
   await client.query('REVOKE INSERT, UPDATE, DELETE ON edumora."tenantAddons" FROM '+role);
   await client.query('UPDATE edumora.schema_version SET version=$1 WHERE id=1',[v]);await configureControlRole(client);return;
  }
@@ -124,9 +137,11 @@ export async function createRelationalSchema(client:PoolClient){
  }
  await client.query('CREATE UNIQUE INDEX ON edumora."domainClaims"(domain)');
  await addEventConstraints(client);
- await client.query('INSERT INTO edumora.schema_version VALUES (1,6)');
+ await client.query('INSERT INTO edumora.schema_version VALUES (1,7)');
  await client.query('REVOKE INSERT, UPDATE, DELETE ON edumora."tenantAddons" FROM '+role);
- await configureControlRole(client);
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');
+ await createListIndexes(client);await configureControlRole(client);
 }
 export async function lookupTenantScope(client:PoolClient,authorization:string|undefined):Promise<string|null>{
  if(!authorization?.startsWith('Bearer '))return null;

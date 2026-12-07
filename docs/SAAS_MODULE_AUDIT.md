@@ -343,6 +343,8 @@ This inventory is generated from actual route declarations and the backend entit
 - Do not equate seeded assertions, module registry status or route counts with completed modules.
 
 ## Additional verified coverage
-- Dynamic router inventory checked 103 school endpoint/method combinations against unauthenticated and foreign-tenant requests (206 assertions).
+- Dynamic router inventory checked 105 school endpoint/method combinations against unauthenticated and foreign-tenant requests (210 assertions).
 - M47 Knowledge Hub: GET and POST /schools/:schoolId/knowledge/documents; lexical retrieval with tenant/school/role scoping and explicit provider vs demo labeling.
 - Browser smoke suite covers owner subscription quote/privacy, school activity creation, and mobile platform login. Full module and per-object audit remains pending.
+
+- P0–P3 regression suite adds 76 plan denials and 273 role-specific denial assertions across school operations, plus focused teacher scope, offline attendance, billing, knowledge, SSO and privacy regression tests. Route-level denial evidence does not establish full business workflow completion for all 50 modules.

@@ -1,5 +1,9 @@
 import {recordAiUsage,monthlyAiUsage,usageReservation} from './ai-usage.ts';
-import {listSchools,listSchoolCollection} from './storage/repositories.ts';
+import {notificationConfig} from './notifications.ts';
+import {attachEnterpriseSso} from './enterprise-sso.ts';
+import {attachOfflineAttendance} from './offline-attendance.ts';
+import {embed,retrieveSemantic,vectorConfigured} from './vector.ts';
+import {listSchools,listSchoolCollection,parseListPage} from './storage/repositories.ts';
 import { Router, type Request, type Response } from 'express';
 import crypto from 'crypto';
 import {z} from 'zod';
@@ -121,7 +125,8 @@ apiRouter.get('/auth/me', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
   const tenant = db.tenants.find(t => t.id === auth.tenantId);
   const school = auth.schoolId ? db.schools.find(s => s.id === auth.schoolId) : null;
-  const memberships = db.memberships.filter(m => m.userId === auth.user.id && m.status === 'ACTIVE');
+  const ssoTenant=sessionStore.getSession(req.headers.authorization!.substring(7))?.ssoTenantId;
+  const memberships = db.memberships.filter(m => m.userId === auth.user.id && m.status === 'ACTIVE'&&(!ssoTenant||m.tenantId===ssoTenant));
 
   return res.json({
     data: {
@@ -652,14 +657,8 @@ apiRouter.get('/schools/:schoolId/audit-logs', requireAuth, (req: Request, res: 
 // 8. MASTER DATA: SUBJECTS & CLASSROOMS (M04)
 // -------------------------------------------------------------
 
-apiRouter.get('/schools/:schoolId/subjects', requireAuth, (req: Request, res: Response) => {
-  const auth = (req as any).auth;
-  const { schoolId } = req.params;
-  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
-  if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
-
-  const subjects = db.subjects.filter(s => s.schoolId === schoolId);
-  return res.json({ data: subjects });
+apiRouter.get('/schools/:schoolId/subjects',requireAuth,async(req,res,next)=>{
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'subjects',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 apiRouter.post('/schools/:schoolId/subjects', requireAuth, (req: Request, res: Response) => {
@@ -688,7 +687,7 @@ apiRouter.post('/schools/:schoolId/subjects', requireAuth, (req: Request, res: R
 });
 
 apiRouter.get('/schools/:schoolId/classrooms',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'classrooms')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'classrooms',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // -------------------------------------------------------------
@@ -1092,6 +1091,7 @@ apiRouter.get('/schools/:schoolId/cbt/exams', requireAuth, (req: Request, res: R
     return {
       ...e,
       token: auth.role === 'STUDENT' ? undefined : e.token,
+      questionIds: auth.role==='STUDENT'?undefined:e.questionIds,
       subjectName: sub?.name,
       classroomName: cls?.name,
       questionsCount: e.questionIds.length,
@@ -1115,7 +1115,7 @@ apiRouter.get('/schools/:schoolId/cbt/exams/:id/questions', requireAuth, (req: R
   }
 
   const examQuestions = db.questions
-    .filter(q => exam.questionIds.includes(q.id))
+    .filter(q => q.tenantId===auth.tenantId && q.schoolId===schoolId && exam.questionIds.includes(q.id))
     .map(q => ({
       id: q.id,
       prompt: q.prompt,
@@ -1134,6 +1134,7 @@ apiRouter.post('/schools/:schoolId/cbt/exams/:id/submit', requireAuth, (req: Req
 
   const exam = db.examPapers.find(e => e.id === id && e.schoolId === schoolId && e.tenantId === auth.tenantId);
   if (!exam) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Ujian tidak ditemukan.' } });
+  if(!answers||typeof answers!=='object'||Array.isArray(answers)||Object.keys(answers).length>exam.questionIds.length||Object.entries(answers).some(([q,v])=>!exam.questionIds.includes(q)||!Number.isInteger(v)||Number(v)<0||Number(v)>20))return deny(res,400,'INVALID_ANSWERS','Jawaban tidak valid.');
 
   if(!exam.isActive||examToken!==exam.token)return deny(res,401,'INVALID_EXAM_TOKEN','Token ujian tidak valid.');
   const targetStudentId = studentId || db.students.find(s => s.userId === auth.user.id && s.schoolId===schoolId)?.id;
@@ -1153,7 +1154,7 @@ apiRouter.post('/schools/:schoolId/cbt/exams/:id/submit', requireAuth, (req: Req
   let maxPossible = 0;
 
   for (const qId of exam.questionIds) {
-    const question = db.questions.find(q => q.id === qId);
+    const question = db.questions.find(q => q.id === qId&&q.tenantId===auth.tenantId&&q.schoolId===schoolId);
     if (question) {
       maxPossible += question.scoreWeight;
       const submittedOption = answers?.[qId];
@@ -1254,16 +1255,24 @@ apiRouter.post('/schools/:schoolId/broadcasts/send', requireAuth, (req: Request,
   const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
   if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
 
+  const p=z.object({channel:z.enum(['WHATSAPP','EMAIL','PUSH']),recipientName:z.string().max(120).optional(),recipientTarget:z.string().min(1).max(150),message:z.string().trim().min(1).max(1000)}).safeParse(req.body);
+  if(!p.success)return deny(res,400,'INVALID_NOTIFICATION','Data notifikasi tidak valid.');
+  if(!demoMode()){
+   if(!notificationConfig(p.data.channel))return deny(res,503,'INTEGRATION_NOT_CONFIGURED','Gateway notifikasi belum dikonfigurasi.');
+   if(!db.memberships.some(m=>m.tenantId===auth.tenantId&&m.schoolId===schoolId&&m.userId===p.data.recipientTarget&&m.status==='ACTIVE'))return deny(res,403,'INVALID_RECIPIENT','Penerima bukan anggota sekolah aktif.');
+   if(db.broadcastOutbox.filter(b=>b.tenantId===auth.tenantId&&b.deliveryMode==='GATEWAY'&&b.status==='QUEUED').length>=100)return deny(res,429,'QUEUE_LIMIT','Antrean pengiriman penuh.');
+  }
   const newBroadcast = {
     id: `bc_${crypto.randomUUID()}`,
     tenantId: auth.tenantId,
     schoolId,
-    channel: channel || 'WHATSAPP',
-    recipientName: recipientName || 'Semua Wali Murid',
-    recipientTarget: recipientTarget || 'Broadcast Group',
-    message,
-    status: 'SENT' as const,
-    sentAt: new Date().toISOString(),
+    channel:p.data.channel,
+    recipientName:demoMode()?p.data.recipientName||'Demo':'Anggota sekolah',
+    recipientTarget:p.data.recipientTarget,
+    message:p.data.message,
+    status:demoMode()?'SENT' as const:'QUEUED' as const,
+    sentAt:demoMode()?new Date().toISOString():'',
+    deliveryMode:demoMode()?'DEMO' as const:'GATEWAY' as const,attempts:0,nextAttemptAt:Date.now(),
   };
 
   db.broadcastOutbox.unshift(newBroadcast);
@@ -1364,18 +1373,12 @@ apiRouter.post('/schools/:schoolId/website', requireAuth, (req: Request, res: Re
 // 15. PPDB ADMISSIONS PIPELINE (M15)
 // -------------------------------------------------------------
 
-apiRouter.get('/schools/:schoolId/admissions/periods', requireAuth, (req: Request, res: Response) => {
-  const auth = (req as any).auth;
-  const { schoolId } = req.params;
-  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
-  if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
-
-  const periods = db.admissionPeriods.filter(p => p.schoolId === schoolId);
-  return res.json({ data: periods });
+apiRouter.get('/schools/:schoolId/admissions/periods',requireAuth,async(req,res,next)=>{
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'admissionPeriods',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 apiRouter.get('/schools/:schoolId/admissions/applications',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'admissionApplications')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'admissionApplications',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 apiRouter.post('/schools/:schoolId/admissions/applications', requireAuth, (req: Request, res: Response) => {
@@ -1769,14 +1772,12 @@ apiRouter.get('/schools/:schoolId/hr/employees', requireAuth, (req: Request, res
   return res.json({ data: enriched });
 });
 
-apiRouter.get('/schools/:schoolId/hr/attendances', requireAuth, (req: Request, res: Response) => {
-  const { schoolId } = req.params;
-  const atts = db.staffAttendances.filter(a => a.schoolId === schoolId);
-  return res.json({ data: atts });
+apiRouter.get('/schools/:schoolId/hr/attendances',requireAuth,async(req,res,next)=>{
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'staffAttendances',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 apiRouter.get('/schools/:schoolId/hr/leave-requests',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'leaveRequests')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'leaveRequests',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 apiRouter.post('/schools/:schoolId/hr/leave-requests', requireAuth, (req: Request, res: Response) => {
@@ -1813,12 +1814,12 @@ apiRouter.post('/schools/:schoolId/hr/leave-requests/:id/approve', requireAuth, 
 });
 
 apiRouter.get('/schools/:schoolId/hr/payroll',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'payrollSlips')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'payrollSlips',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M17: Library Management
 apiRouter.get('/schools/:schoolId/library/books',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'books')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'books',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 apiRouter.post('/schools/:schoolId/library/borrow', requireAuth, (req: Request, res: Response) => {
@@ -1843,7 +1844,7 @@ apiRouter.post('/schools/:schoolId/library/return', requireAuth, (req: Request, 
 
 // M18: Inventory & Asset Management
 apiRouter.get('/schools/:schoolId/assets',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'assetItems')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'assetItems',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 apiRouter.post('/schools/:schoolId/assets', requireAuth, (req: Request, res: Response) => {
@@ -1899,10 +1900,8 @@ apiRouter.get('/schools/:schoolId/counseling/behavior', requireAuth, (req: Reque
 });
 
 // M26: Transportation Fleet
-apiRouter.get('/schools/:schoolId/transport/routes', requireAuth, (req: Request, res: Response) => {
-  const { schoolId } = req.params;
-  const routes = db.transportRoutes.filter(r => r.schoolId === schoolId);
-  return res.json({ data: routes });
+apiRouter.get('/schools/:schoolId/transport/routes',requireAuth,async(req,res,next)=>{
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'transportRoutes',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 apiRouter.get('/schools/:schoolId/transport/manifest', requireAuth, (req: Request, res: Response) => {
@@ -1945,10 +1944,8 @@ apiRouter.get('/schools/:schoolId/scholarships', requireAuth, (req: Request, res
 });
 
 // M41: School Marketplace & Cooperative
-apiRouter.get('/schools/:schoolId/cooperative/items', requireAuth, (req: Request, res: Response) => {
-  const { schoolId } = req.params;
-  const items = db.storeItems.filter(i => i.schoolId === schoolId);
-  return res.json({ data: items });
+apiRouter.get('/schools/:schoolId/cooperative/items',requireAuth,async(req,res,next)=>{
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'storeItems',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M42: Facility Booking & Logistics
@@ -1986,10 +1983,8 @@ apiRouter.post('/schools/:schoolId/facilities/reserve', requireAuth, (req: Reque
 });
 
 // M45: Document Management & Digital Approval
-apiRouter.get('/schools/:schoolId/documents', requireAuth, (req: Request, res: Response) => {
-  const { schoolId } = req.params;
-  const docs = db.documentWorkflows.filter(d => d.schoolId === schoolId);
-  return res.json({ data: docs });
+apiRouter.get('/schools/:schoolId/documents',requireAuth,async(req,res,next)=>{
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'documentWorkflows',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // =============================================================
@@ -1998,12 +1993,12 @@ apiRouter.get('/schools/:schoolId/documents', requireAuth, (req: Request, res: R
 
 // M35: Emergency Management
 apiRouter.get('/schools/:schoolId/emergency/drills',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'emergencyDrills')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'emergencyDrills',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M36: Student Wellbeing & Anti-Bullying
 apiRouter.get('/schools/:schoolId/wellbeing/reports',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'bullyingReports')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'bullyingReports',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 apiRouter.post('/schools/:schoolId/wellbeing/report', requireAuth, (req: Request, res: Response) => {
@@ -2041,15 +2036,13 @@ apiRouter.get('/schools/:schoolId/inclusive/iep-plans', requireAuth, (req: Reque
 });
 
 // M43: Accreditation Standards
-apiRouter.get('/schools/:schoolId/accreditation/standards', requireAuth, (req: Request, res: Response) => {
-  const { schoolId } = req.params;
-  const standards = db.accreditationStandards.filter(s => s.schoolId === schoolId);
-  return res.json({ data: standards });
+apiRouter.get('/schools/:schoolId/accreditation/standards',requireAuth,async(req,res,next)=>{
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'accreditationStandards',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M44: Strategic Planning & Budgeting (RAPBS)
 apiRouter.get('/schools/:schoolId/budget/plans',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'budgetPlans')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'budgetPlans',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M28: Executive Analytics
@@ -2073,55 +2066,53 @@ apiRouter.get('/schools/:schoolId/analytics/snapshot', requireAuth, (req: Reques
 attachKnowledgeRoutes(apiRouter,requireAuth);
 
 // M30: Automation & Workflow Engine
-apiRouter.get('/schools/:schoolId/automation/rules', requireAuth, (req: Request, res: Response) => {
-  const { schoolId } = req.params;
-  const rules = db.workflowRules.filter(r => r.schoolId === schoolId);
-  return res.json({ data: rules });
+apiRouter.get('/schools/:schoolId/automation/rules',requireAuth,async(req,res,next)=>{
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'workflowRules',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M31: Adaptive Learning
 apiRouter.get('/schools/:schoolId/adaptive/skills',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'adaptiveSkills')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'adaptiveSkills',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M32: Student Digital Portfolio
 apiRouter.get('/schools/:schoolId/portfolio/artifacts',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'portfolioArtifacts')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'portfolioArtifacts',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M33: Project-Based Learning STEM
 apiRouter.get('/schools/:schoolId/pbl/projects',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'pblProjects')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'pblProjects',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M34: Teacher Development & Training
 apiRouter.get('/schools/:schoolId/training/records',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'teacherTrainings')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'teacherTrainings',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M38: Parent Engagement Conferences
 apiRouter.get('/schools/:schoolId/parent-conferences',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'parentConferences')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'parentConferences',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M39: Alumni Network
 apiRouter.get('/schools/:schoolId/alumni',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'alumniMembers')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'alumniMembers',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M48: Early Warning System
 apiRouter.get('/schools/:schoolId/early-warning',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'earlyWarningSignals')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'earlyWarningSignals',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M49: Offline Sync Queue
 apiRouter.get('/schools/:schoolId/offline-sync',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'offlineQueueItems')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'offlineQueueItems',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 // M50: Integration Marketplace Connectors
 apiRouter.get('/schools/:schoolId/integrations',requireAuth,async(req,res,next)=>{
- try{res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'integrationConnectors')});}catch(e){next(e);}
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'integrationConnectors',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 apiRouter.post('/schools/:schoolId/integrations/:connectorId/sync', requireAuth, (req: Request, res: Response) => {
@@ -2318,17 +2309,27 @@ apiRouter.post('/ai/generate-pedagogical-advice', requireAuth, async (req: Reque
   const {prompt,subject,gradeLevel,studentNeeds,schoolId}=input.data;
   if(schoolId&&!db.schools.some(s=>s.id===schoolId&&s.tenantId===auth.tenantId&&(!auth.schoolId||auth.schoolId===schoolId)))return deny(res,403,'FORBIDDEN_SCHOOL','Akses sekolah ditolak.');
   if(!demoMode()&&(!process.env.GEMINI_API_KEY||!process.env.EDUMORA_AI_MODEL))return deny(res,503,'AI_NOT_CONFIGURED','AI belum dikonfigurasi.');
-  const sources=planFor(auth.tenantId).modules.includes('M47')?retrieveKnowledge(auth,[prompt,subject,studentNeeds].filter(Boolean).join(' '),schoolId||auth.schoolId||undefined):[];
+  let sources=planFor(auth.tenantId).modules.includes('M47')?retrieveKnowledge(auth,[prompt,subject,studentNeeds].filter(Boolean).join(' '),schoolId||auth.schoolId||undefined):[];
 
   const month=new Date().toISOString().slice(0,7);
+  let retrievalMode='LEXICAL';
   let usage=db.saasUsage.find(x=>x.tenantId===auth.tenantId&&x.month===month);
   if(!usage){usage={tenantId:auth.tenantId,month,ai:0};db.saasUsage.push(usage);}
   if(usage.ai>=planFor(auth.tenantId).aiMonthly) return deny(res,429,'AI_QUOTA_EXCEEDED','Kuota AI habis.');
   const model=process.env.EDUMORA_AI_MODEL||'gemini-3.8-flash';
-  const reserve=usageReservation(JSON.stringify({prompt,subject,gradeLevel,studentNeeds,sources})+'system instruction padding'.repeat(20));
+  const reserve=usageReservation(JSON.stringify({prompt,subject,gradeLevel,studentNeeds,sources})+'system instruction padding'.repeat(20))+(vectorConfigured()?24000:0);
   const monthlyBudget=planFor(auth.tenantId).aiMonthly*24000;
   if(monthlyAiUsage(auth.tenantId,month).budgetedTokens+reserve>monthlyBudget)return deny(res,429,'AI_TOKEN_BUDGET_EXCEEDED','Batas anggaran token AI tercapai.');
   usage.ai++;
+  if(vectorConfigured()&&planFor(auth.tenantId).modules.includes('M47')&&db.knowledgeChunks.some(c=>c.tenantId===auth.tenantId&&(!auth.schoolId||c.schoolId===auth.schoolId))&&usage.ai<planFor(auth.tenantId).aiMonthly){
+   const query=[prompt,subject,studentNeeds].filter(Boolean).join(' '),queryReserve=usageReservation(query);
+   if(query&&monthlyAiUsage(auth.tenantId,month).budgetedTokens+reserve+queryReserve<=monthlyBudget){
+    usage.ai++;
+    const embeddingModel=process.env.EDUMORA_EMBEDDING_MODEL!;
+    try{const [v]=await embed([query],'RETRIEVAL_QUERY');const semantic=await retrieveSemantic(auth,schoolId||auth.schoolId||undefined,embeddingModel,v);recordAiUsage(auth.tenantId,embeddingModel,'SUCCESS',queryReserve);if(semantic.length){sources=semantic;retrievalMode='SEMANTIC';}}
+    catch{recordAiUsage(auth.tenantId,embeddingModel,'FAILED',queryReserve);retrievalMode='LEXICAL_FALLBACK';}
+   }
+  }
   let providerUsage:Parameters<typeof recordAiUsage>[4];
   let adviceContent = '';
   let sourceMode='DEMO_TEMPLATE';
@@ -2380,6 +2381,7 @@ Berikan panduan diferensiasi pembelajaran, indikator Capaian Pembelajaran (CP/TP
       usage:{tokens:aiRecord.usageKnown?aiRecord.totalTokens:null,budgetedTokens:aiRecord.totalTokens},
       advice: adviceContent,
       sourceMode:adviceContent&&sourceMode==='AI'?'AI':'DEMO_TEMPLATE',
+      retrievalMode,
       sources:sources.map(({id,title})=>({id,title})),
       subject: subject || 'Matematika',
       gradeLevel: gradeLevel || 5,
@@ -2393,6 +2395,7 @@ Berikan panduan diferensiasi pembelajaran, indikator Capaian Pembelajaran (CP/TP
 attachSaaSRoutes(apiRouter,requireAuth);
 
 attachIdentityRoutes(apiRouter,requireAuth);
+attachEnterpriseSso(apiRouter,requireAuth);
 
 attachPublicSite(apiRouter,requireAuth);
 
@@ -2401,3 +2404,4 @@ attachMediaRoutes(apiRouter,requireAuth);
 attachGovernanceRoutes(apiRouter,requireAuth);
 
 attachEventRoutes(apiRouter,requireAuth);
+attachOfflineAttendance(apiRouter,requireAuth);

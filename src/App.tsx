@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import KnowledgePanel from './components/KnowledgePanel.tsx';
 import React, { useState, useEffect, useRef } from 'react';
 import EventsPanel from './components/EventsPanel.tsx';
 import MediaPanel from './components/MediaPanel.tsx';
@@ -468,6 +469,8 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
 
 export default function App() {
   const [token, setToken] = useState<string>('');
+  const [offlineAttendance,setOfflineAttendance]=useState<{sessionId:string;studentId:string;status:string}[]>([]);
+  const [syncingAttendance,setSyncingAttendance]=useState(false);
   const [demo, setDemo] = useState(false);
   const [saasOpen,setSaasOpen]=useState(false);
   const [schoolOptions,setSchoolOptions]=useState<Array<{id:string;name:string}>>([]);
@@ -949,8 +952,26 @@ export default function App() {
   };
 
   // Action: Check-in Attendance
+  // Volatile queue: no student identifiers are written to disk or service-worker caches.
+  const syncAttendance=async()=>{
+    if(!token||!activeContext?.schoolId||!navigator.onLine||syncingAttendance||!offlineAttendance.length)return;
+    const items=[...offlineAttendance];setSyncingAttendance(true);
+    try{const r=await fetch(`/api/v1/schools/${activeContext.schoolId}/attendance/offline-batch`,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({items})});
+      const j=await r.json();if(!r.ok)throw Error(j.error?.message||'Sinkronisasi gagal');
+      const accepted=new Set(j.data.filter((x:any)=>['RECORDED','ALREADY_RECORDED'].includes(x.result)).map((x:any)=>JSON.stringify([x.sessionId,x.studentId,x.status])));
+      setOfflineAttendance(prev=>prev.filter(x=>!accepted.has(JSON.stringify([x.sessionId,x.studentId,x.status]))));
+      notify(accepted.size+' tersinkron; '+(items.length-accepted.size)+' perlu diperiksa.',accepted.size===items.length?'success':'error');
+      await loadSchoolData(token,activeContext.schoolId);
+    }catch(e){notify(e instanceof Error?e.message:'Sinkronisasi gagal','error');}finally{setSyncingAttendance(false);}
+  };
   const handleCheckIn = async (sessionId: string, studentId: string, status: string) => {
     if (!token || !activeContext?.schoolId) return;
+    if(!navigator.onLine){
+      if(!planModules?.includes('M49')){notify('Paket tidak mendukung presensi offline','error');return;}
+      if(offlineAttendance.length>=100&&!offlineAttendance.some(x=>x.studentId===studentId&&x.sessionId===sessionId)){notify('Antrean penuh. Sinkronkan terlebih dahulu.','error');return;}
+      setOfflineAttendance(prev=>[...prev.filter(x=>x.sessionId!==sessionId||x.studentId!==studentId),{sessionId,studentId,status}]);
+      notify('Presensi tersimpan sementara pada tab ini; belum tersinkron.');return;
+    }
 
     try {
       const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/attendance/records`, {
@@ -1125,15 +1146,17 @@ export default function App() {
   };
 
   const switchSchool=async(tenantId:string,schoolId:string|null,role:string)=>{
+    if(syncingAttendance){notify("Tunggu sinkronisasi presensi selesai.","error");return;}
     schoolRequest.current?.abort();setLoading(true);
     try{
+      if(offlineAttendance.length&&!window.confirm('Presensi belum tersinkron. Pindah konteks dan buang antrean?'))return;
       const r=await fetch('/api/v1/auth/switch-context',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({tenantId,schoolId,role})});
       const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Konteks ditolak');
-      setActiveContext(j.data.activeContext);setSchoolDropdownOpen(false);setCurrentTab(role==='STUDENT'||role==='PARENT_GUARDIAN'?'portals':'overview');
+      setOfflineAttendance([]);setActiveContext(j.data.activeContext);setSchoolDropdownOpen(false);setCurrentTab(role==='STUDENT'||role==='PARENT_GUARDIAN'?'portals':'overview');
       await loadSchoolData(token,schoolId);
     }catch(err){notify(err instanceof Error?err.message:'Gagal berpindah','error');}finally{setLoading(false);}
   };
-  const logout=async()=>{schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);loadSchoolData('',null);}};
+  const logout=async()=>{if(syncingAttendance){notify("Tunggu sinkronisasi presensi selesai.","error");return;}if(offlineAttendance.length&&!window.confirm('Presensi belum tersinkron. Keluar dan buang antrean?'))return;setOfflineAttendance([]);schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);loadSchoolData('',null);}};
   if(!token)return <TenantLogin onLogin={loginDefaultUser} demo={demo}/>;
   if(saasOpen&&activeContext)return <SaaSPanel key={activeContext.tenantId+':'+activeContext.role} token={token} role={activeContext?.role||''} onClose={()=>setSaasOpen(false)} onLogout={logout}/>;
   return (
@@ -2480,6 +2503,7 @@ export default function App() {
                   </p>
                 </div>
 
+                {offlineAttendance.length>0&&<div className="border rounded-xl p-3 bg-amber-50 text-amber-950 space-y-2"><p role="status" className="text-sm font-semibold">{offlineAttendance.length} presensi belum tersinkron</p><p className="text-xs">Hanya tersimpan di memori tab. Jangan tutup atau pindah sekolah sebelum sinkron. Konflik tidak menimpa catatan server.</p><div className="flex flex-wrap gap-2"><button disabled={syncingAttendance} onClick={syncAttendance} className="border rounded-lg px-3 py-2">Sinkronkan</button><button disabled={syncingAttendance} onClick={()=>{if(window.confirm('Buang seluruh presensi sementara?'))setOfflineAttendance([]);}} className="border rounded-lg px-3 py-2">Buang antrean</button></div></div>}
                 {attendanceSessions.length > 0 && (
                   <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 p-5 shadow-xs space-y-4">
                     <div className="flex items-center justify-between pb-3 border-b border-[#e8e3d8] dark:border-slate-800">
@@ -2492,7 +2516,7 @@ export default function App() {
                     </div>
 
                     <div className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
-                      {students.map(student => (
+                      {students.filter(student=>student.classroomId===attendanceSessions[0].classroomId).map(student => (
                         <div key={student.id} className="py-3 flex items-center justify-between">
                           <div>
                             <div className="font-semibold text-stone-900 dark:text-slate-100 text-xs">{student.fullName}</div>
@@ -2875,6 +2899,7 @@ export default function App() {
               />
             )}
 
+            {currentTab==='portals'&&planModules?.includes('M47')&&activeContext?.schoolId&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<KnowledgePanel key={token+':'+activeContext.schoolId} token={token} schoolId={activeContext.schoolId}/>}
             {/* VIEW: STUDENT & PARENT PORTALS & AI ADVISOR (M21, M22, M29, M38, M47) */}
             {entitled(currentTab) && currentTab === 'portals' && (
               <StudentParentPortalView key={token+':'+activeContext?.schoolId+':'+activeContext?.role}

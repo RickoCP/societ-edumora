@@ -8,7 +8,7 @@ export function billingQuote(plan:Plan,cycle:'MONTHLY'|'ANNUAL',sub:Subscription
  let creditAmount=0;const end=Date.parse(sub.periodEnd);
  const changing=plan.code!==sub.plan&&sub.status==='ACTIVE'&&end>now;
  if(changing){
-  const paid=invoices.filter(i=>i.tenantId===sub.tenantId&&i.status==='PAID'&&i.plan===sub.plan&&i.paidAt);
+  const paid=invoices.filter(i=>i.tenantId===sub.tenantId&&!i.addonKind&&i.status==='PAID'&&i.plan===sub.plan&&i.paidAt);
   let boundary=end,segments=0;const seen=new Set<string>();
   while(boundary>now){
    const candidates=paid.filter(i=>{

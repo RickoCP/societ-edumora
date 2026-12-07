@@ -92,6 +92,7 @@ try{
   await assert.rejects(client.query('INSERT INTO edumora.students SELECT id||\'x\',$1,"schoolId","userId",nis||\'x\',nisn,"fullName",gender,"classroomId",status,"createdAt","_position" FROM edumora.students LIMIT 1',[b.tenantId]));
   await client.query('ROLLBACK');
  }finally{client.release();}
+ const portability=spawnSync(process.execPath,['scripts/tenant-portability.ts',a.tenantId],{env:{...process.env,DATABASE_URL:runtimeUrl.toString()},encoding:'utf8'});assert.equal(portability.status,0,portability.stderr);assert(JSON.parse(portability.stdout.trim()).accountsDisabled);
  const work=spawnSync(process.execPath,['scripts/ops-worker.ts','--once'],{env:{...process.env,DATABASE_URL:runtimeUrl.toString()},encoding:'utf8'});assert.equal(work.status,0,work.stderr);
  const temp=await mkdtemp(join(tmpdir(),'edumora-relational-backup-'));const file=join(temp,'backup.enc');
  const destName='edumora_restore_rel_'+Date.now();const destUrl=new URL(process.env.DATABASE_URL!);destUrl.pathname='/'+destName;
@@ -104,8 +105,8 @@ try{
  }finally{await pool.query('DROP DATABASE IF EXISTS '+destName);await rm(temp,{recursive:true,force:true});}
  // Simulate version 1 in this disposable integration database and verify only additive upgrade.
  const migration=await pool.connect();try{
-  await migration.query('BEGIN');await migration.query('DROP TABLE edumora."mediaAssets", edumora."privacyRequests", edumora."domainClaims", edumora."schoolEvents", edumora."eventRegistrations", edumora."tenantAddons", edumora."aiUsageEntries"');await migration.query('UPDATE edumora.schema_version SET version=1');await createRelationalSchema(migration);await migration.query('COMMIT');
-  assert.equal((await pool.query('SELECT version FROM edumora.schema_version')).rows[0].version,6);assert.equal((await pool.query('SELECT count(*)::int AS n FROM edumora.students')).rows[0].n,1);
+  await migration.query('BEGIN');await migration.query('DROP TABLE edumora."mediaAssets", edumora."privacyRequests", edumora."domainClaims", edumora."schoolEvents", edumora."eventRegistrations", edumora."tenantAddons", edumora."aiUsageEntries", edumora."knowledgeChunks", edumora."ssoBindings"');await migration.query('UPDATE edumora.schema_version SET version=1');await createRelationalSchema(migration);await migration.query('COMMIT');
+  assert.equal((await pool.query('SELECT version FROM edumora.schema_version')).rows[0].version,7);assert.equal((await pool.query('SELECT count(*)::int AS n FROM edumora.students')).rows[0].n,1);
  }finally{migration.release();}
  console.log('Operations worker and relational encrypted backup/restore passed.');
  console.log('Relational storage, onboarding, scoped API, and direct RLS checks passed ('+Object.keys(schema).length+' domain tables).');

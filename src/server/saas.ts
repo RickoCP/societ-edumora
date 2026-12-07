@@ -7,7 +7,7 @@ import { db, type School } from './db.ts';
 import type { AuthContext } from './auth.ts';
 import { demoMode, deny, planFor, tenantActive } from './scope.ts';
 import {emailConfigured,issueVerification} from './identity.ts';
-import type { SaaSInvoice, PlanCode } from './saas-model.ts';
+import type { SaaSInvoice, PlanCode, TenantAddon } from './saas-model.ts';
 
 const id = (prefix:string)=>prefix+'_'+crypto.randomUUID();
 const now = ()=>new Date().toISOString();
@@ -46,9 +46,28 @@ export async function providerStatus(invoice:SaaSInvoice) {
  if(data.order_id!==invoice.id||Number(data.gross_amount)!==invoice.amount)throw new Error('PROVIDER_MISMATCH');
  return data;
 }
+export function addonCatalog(){
+ const kinds=['AI_REQUESTS','STUDENTS','SCHOOLS','USERS'] as const;
+ return kinds.flatMap(kind=>{const amount=Number(process.env['EDUMORA_ADDON_'+kind+'_IDR']);return Number.isSafeInteger(amount)&&amount>0&&amount<=1000000000?[{kind,unitPrice:amount,durationDays:30}]:[];});
+}
+export function applyAddonPayment(invoice:SaaSInvoice,state:string,fraud?:string){
+ const existing=db.tenantAddons.find(x=>x.tenantId===invoice.tenantId&&x.reference==='payment:'+invoice.id);
+ if(['refund','partial_refund','chargeback','partial_chargeback'].includes(state)){
+  if(existing&&!existing.revokedAt)existing.revokedAt=now();
+  invoice.status=state==='refund'?'REFUNDED':'REVIEW';return;
+ }
+ if(state==='settlement'||state==='capture'&&fraud==='accept'){
+  if(['PAID','REFUNDED','REVIEW'].includes(invoice.status))return;
+  if(existing||!tenantActive(invoice.tenantId)||!invoice.addonKind||!Number.isSafeInteger(invoice.addonQuantity)||invoice.addonQuantity!<1||invoice.addonQuantity!>10000||invoice.addonDays!==30){invoice.status='REVIEW';return;}
+  const row:TenantAddon={id:id('addon'),tenantId:invoice.tenantId,kind:invoice.addonKind,quantity:invoice.addonQuantity!,reference:'payment:'+invoice.id,createdAt:now(),expiresAt:expiry(invoice.addonDays)};
+  db.tenantAddons.push(row);invoice.status='PAID';invoice.paidAt=now();return;
+ }
+ if(invoice.status==='PENDING'){if(state==='expire')invoice.status='EXPIRED';if(['cancel','deny','failure'].includes(state))invoice.status='CANCELLED';}
+}
 export function applyProviderStatus(invoice:SaaSInvoice,status:Record<string,string>) {
  const state=status.transaction_status;
  invoice.providerStatus=state;invoice.lastReconciledAt=now();
+ if(invoice.addonKind){applyAddonPayment(invoice,state,status.fraud_status);return;}
  if(state==='settlement'||state==='capture'&&status.fraud_status==='accept'){
   if(invoice.status==='PAID'||invoice.status==='REFUNDED'||invoice.status==='REVIEW')return;
   const tenant=db.tenants.find(t=>t.id===invoice.tenantId);const sub=db.subscriptions.find(s=>s.tenantId===invoice.tenantId);
@@ -74,11 +93,27 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return deny(res,400,'INVALID_MONTH','Bulan tidak valid.');
   const a=context(req);return res.json({data:{month,...monthlyAiUsage(a.tenantId,month),tokenBudget:planFor(a.tenantId).aiMonthly*24000,costCurrency:'USD'}});
  });
+ router.get('/saas/addon-catalog',requireAuth,authOwner,(_req,res)=>res.json({data:addonCatalog()}));
+ router.post('/saas/addon-orders',requireAuth,authOwner,active,async(req,res)=>{
+  const a=context(req),p=z.object({kind:z.enum(['AI_REQUESTS','STUDENTS','SCHOOLS','USERS']),quantity:z.number().int().min(1).max(10000)}).safeParse(req.body);
+  if(!p.success)return deny(res,400,'INVALID_ADDON','Add-on tidak valid.');
+  const item=addonCatalog().find(x=>x.kind===p.data.kind),amount=(item?.unitPrice||0)*p.data.quantity;
+  if(!item||!Number.isSafeInteger(amount)||amount>1000000000)return deny(res,400,'ADDON_UNAVAILABLE','Harga add-on belum tersedia.');
+  const pending=db.saasInvoices.find(i=>i.tenantId===a.tenantId&&i.status==='PENDING');if(pending)return deny(res,409,'PAYMENT_PENDING','Selesaikan tagihan sebelumnya.');
+  const {key,live}=midtrans();if(!key)return deny(res,503,'PAYMENT_NOT_CONFIGURED','Midtrans belum dikonfigurasi.');
+  const invoice:SaaSInvoice={id:id('edumora'),tenantId:a.tenantId,plan:planFor(a.tenantId).code,amount,status:'PENDING',createdAt:now(),checkoutState:'CREATING',addonKind:item.kind,addonQuantity:p.data.quantity,addonDays:item.durationDays};
+  db.saasInvoices.push(invoice);
+  try{
+   const response=await fetch(`https://app${live?'':'.sandbox'}.midtrans.com/snap/v1/transactions`,{method:'POST',headers:providerHeaders(key),body:JSON.stringify({transaction_details:{order_id:invoice.id,gross_amount:amount},customer_details:{email:a.user.email}}),signal:AbortSignal.timeout(12000)});
+   const data=await response.json() as {redirect_url?:string};if(!response.ok||!data.redirect_url||!data.redirect_url.startsWith('https://'))throw Error('Checkout failure');
+   invoice.paymentUrl=data.redirect_url;invoice.checkoutState='READY';audit(req,'ADDON_CHECKOUT',invoice.id);return res.status(201).json({data:invoice});
+  }catch{invoice.checkoutState='UNKNOWN';audit(req,'ADDON_CHECKOUT_UNCERTAIN',invoice.id);return res.status(202).json({data:invoice,message:'Status checkout belum pasti. Lakukan rekonsiliasi.'});}
+ });
  router.get('/saas/addons',requireAuth,authOwner,(req,res)=>res.json({data:db.tenantAddons.filter(a=>a.tenantId===context(req).tenantId)}));
  router.post('/saas/platform/addons',requireAuth,authPlatform,(req,res)=>{
   const p=z.object({tenantId:z.string(),kind:z.enum(['AI_REQUESTS','STUDENTS','SCHOOLS','USERS']),quantity:z.number().int().positive().max(10000),reference:z.string().trim().min(3).max(120),expiresAt:z.iso.datetime({offset:true})}).safeParse(req.body);
   if(!p.success||Date.parse(p.data.expiresAt)<=Date.now()||Date.parse(p.data.expiresAt)>Date.now()+366*86400000||!db.tenants.some(t=>t.id===p.data.tenantId&&t.status!=='CANCELLED'))return deny(res,400,'INVALID_ADDON','Add-on tidak valid.');
-  if(db.tenantAddons.some(a=>a.tenantId===p.data.tenantId&&a.reference===p.data.reference))return deny(res,409,'DUPLICATE_REFERENCE','Referensi sudah digunakan.');
+  if(p.data.reference.startsWith('payment:')||db.tenantAddons.some(a=>a.tenantId===p.data.tenantId&&a.reference===p.data.reference))return deny(res,409,'DUPLICATE_REFERENCE','Referensi sudah digunakan.');
   const row={id:id('addon'),...p.data,createdAt:now()};db.tenantAddons.push(row);audit(req,'ADDON_GRANTED',row.id,{tenantId:row.tenantId,kind:row.kind,quantity:row.quantity});return res.status(201).json({data:row});
  });
  router.post('/saas/platform/addons/:id/revoke',requireAuth,authPlatform,(req,res)=>{
@@ -86,6 +121,19 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   if(!row.revokedAt){row.revokedAt=now();audit(req,'ADDON_REVOKED',row.id,{tenantId:row.tenantId});}return res.json({data:row});
  });
  router.get('/saas/platform/addons',requireAuth,authPlatform,(_req,res)=>res.json({data:db.tenantAddons}));
+ router.get('/saas/entitlements',requireAuth,(req,res)=>{
+  const a=context(req),plan=planFor(a.tenantId);return res.json({data:{plan:plan.code,active:tenantActive(a.tenantId),modules:db.modules.map(m=>({id:m.code,name:m.name,allowed:plan.modules.includes(m.code)})),limits:{schools:plan.maxSchools,students:plan.maxStudents,users:plan.maxUsers,aiRequests:plan.aiMonthly}}});
+ });
+ router.get('/saas/onboarding',requireAuth,authOwner,(req,res)=>{
+  const a=context(req);const schools=db.schools.filter(s=>s.tenantId===a.tenantId);
+  return res.json({data:schools.map(s=>({schoolId:s.id,name:s.name,steps:[
+   {id:'year',label:'Tahun ajaran',done:db.academicYears.some(x=>x.tenantId===a.tenantId&&x.schoolId===s.id&&x.isActive)},
+   {id:'classroom',label:'Rombongan belajar',done:db.classrooms.some(x=>x.tenantId===a.tenantId&&x.schoolId===s.id)},
+   {id:'staff',label:'Guru atau admin',done:db.memberships.some(x=>x.tenantId===a.tenantId&&x.schoolId===s.id&&x.status==='ACTIVE'&&['TEACHER','HOMEROOM_TEACHER','SCHOOL_ADMIN','SCHOOL_PRINCIPAL'].includes(x.role))},
+   {id:'students',label:'Siswa aktif',done:db.students.some(x=>x.tenantId===a.tenantId&&x.schoolId===s.id&&x.status==='ACTIVE')},
+   {id:'subjects',label:'Mata pelajaran',done:db.subjects.some(x=>x.tenantId===a.tenantId&&x.schoolId===s.id)}
+  ]}))});
+ });
  router.get('/saas/plans',(_req,res)=>res.json({data:db.plans}));
  router.post('/saas/register',(req,res)=>{
   if(!demoMode()&&process.env.EDUMORA_SELF_SIGNUP!=='true')return deny(res,403,'SIGNUP_DISABLED','Hubungi administrator untuk aktivasi sekolah.');
@@ -104,12 +152,13 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   const a=context(req);const plan=planFor(a.tenantId);
   return res.json({data:{tenant:db.tenants.find(t=>t.id===a.tenantId),plan,subscription:db.subscriptions.find(s=>s.tenantId===a.tenantId)||null,active:tenantActive(a.tenantId),settings:db.saasSettings.find(s=>s.tenantId===a.tenantId),usage:{schools:db.schools.filter(s=>s.tenantId===a.tenantId).length,students:db.students.filter(s=>s.tenantId===a.tenantId&&s.status==='ACTIVE').length,users:db.memberships.filter(m=>m.tenantId===a.tenantId&&m.status==='ACTIVE').length,ai:db.saasUsage.find(x=>x.tenantId===a.tenantId&&x.month===now().slice(0,7))?.ai||0}}});
  });
- router.get('/saas/platform/overview',requireAuth,authPlatform,(_req,res)=>res.json({data:{tenants:db.tenants.filter(t=>t.slug!=='edumora-platform'),subscriptions:db.subscriptions,invoices:db.saasInvoices,tickets:db.supportTickets,operations:{queuedEmail:db.emailJobs.filter(j=>j.status==='QUEUED').length,failedEmail:db.emailJobs.filter(j=>j.status==='FAILED').length,uncertainCheckout:db.saasInvoices.filter(i=>i.checkoutState==='UNKNOWN'&&i.status==='PENDING').length,paymentReview:db.saasInvoices.filter(i=>i.status==='REVIEW'||i.status==='REFUNDED').length,openTickets:db.supportTickets.filter(t=>t.status==='OPEN').length},stats:{active:db.subscriptions.filter(s=>s.status==='ACTIVE'&&Date.parse(s.periodEnd)>Date.now()).length,trial:db.subscriptions.filter(s=>s.status==='TRIAL'&&Date.parse(s.periodEnd)>Date.now()).length,collected:db.saasInvoices.filter(i=>i.status==='PAID').reduce((sum,i)=>sum+i.amount,0)}}}));
+ router.get('/saas/platform/overview',requireAuth,authPlatform,(_req,res)=>res.json({data:{tenants:db.tenants.filter(t=>t.slug!=='edumora-platform'),subscriptions:db.subscriptions,invoices:db.saasInvoices,tickets:db.supportTickets,operations:{queuedNotifications:db.broadcastOutbox.filter(x=>x.deliveryMode==='GATEWAY'&&x.status==='QUEUED').length,failedNotifications:db.broadcastOutbox.filter(x=>x.deliveryMode==='GATEWAY'&&x.status==='FAILED').length,queuedEmail:db.emailJobs.filter(j=>j.status==='QUEUED').length,failedEmail:db.emailJobs.filter(j=>j.status==='FAILED').length,uncertainCheckout:db.saasInvoices.filter(i=>i.checkoutState==='UNKNOWN'&&i.status==='PENDING').length,paymentReview:db.saasInvoices.filter(i=>i.status==='REVIEW'||i.status==='REFUNDED').length,openTickets:db.supportTickets.filter(t=>t.status==='OPEN').length},stats:{active:db.subscriptions.filter(s=>s.status==='ACTIVE'&&Date.parse(s.periodEnd)>Date.now()).length,trial:db.subscriptions.filter(s=>s.status==='TRIAL'&&Date.parse(s.periodEnd)>Date.now()).length,collected:db.saasInvoices.filter(i=>i.status==='PAID').reduce((sum,i)=>sum+i.amount,0)}}}));
  router.patch('/saas/platform/plans/:code',requireAuth,authPlatform,(req,res)=>{
   const plan=db.plans.find(p=>p.code===req.params.code);
   if(!plan)return deny(res,404,'NOT_FOUND','Paket tidak ditemukan.');
-  const parsed=z.object({price:z.number().int().min(0).max(1000000000),annualPrice:z.number().int().positive().max(12000000000).optional(),maxSchools:z.number().int().positive(),maxStudents:z.number().int().positive(),maxUsers:z.number().int().positive(),aiMonthly:z.number().int().nonnegative(),modules:z.array(z.string().regex(/^M(0[1-9]|[1-4][0-9]|50)$/)).max(50)}).partial().safeParse(req.body);
+  const parsed=z.object({price:z.number().int().min(0).max(1000000000),annualPrice:z.number().int().positive().max(12000000000).optional(),maxSchools:z.number().int().positive().max(10000),maxStudents:z.number().int().positive().max(1000000),maxUsers:z.number().int().positive().max(3000000),aiMonthly:z.number().int().nonnegative().max(1000000),modules:z.array(z.string().regex(/^M(0[1-9]|[1-4][0-9]|50)$/)).max(50)}).partial().safeParse(req.body);
   if(!parsed.success)return deny(res,400,'INVALID_INPUT','Paket tidak valid.');
+  if(parsed.data.modules&&new Set(parsed.data.modules).size!==parsed.data.modules.length)return deny(res,400,'DUPLICATE_MODULE','Modul tidak boleh duplikat.');
   Object.assign(plan,parsed.data);plan.version=(plan.version||1)+1;audit(req,'PLAN_UPDATE',plan.code);return res.json({data:plan});
  });
  router.patch('/saas/platform/tenants/:id/status',requireAuth,authPlatform,(req,res)=>{
@@ -173,7 +222,7 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   db.students.push(...imported);audit(req,'STUDENTS_IMPORTED',classroom.id,{count:imported.length});return res.status(201).json({data:{count:imported.length}});
  });
  router.get('/saas/export',requireAuth,authOwner,(req,res)=>{
-  const a=context(req);const data=Object.fromEntries(Object.entries(db).filter(([key,val])=>Array.isArray(val)&&!['users','persistedSessions','plans','integrationConnectors','auditLogs','identityChallenges','mfaProfiles','emailJobs','mediaAssets'].includes(key)).map(([key,val])=>[key,(val as any[]).filter(x=>x.tenantId===a.tenantId)]));
+  const a=context(req);const data=Object.fromEntries(Object.entries(db).filter(([key,val])=>Array.isArray(val)&&!['users','persistedSessions','plans','integrationConnectors','auditLogs','identityChallenges','mfaProfiles','emailJobs','mediaAssets','ssoBindings','knowledgeChunks'].includes(key)).map(([key,val])=>[key,(val as any[]).filter(x=>x.tenantId===a.tenantId)]));
   data.mediaAssets=db.mediaAssets.filter(f=>f.tenantId===a.tenantId).map(({objectKey,...row})=>row);
   data.studentGuardians=db.studentGuardians.filter(l=>db.students.some(s=>s.id===l.studentId&&s.tenantId===a.tenantId)&&db.guardians.some(g=>g.id===l.guardianId&&g.tenantId===a.tenantId));
   data.users=db.users.filter(u=>db.memberships.some(m=>m.userId===u.id&&m.tenantId===a.tenantId)).map(({id,email,name,phone,isActive,createdAt})=>({id,email,name,phone,isActive,createdAt}));

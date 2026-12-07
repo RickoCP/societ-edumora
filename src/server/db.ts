@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
+import type {SsoBinding} from './enterprise-sso.ts';
+import type {KnowledgeChunk} from './vector.ts';
 import type {SchoolEvent,EventRegistration} from './events.ts';
 import type {PrivacyRequest,DomainClaim} from './governance.ts';
 import type {MediaAsset} from './media.ts';
@@ -352,6 +354,9 @@ export interface BroadcastOutboxItem {
   message: string;
   status: 'SENT' | 'QUEUED' | 'FAILED';
   sentAt: string;
+  deliveryMode?:'GATEWAY'|'DEMO';
+  attempts?:number;
+  nextAttemptAt?:number;
 }
 
 // M24: School Website Builder & CMS
@@ -945,6 +950,7 @@ export class RelationalDatabase {
   public domainClaims: DomainClaim[] = [];
   public mediaAssets: MediaAsset[] = [];
   public identityChallenges: IdentityChallenge[] = [];
+  public ssoBindings:SsoBinding[]=[];
   public mfaProfiles: MfaProfile[] = [];
   public emailJobs: EmailJob[] = [];
   public plans: Plan[] = structuredClone(defaultPlans);
@@ -1027,6 +1033,7 @@ export class RelationalDatabase {
   // Fase 7 Entities
   public schoolKpiSnapshots: SchoolKpiSnapshot[] = [];
   public knowledgeDocuments: KnowledgeDocument[] = [];
+  public knowledgeChunks: KnowledgeChunk[] = [];
   public workflowRules: WorkflowRule[] = [];
   public adaptiveSkills: AdaptiveSkill[] = [];
   public portfolioArtifacts: PortfolioArtifact[] = [];

@@ -4,7 +4,7 @@ import type {Router,RequestHandler,Request} from 'express';
 import {db} from './db.ts';
 import type {AuthContext} from './auth.ts';
 import {demoMode,deny,planFor,tenantActive} from './scope.ts';
-export interface IdentityChallenge {id:string;kind:'VERIFY'|'RESET'|'INVITE';email:string;tokenHash:string;expiresAt:number;tenantId?:string;schoolId?:string;role?:string;usedAt?:number}
+export interface IdentityChallenge {id:string;kind:'VERIFY'|'RESET'|'INVITE'|'SSO';email:string;tokenHash:string;expiresAt:number;tenantId?:string;schoolId?:string;role?:string;usedAt?:number}
 export interface MfaProfile {id:string;secret:string;enabled:boolean;lastCounter:number;recoveryHashes:string[]}
 export interface EmailJob {id:string;recipient:string;template:string;encryptedPayload:string;status:'QUEUED'|'SENT'|'FAILED';attempts:number;nextAttemptAt:number;createdAt:string}
 const hash=(v:string)=>crypto.createHash('sha256').update(v).digest('hex');

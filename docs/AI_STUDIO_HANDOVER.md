@@ -6,9 +6,9 @@ Pull request: #1 (draft; main tidak diubah dalam sesi ini).
 
 ## Baseline yang harus dipertahankan
 
-- React/Vite, Node.js 24, Express, PostgreSQL 17; 92 tabel domain, schema versi 6.
+- React/Vite, Node.js 24, Express, PostgreSQL 17; 94 tabel domain, schema versi 7.
 - Multi-tenant, multi-school, RBAC, entitlement, RLS terpisah untuk runtime non-owner dan operator migration, advisory locking per tenant; tidak boleh mem-bypass isolasi tenant.
-- Onboarding, undangan, email verification, reset, MFA, subscription, invoice, proration, refund/chargeback/reconciliation foundation, manual add-on, export & privacy workflow, media secure upload/scanner/retention, website sekolah/PPDB/domain claim, kalender dan kegiatan, monitoring dan backup terenkripsi.
+- Onboarding, undangan, email verification, reset, MFA, subscription, invoice, proration, refund/chargeback/reconciliation foundation, manual dan paid add-on, export & privacy workflow, media secure upload/scanner/retention, website sekolah/PPDB/domain claim, kalender dan kegiatan, monitoring dan backup terenkripsi.
 - AI knowledge retrieval lexical dengan pembatasan role, penggunaan AI tercatat; penyimpanan dokumen dan token ledger tidak merekam prompt mentah.
 - Seluruh 50 modul tetap dalam scope; keberadaan route/UI tidak berarti semua workflow sudah selesai.
 
@@ -28,15 +28,19 @@ Pull request: #1 (draft; main tidak diubah dalam sesi ini).
 | P0 | Per-action RBAC/ownership dan matriks paket seluruh 50 modul | E2E setiap role, siswa/ortu hanya data milik sendiri, tidak ada cross-tenant access maupun quota bypass |
 | P0 | Midtrans sandbox, callback settlement/refund/chargeback, rekonsiliasi | Resend/replay/out-of-order event, invoice mismatch, duplicate settlement, double credit, no real payments |
 | P0 | Optimasi persistence dan query | Migrasikan sisa compatibility hydration ke repository spesifik; pagination, indexes, transaction and race tests |
-| P1 | Otomatisasi add-on berbayar, paid event ticket | Idempotent checkout/settlement, entitlement aktif setelah provider terverifikasi, refund/revoke, consent & inventory consistency |
-| P1 | AI vector retrieval pgvector + embedding provider | Chunk/version/index, scoped query before ranking, model migration, no cross-tenant knowledge leakage, budget controls |
+| P1 | Verifikasi sandbox add-on berbayar; implementasi paid event ticket | Idempotent checkout/settlement, entitlement aktif setelah provider terverifikasi, refund/revoke, consent & inventory consistency |
+| P1 | Verifikasi pgvector + embedding provider (kode sudah tersedia) | Chunk/version/index, scoped query before ranking, model migration, no cross-tenant knowledge leakage, budget controls |
 | P1 | Privacy & retention end-to-end | Fulfillment/deletion/anonymization approval untuk data sekolah dan minor; kebijakan lokal tervalidasi; restore dan document object versions |
 | P1 | Email, WhatsApp, push, Dapodik, custom domains | Real sandbox credentials, provider contracts, DNS/TLS, retry/idempotency, outbox and delivery accounting |
 | P2 | 50 modul school UX/E2E, calendar conflict/re-consent, reports | Full happy/negative paths, UI responsive, accessibility, no mock success in production |
 | P2 | Observability, load/concurrency, multi-instance | Queue resilience, Redis limits, metrics/alerts, staging benchmark and failover/DR |
-| P3 | Enterprise SSO, dedicated tenant DB, offline mutation sync, mobile distribution | Separate tenancy and identity threat model; offline no unencrypted sensitive data; app store signing and rollout |
+| P3 | OIDC browser/JWKS, dedicated tenant DB routing, durable offline sync, mobile distribution | Separate tenancy and identity threat model; offline no unencrypted sensitive data; app store signing and rollout |
 | P3 | Real-money school wallet/canteen/fees | Approved payment partner and business policy, immutable ledger, reconciliation, no simulated real money |
 
 ## Prompt untuk AI Studio (salin)
 
-Lanjutkan Edumora dari branch feat/edumora-saas dan draft PR #1. Baca seluruh docs dan kode aktual dahulu. Pertahankan 50 modul, PostgreSQL schema v6, RLS multi-tenant, RBAC, subscription dan semua tes yang ada. Buat preview demo dengan data synthetic dan EDUMORA_DEMO_MODE=true. Jangan menonaktifkan security check, membuat pembayaran palsu tampak riil, atau menaruh secrets di frontend. Kerjakan backlog di tabel secara berurutan dengan acceptance criteria dan tes masing-masing. Gunakan konfigurasi provider sandbox untuk integrasi, beri label jelas untuk setiap simulasi. Jalankan typecheck, test, build, PostgreSQL integration dan browser E2E. Catat apa yang diverifikasi dan apa yang masih membutuhkan layanan/keputusan bisnis. Tidak ada data siswa riil atau uang riil sebelum staging, keamanan, privacy dan persetujuan release tervalidasi.
+Lanjutkan Edumora dari branch feat/edumora-saas dan draft PR #1. Baca seluruh docs dan kode aktual dahulu. Pertahankan 50 modul, PostgreSQL schema v7, RLS multi-tenant, RBAC, subscription dan semua tes yang ada. Buat preview demo dengan data synthetic dan EDUMORA_DEMO_MODE=true. Jangan menonaktifkan security check, membuat pembayaran palsu tampak riil, atau menaruh secrets di frontend. Kerjakan backlog di tabel secara berurutan dengan acceptance criteria dan tes masing-masing. Gunakan konfigurasi provider sandbox untuk integrasi, beri label jelas untuk setiap simulasi. Jalankan typecheck, test, build, PostgreSQL integration dan browser E2E. Catat apa yang diverifikasi dan apa yang masih membutuhkan layanan/keputusan bisnis. Tidak ada data siswa riil atau uang riil sebelum staging, keamanan, privacy dan persetujuan release tervalidasi.
+
+## Baseline tambahan P0–P3
+
+Checkout add-on berbasis harga server, pembatasan akses kelas guru, validasi presensi/CBT, 26 daftar SQL langsung, pagination, tenant onboarding dan matriks entitlement, gateway notifikasi bertanda tangan, semantic retrieval dengan fallback lexical, revokasi akses privacy, antrean presensi offline dalam memori tab, SSO pertukaran ID token RS256 dan snapshot rehearsal tenant terenkripsi tersedia. Jangan mengklaim integrasi live, durable offline atau dedicated routing telah selesai. Jalankan tests/saas-p03.ts dan route security; gunakan sandbox privasi dan billing.

@@ -10,6 +10,9 @@ test('owner workspace, billing quote, privacy and logout',async({page})=>{
  expect(signup.status()).toBe(201);
  await login(page,'browser-owner@example.org','browser-test-password');
  await expect(page.getByRole('heading',{name:'Workspace & Langganan'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Kesiapan onboarding'})).toBeVisible();
+ await page.getByText(/Matriks akses BASIC/).click();
+ await expect(page.getByText(/M01/).first()).toBeVisible();
  await page.getByRole('button',{name:'Tagihan bulanan'}).first().click();
  await expect(page.getByText('Estimasi dibayar:',{exact:false})).toBeVisible();
  await page.getByRole('button',{name:'Batal',exact:true}).click();
