@@ -1,0 +1,31 @@
+import AxeBuilder from '@axe-core/playwright';
+import {test,expect} from '@playwright/test';
+for(const width of [320,390,768,1440]){
+ test('responsive login accessibility and visual stability '+width,async({page})=>{
+  await page.setViewportSize({width,height:900});await page.goto('/');
+  await expect(page.getByRole('heading',{name:'Masuk ke workspace'})).toBeVisible();
+  const email=page.locator('input[name=email]').first(),password=page.locator('input[name=password]').first();
+  await expect(email).toBeVisible();await expect(password).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBeTruthy();
+  await email.focus();await expect(email).toBeFocused();await page.keyboard.press('Tab');expect(await page.evaluate(()=>document.activeElement!==document.body)).toBeTruthy();
+  await page.evaluate(()=>document.fonts.ready);
+  const audit=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();
+  await test.info().attach('axe-login-'+width,{body:JSON.stringify(audit.violations,null,2),contentType:'application/json'});
+  expect(audit.violations.filter(v=>v.impact==='critical').map(v=>v.id)).toEqual([]);
+  // Compare against a checked-in baseline generated on the same browser/OS.
+  await expect(page).toHaveScreenshot('login-'+width+'.png',{animations:'disabled',maxDiffPixelRatio:0.02});
+ });
+}
+test('calendar exceptions, inbox SSE and bulk workbench on admin dashboard',async({page})=>{
+ await page.goto('/');await page.locator('input[name=email]').first().fill('kepala.sd@yayasannusantara.org');await page.locator('input[name=password]').first().fill('password123');await page.getByRole('button',{name:'Masuk',exact:true}).click();
+ await expect(page.getByText('Pusat ekspor & tindakan massal')).toBeVisible();
+ const audit=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21a','wcag21aa']).analyze();await test.info().attach('axe-admin-dashboard',{body:JSON.stringify(audit.violations,null,2),contentType:'application/json'});
+ await page.getByText('Pusat ekspor & tindakan massal').click();await expect(page.getByRole('combobox',{name:'Data modul'})).toBeVisible();
+ await expect(page.getByRole('combobox',{name:'Data modul'}).locator('option').nth(1)).toBeAttached();
+ await page.getByRole('button',{name:'Cari menu dan data'}).click();
+ await expect(page.getByText('Terhubung langsung · real-time')).toBeVisible({timeout:15000});
+ await page.keyboard.press('Escape');
+ await page.getByRole('button',{name:/Jadwal/}).first().click();
+ await expect(page.getByText('Kalender jadwal mingguan')).toBeVisible();
+ await expect(page.getByText('Kelola hari libur dan perubahan')).toBeVisible();
+});

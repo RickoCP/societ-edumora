@@ -190,7 +190,7 @@ export default function EnterpriseLogin({
                 className={fieldCls}
               />
             </label>
-            <select name="mode" className={fieldCls}>
+            <select name="mode" aria-label="Mode masuk" className={fieldCls}>
               <option value="login">Masuk SSO</option>
               <option value="link">Hubungkan akun pertama kali</option>
             </select>

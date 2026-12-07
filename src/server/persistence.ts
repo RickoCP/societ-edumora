@@ -73,7 +73,7 @@ export async function initializeStorage():Promise<RequestHandler>{
  if(relational){
   const runtime=await pool.connect();try{await assertRuntimeLogin(runtime);
     if(dedicatedTenant()){await runtime.query('BEGIN');try{await enterControlScope(runtime);await assertDedicatedCell(runtime);}finally{await runtime.query('ROLLBACK');}}
-    if(managed){await runtime.query('BEGIN');try{await enterControlScope(runtime);const v=await runtime.query('SELECT version FROM edumora.schema_version WHERE id=1');if(v.rows[0]?.version!==9)throw Error('Database migration required');}finally{await runtime.query('ROLLBACK');}}
+    if(managed){await runtime.query('BEGIN');try{await enterControlScope(runtime);const v=await runtime.query('SELECT version FROM edumora.schema_version WHERE id=1');if(v.rows[0]?.version!==10)throw Error('Database migration required');}finally{await runtime.query('ROLLBACK');}}
   }finally{runtime.release();}
  }
  probe=async()=>{const c=await pool.connect();try{await c.query('BEGIN');if(relational){await enterControlScope(c);await assertDedicatedCell(c);await c.query('SELECT version FROM edumora.schema_version WHERE id=1');}else await c.query('SELECT id FROM edumora_state WHERE id=1');}finally{await c.query('ROLLBACK').catch(()=>{});c.release();}};

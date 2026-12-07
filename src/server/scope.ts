@@ -48,6 +48,7 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
  if(schoolMatch){
   const schoolId=req.params.schoolId || decodeURIComponent(schoolMatch[1]);const segment=schoolMatch[2];
   if(!db.schools.some(s=>s.id===schoolId&&s.tenantId===auth.tenantId)||auth.schoolId&&auth.schoolId!==schoolId){deny(res,403,'FORBIDDEN_SCHOOL','Akses sekolah ditolak.');return false;}
+  if(segment==='data-tools')return true; // route-specific roles and entitlement, after tenant/school validation
   const module=schoolModulePolicy[segment];
   if(!module||!planFor(auth.tenantId).modules.includes(module)){deny(res,403,'PLAN_REQUIRED','Modul tidak tersedia pada paket.');return false;}
   const admin=['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(auth.role)||(demoMode()&&auth.role==='PLATFORM_SUPER_ADMIN');
@@ -63,7 +64,7 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
   const finance=auth.role==='FINANCE_OFFICER'&&(segment==='invoices'&&path.endsWith('/invoices')&&['GET','POST'].includes(req.method)||segment==='students'&&path.endsWith('/students')&&req.method==='GET');
   const librarian=auth.role==='LIBRARIAN'&&segment==='library';
   const canteen=auth.role==='CANTEEN_OPERATOR'&&(segment==='canteen'||segment==='wallets'&&req.method==='GET'&&path.endsWith('/wallets'));
-  const learnerServices=auth.role==='STUDENT'&&(segment==='library'&&req.method==='GET'&&(/\/library\/(books|my-loans)$/.test(path))||segment==='canteen'&&(req.method==='GET'&&/\/canteen\/(items|me)$/.test(path)||req.method==='POST'&&path.endsWith('/order')));
+  const learnerServices=auth.role==='STUDENT'&&(segment==='library'&&req.method==='GET'&&(/\/library\/(books|my-loans)$/.test(path))||segment==='canteen'&&(req.method==='GET'&&/\/canteen\/(items|me|payment-config|payments)$/.test(path)||req.method==='POST'&&(/\/canteen\/(order|checkout|payments\/[^/]+\/reconcile)$/.test(path))));
   if(!admin&&!finance&&!parentInfo&&!inbox&&!librarian&&!canteen&&!learnerServices&&!eventLearner&&!(teacher&&(teacherRead||teacherWrite))&&!learner&&!ownRead&&!learnerRead){deny(res,403,'FORBIDDEN_ROLE','Hak akses tidak mencukupi.');return false;}
   const inScope=(row:any)=>row&&row.tenantId===auth.tenantId&&row.schoolId===schoolId;
   for(const [key,collection] of Object.entries(collectionNames)){
@@ -101,7 +102,8 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
    if(db.students.filter(s=>s.tenantId===auth.tenantId&&s.status==='ACTIVE').length>=planFor(auth.tenantId).maxStudents){deny(res,409,'QUOTA_EXCEEDED','Kuota siswa habis.');return false;}
   }
   const dapodikReady = segment === 'integrations' && path.endsWith('/sync') && !!dapodikConfig();
-  if(!demoMode() && req.method!=='GET' && !dapodikReady && (['wallets','canteen','integrations'].includes(segment)||path.endsWith('/pay'))){deny(res,503,'INTEGRATION_NOT_CONFIGURED','Integrasi produksi belum tersedia; tidak ada transaksi simulasi.');return false;}
+  const realCanteen=segment==='canteen'&&(/\/canteen\/(checkout|payments\/[^/]+\/reconcile|items(?:\/[^/]+)?)$/.test(path));
+  if(!demoMode() && !realCanteen && req.method!=='GET' && !dapodikReady && (['wallets','canteen','integrations'].includes(segment)||path.endsWith('/pay'))){deny(res,503,'INTEGRATION_NOT_CONFIGURED','Integrasi produksi belum tersedia; tidak ada transaksi simulasi.');return false;}
   return true;
  }
  if(path.startsWith('/student-portal/')){if(auth.role==='STUDENT'&&planFor(auth.tenantId).modules.includes('M22'))return true;}

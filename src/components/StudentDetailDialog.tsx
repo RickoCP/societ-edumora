@@ -1,0 +1,9 @@
+import {useEffect,useRef} from 'react';
+import {StudentDossier} from './WorkspacePanels.tsx';
+import {X} from 'lucide-react';
+type Props={student:{id:string;fullName:string;nis:string;nisn?:string;classroomName?:string;status:string};token:string;schoolId:string;onClose:()=>void;links:{id:string;label:string;onClick:()=>void}[]};
+export default function StudentDetailDialog({student,token,schoolId,onClose,links}:Props){
+ const dialog=useRef<HTMLDialogElement>(null);const close=useRef<HTMLButtonElement>(null);
+ useEffect(()=>{const d=dialog.current,previous=document.activeElement as HTMLElement|null;d?.showModal();close.current?.focus();return()=>{d?.close();previous?.focus();};},[]);
+ return <dialog ref={dialog} aria-label="Detail siswa" onCancel={e=>{e.preventDefault();onClose();}} className="m-auto rounded-xl p-4 w-[calc(100%-1.5rem)] max-w-md max-h-[90dvh] overflow-y-auto bg-white dark:bg-slate-900 dark:text-slate-100 backdrop:bg-black/50"><div className="space-y-3"><div className="flex justify-between items-start gap-2"><h2 id="student-detail-title" className="text-xl font-semibold break-words">{student.fullName}</h2><button ref={close} aria-label="Tutup detail siswa" className="touch-target" onClick={onClose}><X className="w-5 h-5"/></button></div><dl className="grid grid-cols-2 gap-3 text-sm">{[['NIS',student.nis],['NISN',student.nisn],['Rombel',student.classroomName],['Status',student.status]].map(([label,value])=><div key={label}><dt className="text-xs text-stone-600 dark:text-slate-300">{label}</dt><dd>{value||'—'}</dd></div>)}</dl>{schoolId&&<StudentDossier token={token} schoolId={schoolId} studentId={student.id}/>}<div className="flex flex-wrap gap-2">{links.map(l=><button className="border rounded-lg p-2 text-sm" key={l.id} onClick={l.onClick}>{l.label}</button>)}</div></div></dialog>;
+}

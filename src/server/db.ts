@@ -455,6 +455,16 @@ export interface CanteenOrder {
   createdAt: string;
 }
 
+export interface CanteenPayment {
+ id:string;tenantId:string;schoolId:string;studentId:string;
+ items:{itemId:string;name:string;price:number;qty:number}[];amount:number;
+ status:'PENDING'|'PAID'|'CANCELLED'|'REVIEW';checkoutState:'CREATING'|'READY'|'UNKNOWN';
+ createdAt:string;paymentUrl?:string;providerStatus?:string;checkedAt?:string;paidAt?:string;releasedAt?:string;
+}
+export interface CalendarException {
+ id:string;tenantId:string;schoolId:string;date:string;kind:'HOLIDAY'|'CANCEL'|'REPLACE';title:string;
+ slotId?:string;startTime?:string;endTime?:string;roomName?:string;createdBy:string;createdAt:string;
+}
 // M14: Smart Student Card
 export interface SmartCard {
   id: string;
@@ -1001,6 +1011,8 @@ export class RelationalDatabase {
   public walletTransactions: WalletTransaction[] = [];
   public canteenItems: CanteenItem[] = [];
   public canteenOrders: CanteenOrder[] = [];
+  public canteenPayments:CanteenPayment[]=[];
+  public calendarExceptions:CalendarException[]=[];
   public smartCards: SmartCard[] = [];
   public employees: Employee[] = [];
   public staffAttendances: StaffAttendance[] = [];

@@ -1,3 +1,6 @@
+import {attachDataTools} from './data-tools.ts';
+import {attachCalendarRoutes} from './calendar.ts';
+import {attachCanteenPaymentRoutes} from './canteen-payments.ts';
 import {attachWorkspaceRoutes} from './workspace.ts';
 import {attachCbtRoutes} from './cbt.ts';
 import {schoolAnalytics} from './analytics.ts';
@@ -1223,6 +1226,9 @@ apiRouter.get('/schools/:schoolId/cbt/exams/:id/questions', requireAuth, (req: R
 
 attachCbtRoutes(apiRouter,requireAuth);
 attachWorkspaceRoutes(apiRouter,requireAuth);
+attachCalendarRoutes(apiRouter,requireAuth);
+attachDataTools(apiRouter,requireAuth);
+attachCanteenPaymentRoutes(apiRouter,requireAuth);
 
 // -------------------------------------------------------------
 // 13. COMMUNICATION CENTER & ANNOUNCEMENTS (M20)
@@ -1781,6 +1787,7 @@ apiRouter.delete('/schools/:schoolId/canteen/items/:id', requireAuth, (req: Requ
   const { schoolId, id } = req.params;
   const idx = db.canteenItems.findIndex(i => i.id === id && i.schoolId === schoolId && i.tenantId === auth.tenantId);
   if (idx === -1) return deny(res, 404, 'NOT_FOUND', 'Menu kantin tidak ditemukan.');
+  if(db.canteenPayments.some(o=>o.tenantId===auth.tenantId&&o.schoolId===schoolId&&o.status==='PENDING'&&o.items.some(l=>l.itemId===id)))return deny(res,409,'PENDING_PAYMENT','Produk masih memiliki reservasi pembayaran.');
   const [removed] = db.canteenItems.splice(idx, 1);
   db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'CANTEEN_ITEM_DELETED', resource: 'canteenItem', resourceId: removed.id, details: { name: removed.name } });
   return res.json({ data: { id: removed.id, deleted: true } });

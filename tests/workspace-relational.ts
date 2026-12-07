@@ -8,11 +8,11 @@ const client=await pool.connect();
 try{
  assert.equal((await client.query("SELECT to_regclass('edumora.schema_version') AS name")).rows[0].name,null,'Requires empty database');
  await client.query('BEGIN');await createRelationalSchema(client);await client.query('COMMIT');
- assert.equal((await client.query('SELECT version FROM edumora.schema_version')).rows[0].version,9);
- // Simulate an installed v8 schema, then exercise the non-destructive v8→v9 migration.
- await client.query('BEGIN');await client.query('DROP TABLE edumora."workspacePreferences"');await client.query('UPDATE edumora.schema_version SET version=8');
+ assert.equal((await client.query('SELECT version FROM edumora.schema_version')).rows[0].version,10);
+ // Simulate an installed v8 schema, then exercise the non-destructive v8→v10 migration.
+ await client.query('BEGIN');await client.query('DROP TABLE edumora."workspacePreferences", edumora."canteenPayments", edumora."calendarExceptions"');await client.query('UPDATE edumora.schema_version SET version=8');
  await createRelationalSchema(client);await client.query('COMMIT');
- assert.equal((await client.query('SELECT version FROM edumora.schema_version')).rows[0].version,9);
+ assert.equal((await client.query('SELECT version FROM edumora.schema_version')).rows[0].version,10);
  await client.query('BEGIN');
  const now=new Date().toISOString();
  for(const id of ['alpha','beta']){
@@ -29,5 +29,5 @@ try{
  await client.query('BEGIN');await enterTenantScope(client,'alpha');
  const stored=(await readRelational(client,true,new Set(['workspacePreferences']))).workspacePreferences;
  assert.equal(stored[0].channels.EMAIL,false);assert.deepEqual(stored[0].readIds,['announcement:a']);await client.query('ROLLBACK');
- console.log('PASS PostgreSQL v8→v9 migration, persistence and tenant RLS');
+ console.log('PASS PostgreSQL v8→v10 migration, persistence and tenant RLS');
 }finally{await client.query('ROLLBACK').catch(()=>{});client.release();await pool.end();}
