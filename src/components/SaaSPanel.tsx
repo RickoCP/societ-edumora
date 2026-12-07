@@ -448,6 +448,10 @@ export default function SaaSPanel({
 }) {
   const admin = role === 'PLATFORM_SUPER_ADMIN';
   const owner = role === 'YAYASAN_ADMIN';
+  const [section,setSection]=useState('overview');
+  const tabs=admin?[['overview','Beranda'],['tenants','Tenant'],['billing','Paket & billing'],['integrations','Integrasi'],['security','Keamanan'],['support','Dukungan']]:owner?[['overview','Beranda'],['schools','Sekolah & onboarding'],['users','Pengguna'],['billing','Paket & billing'],['integrations','Integrasi'],['security','Keamanan & privasi'],['support','Dukungan']]:[['overview','Akun'],['security','Keamanan & privasi'],['support','Dukungan']];
+  const show=(name:string)=>section===name;
+
   const canSeeIntegrations = [
     'PLATFORM_SUPER_ADMIN',
     'YAYASAN_ADMIN',
@@ -570,7 +574,7 @@ export default function SaaSPanel({
               EDUMORA SAAS
             </p>
             <h1 className="mt-0.5 font-serif text-2xl font-bold text-stone-900 dark:text-white">
-              {admin ? 'Platform Control Center' : 'Workspace & Langganan'}
+              {admin ? 'Platform Control Center' : owner?'Workspace & Langganan':'Pengaturan akun'}
             </h1>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -593,6 +597,9 @@ export default function SaaSPanel({
           </div>
         </header>
 
+        <nav aria-label="Navigasi SaaS" className="sticky top-0 z-20 flex gap-1.5 overflow-x-auto rounded-xl border bg-white dark:bg-slate-900 px-2 py-2">
+          {tabs.map(([id,label])=><button key={id} type="button" aria-current={section===id?'page':undefined} onClick={()=>{setSection(id);window.scrollTo({top:0});}} className={`touch-target shrink-0 rounded-lg px-3 text-sm font-semibold ${section===id?'bg-indigo-950 text-white dark:bg-indigo-600':'text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'}`}>{label}</button>)}
+        </nav>
         {error && (
           <p
             role="alert"
@@ -602,7 +609,7 @@ export default function SaaSPanel({
           </p>
         )}
 
-        {admin && data?.operations && (
+        {admin && show('overview') && data?.operations && (
           <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
             {Object.entries(data.operations).map(([k, v]) => (
               <div key={k} className={card + ' p-4'}>
@@ -622,7 +629,7 @@ export default function SaaSPanel({
           </div>
         ) : admin ? (
           <>
-            <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <section hidden={!show('overview')} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {[
                 ['Tenant aktif', data.stats.active],
                 ['Trial', data.stats.trial],
@@ -637,7 +644,7 @@ export default function SaaSPanel({
               ))}
             </section>
 
-            <section className={card + ' space-y-3'}>
+            <section hidden={!show('tenants')} className={card + ' space-y-3'}>
               <div className="flex items-center gap-2">
                 <Building2 className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
                 <h2 className="font-semibold">Tenant</h2>
@@ -708,7 +715,7 @@ export default function SaaSPanel({
               </div>
             </section>
 
-            <section className={card}>
+            <section hidden={!show('tenants')} className={card}>
               <h2 className="mb-3 font-semibold">Provisioning pelanggan</h2>
               <form
                 className="grid gap-3 sm:grid-cols-2"
@@ -793,7 +800,7 @@ export default function SaaSPanel({
             </section>
 
             {owner && (
-              <section className="grid gap-4 md:grid-cols-2">
+              <section hidden={!show('schools')} className="grid gap-4 md:grid-cols-2">
                 <form
                   className={card + ' space-y-3'}
                   onSubmit={e => {
@@ -867,7 +874,9 @@ export default function SaaSPanel({
           </>
         )}
 
-        {canSeeIntegrations && integrations && (
+        {show('overview')&&!admin&&!owner&&<section className={card}><h2 className="font-semibold">Akun Anda</h2><p className="text-sm text-stone-500">Kelola autentikasi, privasi, dan bantuan melalui menu di atas.</p></section>}
+        {canSeeIntegrations && show('integrations') && !integrations&&<p className="text-sm">Status integrasi belum tersedia. Gunakan Segarkan untuk mencoba lagi.</p>}
+        {canSeeIntegrations && show('integrations') && integrations && (
           <IntegrationManagementPanel
             token={token}
             role={role}
@@ -877,7 +886,7 @@ export default function SaaSPanel({
         )}
 
         {owner && onboarding.length > 0 && (
-          <section className={card + ' space-y-3'}>
+          <section hidden={!show('schools')} className={card + ' space-y-3'}>
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
               <h2 className="font-semibold">Kesiapan onboarding</h2>
@@ -906,7 +915,7 @@ export default function SaaSPanel({
           </section>
         )}
 
-        {owner && entitlements && (
+        {owner && show('billing') && entitlements && (
           <details className={card}>
             <summary className="cursor-pointer font-semibold text-stone-900 dark:text-white">
               Matriks akses {entitlements.plan} ·{' '}
@@ -933,7 +942,7 @@ export default function SaaSPanel({
           </details>
         )}
 
-        <section className={card + ' space-y-3'}>
+        <section hidden={!show('security')} className={card + ' space-y-3'}>
           <div className="flex items-center gap-2">
             <ShieldCheck className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
             <h2 className="font-semibold">Keamanan akun · MFA</h2>
@@ -1017,7 +1026,7 @@ export default function SaaSPanel({
         </section>
 
         {owner && setup && (
-          <form
+          <form hidden={!show('users')}
             className={card + ' space-y-3'}
             onSubmit={e => {
               const f = form(e);
@@ -1052,6 +1061,9 @@ export default function SaaSPanel({
                   'TEACHER',
                   'PARENT_GUARDIAN',
                   'STUDENT',
+                  'LIBRARIAN',
+                  'CANTEEN_OPERATOR',
+                  'FINANCE_OFFICER',
                 ].map(r => (
                   <option key={r}>{r}</option>
                 ))}
@@ -1064,7 +1076,7 @@ export default function SaaSPanel({
         )}
 
         {!admin && (
-          <section className={card + ' space-y-3'}>
+          <section hidden={!show('security')} className={card + ' space-y-3'}>
             <div className="flex items-center gap-2">
               <Shield className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
               <h2 className="font-semibold">Hak data pribadi</h2>
@@ -1211,7 +1223,7 @@ export default function SaaSPanel({
         )}
 
         {owner && setup && (
-          <section className={card + ' space-y-3'}>
+          <section hidden={!show('schools')} className={card + ' space-y-3'}>
             <div className="flex items-center gap-2">
               <Globe className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
               <h2 className="font-semibold">Domain kustom sekolah</h2>
@@ -1269,7 +1281,7 @@ export default function SaaSPanel({
         )}
 
         {owner && setup && (
-          <section className={card + ' space-y-4'}>
+          <section hidden={!show('users')} className={card + ' space-y-4'}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Users className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
@@ -1414,6 +1426,9 @@ export default function SaaSPanel({
                       'TEACHER',
                       'PARENT_GUARDIAN',
                       'STUDENT',
+                  'LIBRARIAN',
+                  'CANTEEN_OPERATOR',
+                  'FINANCE_OFFICER',
                     ].map(r => (
                       <option key={r}>{r}</option>
                     ))}
@@ -1509,7 +1524,7 @@ export default function SaaSPanel({
         )}
 
         {(admin || owner) && (
-          <section className={card + ' space-y-3'}>
+          <section hidden={!show('billing')} className={card + ' space-y-3'}>
             <div className="flex items-center gap-2">
               <Layers className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
               <h2 className="font-semibold">Add-on kuota</h2>
@@ -1680,7 +1695,7 @@ export default function SaaSPanel({
         )}
 
         {(admin || owner) && (
-          <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <section hidden={!show('billing')} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {plans.map(p => (
               <form
                 key={p.code}
@@ -1777,7 +1792,7 @@ export default function SaaSPanel({
           </section>
         )}
 
-        {owner && quote && (
+        {owner && show('billing') && quote && (
           <section className="space-y-2.5 rounded-2xl border-2 border-indigo-700 bg-white p-5 shadow-sm dark:border-indigo-500 dark:bg-[#141c28]">
             <h2 className="font-semibold">
               Estimasi tagihan {quote.plan} · {quote.billingCycle}
@@ -1815,7 +1830,7 @@ export default function SaaSPanel({
         )}
 
         {(admin || owner) && (
-          <section className={card + ' space-y-2'}>
+          <section hidden={!show('billing')} className={card + ' space-y-2'}>
             <div className="flex items-center gap-2">
               <CreditCard className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
               <h2 className="font-semibold">Billing SaaS</h2>
@@ -1862,7 +1877,7 @@ export default function SaaSPanel({
           </section>
         )}
 
-        <section className={card + ' space-y-3'}>
+        <section hidden={!show('support')} className={card + ' space-y-3'}>
           <div className="flex items-center gap-2">
             <LifeBuoy className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
             <h2 className="font-semibold">Customer support</h2>

@@ -91,3 +91,25 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Workspace density and accessibility. Preserve native hidden semantics. */
+[hidden] { display: none !important; }
+:where(button, a, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--brand-gold); outline-offset: 2px;
+}
+button:disabled { opacity: .55; cursor: not-allowed; }
+main { min-width: 0; }
+.dark main .bg-white { background-color: var(--bg-surface); }
+.dark main .bg-slate-50 { background-color: var(--bg-subtle); }
+.dark main .text-slate-900, .dark main .text-slate-800 { color: var(--text-primary); }
+.dark main .text-slate-700, .dark main .text-slate-600 { color: var(--text-secondary); }
+.dark main .border-slate-200, .dark main .border-slate-100 { border-color: var(--border-subtle); }
+@media (max-width: 639px) {
+  main :where(input, select, textarea) { max-width: 100%; min-width: 0; font-size: 14px; }
+  main :where(button) { min-height: 40px; }
+  main :where(table) { min-width: 560px; }
+  main :where(.overflow-hidden):has(> table) { overflow-x: auto; }
+  main :where(.p-6, .p-5) { padding: 12px; }
+}
+
+.record-highlight { outline: 2px solid #a67725; outline-offset: -2px; }

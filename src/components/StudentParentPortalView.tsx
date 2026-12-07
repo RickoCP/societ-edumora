@@ -22,6 +22,9 @@ import { StudentParentPortalHeroEngraving } from './GoldEngravings.tsx';
 import { StudentTemanBelajarView } from './StudentPortalViews.tsx';
 
 interface StudentParentPortalProps {
+  planModules: string[];
+  demo?: boolean;
+  onNavigate?: (tab: import('../app/navigation.ts').TabId)=>void;
   token: string;
   userRole: string;
   userName: string;
@@ -32,7 +35,7 @@ interface StudentParentPortalProps {
 }
 
 export default function StudentParentPortalView({
-  token,
+  planModules, demo=false, onNavigate, token,
   userRole,
   userName,
   userEmail,
@@ -40,7 +43,10 @@ export default function StudentParentPortalView({
   notify,
   onRefreshParent,
 }: StudentParentPortalProps) {
-  const [activeTab, setActiveTab] = useState<'student_view' | 'parent_view' | 'ai_advisor'>('parent_view');
+  const activeTab=userRole==='STUDENT'?'student_view':userRole==='PARENT_GUARDIAN'?'parent_view':'ai_advisor';
+  const [childId,setChildId]=useState('');
+  const [portalError,setPortalError]=useState('');
+  const [showPractice,setShowPractice]=useState(false);
   const [loading, setLoading] = useState(true);
 
   // Student Portal State
@@ -55,7 +61,7 @@ export default function StudentParentPortalView({
   const [aiSubject, setAiSubject] = useState('Matematika');
   const [aiGrade, setAiGrade] = useState('5');
   const [aiNeed, setAiNeed] = useState('Diferensiasi murid yang kesulitan memahami konsep pembilang dan penyebut');
-  const [aiPrompt, setAiPrompt] = useState('Bagaimana rancangan aktivitas kelompok dan rubrik asesmen formatif yang tepat?');
+  const [aiPrompt, setAiPrompt] = useState(()=>{const context=sessionStorage.getItem('edumora.ai.context');sessionStorage.removeItem('edumora.ai.context');return context?'Bagaimana panduan penggunaan fitur '+context+' dan praktik terbaiknya?':'Bagaimana rancangan aktivitas kelompok dan rubrik asesmen formatif yang tepat?';});
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiMode,setAiMode]=useState('');
   const [aiSources,setAiSources]=useState<{id:string;title:string}[]>([]);
@@ -65,45 +71,19 @@ export default function StudentParentPortalView({
   const [conferenceTopic, setConferenceTopic] = useState('Evaluasi perkembangan belajar matematika dan persiapan ujian tengah semester');
   const [bookingId, setBookingId] = useState<string | null>(null);
 
-  // Set default view depending on user role
-  useEffect(() => {
-    if (userRole === 'STUDENT') {
-      setActiveTab('student_view');
-    } else if (userRole === 'PARENT_GUARDIAN') {
-      setActiveTab('parent_view');
-    } else {
-      setActiveTab('ai_advisor');
-    }
-  }, [userRole]);
-
-  useEffect(() => {
-    loadPortalData();
-  }, [token]);
+  useEffect(() => {void loadPortalData();}, [token,userRole,schoolId]);
 
   const loadPortalData = async () => {
-    setLoading(true);
+    setLoading(true);setPortalError('');
     try {
-      const headers = { Authorization: `Bearer ${token}` };
-
-      // Load both student and parent data
-      const [stuRes, parRes] = await Promise.all([
-        fetch('/api/v1/student-portal/me', { headers }),
-        fetch('/api/v1/parent-portal/my-children', { headers }),
-      ]);
-
-      if (stuRes.ok) {
-        const sData = await stuRes.json();
-        setStudentData(sData.data);
-      }
-      if (parRes.ok) {
-        const pData = await parRes.json();
-        setParentData(pData.data);
-      }
-    } catch {
-      notify('Gagal memuat portal siswa/wali murid', 'error');
-    } finally {
-      setLoading(false);
-    }
+      const path=activeTab==='student_view'?'/api/v1/student-portal/me':activeTab==='parent_view'?'/api/v1/parent-portal/my-children':'';
+      if(!path)return;
+      const res=await fetch(path,{headers:{Authorization:'Bearer '+token}});
+      const body=await res.json();
+      if(!res.ok)throw Error(body.error?.message||'Portal tidak dapat dimuat');
+      if(activeTab==='student_view')setStudentData(body.data);else setParentData(body.data);
+    } catch(e) {setPortalError(e instanceof Error?e.message:'Portal tidak dapat dimuat');}
+    finally {setLoading(false);}
   };
 
   const handlePayInvoice = async (invoiceId: string) => {
@@ -213,21 +193,21 @@ export default function StudentParentPortalView({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* 1. Academic Institution Masthead Banner */}
-      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-6 sm:p-8 relative overflow-hidden shadow-academic-lg">
+      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-3 sm:p-4 relative overflow-hidden shadow-academic-lg">
         <div className="absolute top-0 right-1/4 w-80 h-80 bg-[#B48228]/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 relative z-10">
           <div className="space-y-1.5 max-w-xl">
             <div className="flex items-center gap-2">
               <span className="w-1.5 h-6 bg-[#B48228] rounded-full inline-block" />
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-white tracking-tight">
-                Portal Siswa, Wali &amp; AI Merdeka
+              <h1 className="text-xl sm:text-2xl font-serif font-bold text-white tracking-tight">
+                {activeTab==='student_view'?'Beranda siswa':activeTab==='parent_view'?'Beranda orang tua':'Edumora AI'}
               </h1>
             </div>
             <p className="text-xs sm:text-sm font-serif italic text-[#E5DFD5] pl-3.5">
-              Akses transparan rekam belajar siswa, pemantauan wali murid, dan penasihat pedagogis kurikulum.
+              {activeTab==='student_view'?'Jadwal, tugas, dan perkembangan belajarmu.':activeTab==='parent_view'?'Pantau perkembangan anak dan tagihan sekolah.':'Asisten pedagogis untuk mendukung pekerjaan guru.'}
             </p>
             <div className="flex items-center gap-2 pt-2 pl-3.5">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-[#B48228]/20 text-[#DFBF73] border border-[#B48228]/40">
@@ -239,47 +219,13 @@ export default function StudentParentPortalView({
             </div>
           </div>
 
-          <div className="w-full sm:w-80 h-28 lg:h-32 shrink-0 flex items-center justify-center">
+          <div className="hidden lg:flex w-36 h-16 shrink-0 items-center justify-center">
             <StudentParentPortalHeroEngraving className="w-full h-full max-h-32 object-contain" />
           </div>
         </div>
       </div>
 
-      {/* 2. Sub-navigation tabs with Gold Academic styling */}
-      <div className="flex flex-wrap items-center gap-2.5 pb-2">
-        <button
-          onClick={() => setActiveTab('parent_view')}
-          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
-            activeTab === 'parent_view'
-              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
-              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
-          }`}
-        >
-          Portal Orang Tua &amp; Wali
-        </button>
-        <button
-          onClick={() => setActiveTab('student_view')}
-          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
-            activeTab === 'student_view'
-              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
-              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
-          }`}
-        >
-          Portal Mandiri Siswa
-        </button>
-        <button
-          onClick={() => setActiveTab('ai_advisor')}
-          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border flex items-center gap-1.5 ${
-            activeTab === 'ai_advisor'
-              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
-              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
-          }`}
-        >
-          <Sparkles className="w-3.5 h-3.5 text-[#DFBF73]" />
-          <span>Edumora AI Advisor</span>
-        </button>
-      </div>
-
+      {portalError&&<p role="alert" className="rounded-lg border border-red-300 p-3 text-sm">{portalError} <button className="underline" onClick={loadPortalData}>Coba lagi</button></p>}
       {loading ? (
         <div className="py-16 text-center">
           <div className="inline-block animate-spin rounded-full h-8 w-8 border-2 border-indigo-600 border-t-transparent mb-2" />
@@ -289,17 +235,18 @@ export default function StudentParentPortalView({
         <>
           {/* TAB 1: PARENT PORTAL (M21) */}
           {activeTab === 'parent_view' && (
-            <div className="space-y-6">
+            <div className="space-y-4">
+              {parentData?.children?.length>1&&<label className="block text-sm font-medium">Pilih anak<select value={childId} onChange={e=>setChildId(e.target.value)} className="block w-full border rounded-lg p-2 mt-1"><option value="">Semua anak</option>{parentData.children.map((x:any)=><option key={x.child.id} value={x.child.id}>{x.child.fullName}</option>)}</select></label>}
               {/* Linked Child Card */}
               {parentData?.children && parentData.children.length > 0 ? (
-                parentData.children.map((childObj: any) => {
+                parentData.children.filter((x:any)=>!childId||x.child.id===childId).map((childObj: any) => {
                   const { child, classroom, invoices, wallet, card, attendanceSummary, reportCard } = childObj;
                   const unpaidInvoices = (invoices || []).filter((inv: any) => inv.status === 'UNPAID');
 
                   return (
-                    <div key={child.id} className="space-y-6">
+                    <div key={child.id} className="space-y-4">
                       {/* Identity & Status Strip */}
-                      <div className="bg-white dark:bg-[#141c28] rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-academic flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                      <div className="bg-white dark:bg-[#141c28] rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-academic flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
                         <div className="flex items-center gap-4">
                           <div className="w-14 h-14 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center text-indigo-700 dark:text-indigo-400 font-bold text-xl">
                             {child.fullName.charAt(0)}
@@ -316,7 +263,7 @@ export default function StudentParentPortalView({
                               <span>·</span>
                               <span className="font-mono tabular-nums">NISN: {child.nisn}</span>
                               <span>·</span>
-                              <span>Kelas: {classroom?.name || 'Kelas 5-A'}</span>
+                              <span>Kelas: {classroom?.name || 'Belum ditetapkan'}</span>
                             </div>
                           </div>
                         </div>
@@ -324,11 +271,11 @@ export default function StudentParentPortalView({
                         <div className="flex items-center gap-4 bg-slate-50 dark:bg-slate-900/40 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 w-full md:w-auto">
                           <div>
                             <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
-                              Presensi Hari Ini
+                              Ringkasan kehadiran
                             </div>
                             <div className="text-sm font-bold text-emerald-600 dark:text-emerald-400 mt-0.5 flex items-center gap-1.5">
                               <CheckCircle2 className="w-4 h-4" />
-                              <span>Hadir di Sekolah (07:12 WIB)</span>
+                              <span>{planModules.includes('M07')&&attendanceSummary?.totalDays?attendanceSummary.rate+'% kehadiran tercatat':'Belum tersedia'}</span>
                             </div>
                           </div>
                           <div className="h-8 w-px bg-slate-200 dark:bg-slate-800" />
@@ -337,14 +284,14 @@ export default function StudentParentPortalView({
                               Rata-Rata Rapor
                             </div>
                             <div className="text-sm font-bold text-slate-900 dark:text-slate-100 mt-0.5 font-mono tabular-nums">
-                              {reportCard?.averageScore ? `${reportCard.averageScore}/100 (${reportCard.predicate})` : '88.5 / Amat Baik'}
+                              {reportCard?.finalAverage!=null ? `${reportCard.finalAverage}/100 (${reportCard.predicate})` : 'Belum diterbitkan'}
                             </div>
                           </div>
                         </div>
                       </div>
 
                       {/* Financial & Canteen Spending Controls */}
-                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                         {/* 1. Tagihan SPP & Pembayaran Online */}
                         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
                           <div className="flex items-center justify-between border-b border-slate-100 pb-3">
@@ -525,173 +472,21 @@ export default function StudentParentPortalView({
           )}
 
           {/* TAB 2: STUDENT PORTAL (M22) */}
-          {activeTab === 'student_view' && (
-            <div className="space-y-6">
-              <StudentTemanBelajarView notify={notify} />
+          {activeTab==='student_view'&&studentData?.student&&<section className="space-y-3">
+            <div className="rounded-xl border bg-white dark:bg-slate-900 p-4"><h2 className="text-xl font-semibold">{studentData.student.fullName}</h2><p className="text-sm">{studentData.classroom?.name||'Kelas belum ditetapkan'} · {studentData.school?.name}</p></div>
+            <div className="grid grid-cols-2 gap-3">
+              {planModules.includes('M07')&&<div className="border rounded-lg p-3"><p className="text-xs">Kehadiran</p><strong className="text-xl">{studentData.attendanceStats?.total?studentData.attendanceStats.attendanceRate+'%':'—'}</strong></div>}
+              {planModules.includes('M12')&&<div className="border rounded-lg p-3"><p className="text-xs">Saldo dompet</p><strong className="text-xl">{studentData.wallet?formatIDR(studentData.wallet.balance):'—'}</strong></div>}
+              {planModules.includes('M08')&&<div className="border rounded-lg p-3"><p className="text-xs">Rapor</p><strong className="text-xl">{studentData.reportCard?.finalAverage??'—'}</strong></div>}
             </div>
-          )}
-          {false && (
-            <div className="space-y-6">
-              {studentData?.student ? (
-                <>
-                  {/* Student Hero Badge */}
-                  <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-                    <div className="flex items-center gap-4">
-                      <div className="w-16 h-16 rounded-2xl bg-indigo-600 text-white font-bold text-2xl flex items-center justify-center shadow-sm">
-                        {studentData.student.fullName.charAt(0)}
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h2 className="text-lg font-bold text-slate-900">{studentData.student.fullName}</h2>
-                          <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
-                            Siswa Reguler
-                          </span>
-                        </div>
-                        <div className="text-xs text-slate-500 mt-1 flex flex-wrap items-center gap-3">
-                          <span className="font-mono">NIS: {studentData.student.nis}</span>
-                          <span>·</span>
-                          <span>{studentData.classroom?.name || 'Kelas 5-A'}</span>
-                          <span>·</span>
-                          <span>{studentData.school?.name || 'SD Nusantara'}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4 w-full md:w-auto">
-                      <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-center">
-                        <div className="text-[11px] font-semibold text-slate-500 uppercase">Tingkat Hadir</div>
-                        <div className="text-base font-bold text-emerald-600 font-mono mt-0.5">
-                          {studentData.attendanceStats?.total?studentData.attendanceStats.attendanceRate+'%':'—'}
-                        </div>
-                      </div>
-                      <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-center">
-                        <div className="text-[11px] font-semibold text-slate-500 uppercase">Saldo Dompet</div>
-                        <div className="text-base font-bold text-indigo-600 font-mono mt-0.5">
-                          {formatIDR(studentData.wallet?.balance || 0)}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Student Learning Dashboard: Schedule & LMS & CBT */}
-                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                    {/* Column 1: Today's Schedule (M06) */}
-                    <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                        <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
-                          <Calendar className="w-4 h-4 text-indigo-600" />
-                          <span>Jadwal Belajar (M06)</span>
-                        </div>
-                        <span className="text-xs text-slate-500 font-mono">Senin</span>
-                      </div>
-
-                      {studentData.schedule && studentData.schedule.length > 0 ? (
-                        <div className="space-y-2.5">
-                          {studentData.schedule.map((slot: any) => (
-                            <div
-                              key={slot.id}
-                              className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs space-y-1"
-                            >
-                              <div className="flex items-center justify-between">
-                                <span className="font-bold text-slate-900">{slot.roomName}</span>
-                                <span className="font-mono text-indigo-600 font-semibold">
-                                  {slot.startTime} - {slot.endTime}
-                                </span>
-                              </div>
-                              <div className="text-slate-600">Mata Pelajaran Matematika</div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-xs text-slate-500 py-4 text-center">Jadwal pelajaran belum dimuat.</p>
-                      )}
-                    </div>
-
-                    {/* Column 2: Tugas Belajar & PR (M09 LMS) */}
-                    <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                        <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
-                          <BookOpen className="w-4 h-4 text-emerald-600" />
-                          <span>Tugas LMS (M09)</span>
-                        </div>
-                        <span className="text-xs text-slate-500">
-                          {studentData.assignments?.length || 0} Terdaftar
-                        </span>
-                      </div>
-
-                      {studentData.assignments && studentData.assignments.length > 0 ? (
-                        <div className="space-y-2.5">
-                          {studentData.assignments.map((asg: any) => (
-                            <div
-                              key={asg.id}
-                              className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs space-y-2"
-                            >
-                              <div className="flex items-center justify-between">
-                                <span className="font-semibold text-slate-900">{asg.title}</span>
-                                <span className="text-[11px] font-mono text-slate-500">Maks: {asg.maxScore}</span>
-                              </div>
-                              <div className="flex items-center justify-between pt-1 border-t border-slate-100">
-                                <span className="text-[11px] text-slate-500">Batas: {asg.dueDate}</span>
-                                <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                                  Tersubmit
-                                </span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-xs text-slate-500 py-4 text-center">Belum ada tugas baru.</p>
-                      )}
-                    </div>
-
-                    {/* Column 3: CBT Online Exams (M10) */}
-                    <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
-                      <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                        <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
-                          <Award className="w-4 h-4 text-amber-500" />
-                          <span>Ujian CBT Online (M10)</span>
-                        </div>
-                        <span className="text-xs text-slate-500">Ujian Terjadwal</span>
-                      </div>
-
-                      {studentData.cbtExams && studentData.cbtExams.length > 0 ? (
-                        <div className="space-y-2.5">
-                          {studentData.cbtExams.map((ex: any) => (
-                            <div
-                              key={ex.id}
-                              className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs space-y-2"
-                            >
-                              <div className="font-semibold text-slate-900">{ex.title}</div>
-                              <div className="flex items-center justify-between text-[11px] text-slate-500">
-                                <span>Durasi: {ex.durationMinutes} menit</span>
-                                <span className="font-mono bg-white px-1.5 py-0.5 rounded border border-slate-200">
-                                  Token: {ex.token}
-                                </span>
-                              </div>
-                              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                                <span className="text-[11px] text-emerald-600 font-semibold">Telah Selesai</span>
-                                <span className="font-mono font-bold text-slate-900">Nilai: 100/100</span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-xs text-slate-500 py-4 text-center">Tidak ada ujian aktif hari ini.</p>
-                      )}
-                    </div>
-                  </div>
-                </>
-              ) : (
-                <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-xs text-slate-500">
-                  Data profil siswa tidak ditemukan.
-                </div>
-              )}
-            </div>
-          )}
-
+            {planModules.includes('M06')&&<div className="rounded-lg border p-3 space-y-2"><div className="flex justify-between"><h2 className="font-semibold">Jadwal pelajaran</h2><button className="text-sm underline" onClick={()=>onNavigate?.('timetables')}>Selengkapnya</button></div>{studentData.schedule?.length?studentData.schedule.slice(0,5).map((t:any)=><p className="text-sm" key={t.id}>{t.dayOfWeek} · {t.startTime}–{t.endTime} · {t.roomName}</p>):<p className="text-sm">Belum ada jadwal.</p>}</div>}
+            {planModules.includes('M09')&&<div className="rounded-lg border p-3 space-y-2"><div className="flex justify-between"><h2 className="font-semibold">Tugas belajar</h2><button className="text-sm underline" onClick={()=>onNavigate?.('lms')}>Buka LMS</button></div>{studentData.assignments?.length?studentData.assignments.slice(0,5).map((a:any)=><div className="text-sm" key={a.id}>{a.title} · {a.submission?'Terkirim':'Belum dikirim'}<p className="text-xs text-slate-500">{a.dueDate}</p></div>):<p className="text-sm">Tidak ada tugas.</p>}</div>}
+            {planModules.includes('M10')&&<div className="rounded-lg border p-3 space-y-2"><div className="flex justify-between"><h2 className="font-semibold">Ujian</h2><button className="text-sm underline" onClick={()=>onNavigate?.('cbt')}>Buka ujian</button></div>{studentData.cbtExams?.length?studentData.cbtExams.map((exam:any)=><p className="text-sm" key={exam.id}>{exam.title} · {exam.isActive?'Aktif':'Tidak aktif'}</p>):<p className="text-sm">Belum ada ujian.</p>}</div>}
+            {demo&&<div><button className="rounded-lg border px-3 py-2 text-sm" onClick={()=>setShowPractice(!showPractice)}>{showPractice?'Tutup latihan demo':'Teman Belajar (simulasi demo)'}</button>{showPractice&&<StudentTemanBelajarView notify={notify}/>}</div>}
+          </section>}
           {/* TAB 3: EDUMORA AI PEDAGOGICAL ADVISOR (M29 & M47) */}
-          {activeTab === 'ai_advisor' && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {activeTab === 'ai_advisor' && planModules.includes('M29') && (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
               {/* Form Input */}
               <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
                 <div className="flex items-center gap-2 border-b border-slate-100 pb-3 font-bold text-slate-900 text-sm">

@@ -3,6 +3,8 @@ import { Landmark, Bus, FileCheck, CheckCircle2, AlertTriangle, Plus, RefreshCw,
 import { FacilitiesBudgetHeroEngraving } from './GoldEngravings.tsx';
 
 interface FacilitiesBudgetViewProps {
+  section?: 'budget'|'accreditation';
+  planModules: string[];
   token: string;
   schoolId: string;
   userRole: string;
@@ -17,7 +19,7 @@ interface FacilitiesBudgetViewProps {
 }
 
 export default function FacilitiesBudgetView({
-  token,
+  section, planModules, token,
   schoolId,
   userRole,
   notify,
@@ -29,10 +31,11 @@ export default function FacilitiesBudgetView({
   accreditationStandards,
   onRefresh,
 }: FacilitiesBudgetViewProps) {
-  const [activeTab, setActiveTab] = useState<'facilities' | 'transport' | 'documents' | 'budget' | 'accreditation'>('facilities');
+  const allowedSections=([{id:'facilities',module:'M42',label:'Peminjaman fasilitas'},{id:'transport',module:'M26',label:'Transportasi'},{id:'documents',module:'M45',label:'Dokumen & persetujuan'}] as const).filter(x=>planModules.includes(x.module));
+  const [activeTab, setActiveTab] = useState<'facilities' | 'transport' | 'documents' | 'budget' | 'accreditation'>(section||allowedSections[0]?.id||'facilities');
   const [showReserveModal, setShowReserveModal] = useState(false);
   const [reserveForm, setReserveForm] = useState({
-    facilityId: facilities[0]?.id || 'fac_001',
+    facilityId: facilities[0]?.id || '',
     purpose: '',
     date: '2026-11-20',
     startTime: '08:00',
@@ -77,7 +80,7 @@ export default function FacilitiesBudgetView({
       if (res.ok) {
         notify('Reservasi fasilitas berhasil disimpan dan disetujui.', 'success');
         setShowReserveModal(false);
-        setReserveForm({ facilityId: facilities[0]?.id || 'fac_001', purpose: '', date: '2026-11-20', startTime: '08:00', endTime: '11:00' });
+        setReserveForm({ facilityId: facilities[0]?.id || '', purpose: '', date: '2026-11-20', startTime: '08:00', endTime: '11:00' });
         onRefresh();
       } else {
         setClashError(data.error?.message || 'Gagal mereservasi fasilitas');
@@ -88,17 +91,17 @@ export default function FacilitiesBudgetView({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* 1. Academic Institution Masthead Banner */}
-      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-6 sm:p-8 relative overflow-hidden shadow-academic-lg">
+      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-3 sm:p-4 relative overflow-hidden shadow-academic-lg">
         <div className="absolute top-0 right-1/4 w-80 h-80 bg-[#B48228]/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 relative z-10">
           <div className="space-y-1.5 max-w-xl">
             <div className="flex items-center gap-2">
               <span className="w-1.5 h-6 bg-[#B48228] rounded-full inline-block" />
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-white tracking-tight">
-                Sarana, Logistik &amp; RAPBS
+              <h1 className="text-xl sm:text-2xl font-serif font-bold text-white tracking-tight">
+                {section==='budget'?'Anggaran RAPBS':section==='accreditation'?'Akreditasi':'Sarana & Logistik'}
               </h1>
             </div>
             <p className="text-xs sm:text-sm font-serif italic text-[#E5DFD5] pl-3.5">
@@ -114,7 +117,7 @@ export default function FacilitiesBudgetView({
             </div>
           </div>
 
-          <div className="w-full sm:w-80 h-28 lg:h-32 shrink-0 flex items-center justify-center">
+          <div className="hidden lg:flex w-36 h-16 shrink-0 items-center justify-center">
             <FacilitiesBudgetHeroEngraving className="w-full h-full max-h-32 object-contain" />
           </div>
         </div>
@@ -123,8 +126,8 @@ export default function FacilitiesBudgetView({
       {/* 2. Section Header & Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3 flex-1 min-w-0">
-          <h2 className="text-xl sm:text-2xl font-serif font-bold text-[#19183F] dark:text-[#FBF8F1] tracking-tight shrink-0">
-            Tata Kelola Fasilitas &amp; Logistik
+          <h2 className="text-lg sm:text-xl font-serif font-bold text-[#19183F] dark:text-[#FBF8F1] tracking-tight shrink-0">
+            {section==='budget'?'Rencana anggaran':section==='accreditation'?'Standar akreditasi':'Fasilitas & logistik'}
           </h2>
           <div className="h-[1px] bg-[#B48228]/40 flex-1 hidden sm:block" />
         </div>
@@ -149,63 +152,10 @@ export default function FacilitiesBudgetView({
         </div>
       </div>
 
-      {/* 3. Sub-navigation tabs with Gold Academic styling */}
-      <div className="flex flex-wrap items-center gap-2.5 pb-1">
-        <button
-          onClick={() => setActiveTab('facilities')}
-          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
-            activeTab === 'facilities'
-              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
-              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
-          }`}
-        >
-          Peminjaman Fasilitas (M42) ({reservations.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('transport')}
-          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
-            activeTab === 'transport'
-              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
-              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
-          }`}
-        >
-          Armada Antar-Jemput (M26) ({transportRoutes.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('documents')}
-          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
-            activeTab === 'documents'
-              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
-              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
-          }`}
-        >
-          Surat Dinas &amp; Approval (M45) ({documents.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('budget')}
-          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
-            activeTab === 'budget'
-              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
-              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
-          }`}
-        >
-          Anggaran RAPBS (M44) ({budgetPlans.length})
-        </button>
-        <button
-          onClick={() => setActiveTab('accreditation')}
-          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
-            activeTab === 'accreditation'
-              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
-              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
-          }`}
-        >
-          Standar Akreditasi (M43) ({accreditationStandards.length})
-        </button>
-      </div>
-
+      {!section&&<nav aria-label="Bagian operasional" className="flex flex-wrap gap-2">{allowedSections.map(x=><button key={x.id} aria-current={activeTab===x.id?'page':undefined} className={`touch-target px-3 rounded-lg border text-sm ${activeTab===x.id?'bg-indigo-950 text-white':'bg-white dark:bg-slate-800'}`} onClick={()=>setActiveTab(x.id)}>{x.label}</button>)}</nav>}
       {/* VIEW 1: Facilities */}
       {activeTab === 'facilities' && (
-        <div className="space-y-6">
+        <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {facilities.map(fac => (
               <div key={fac.id} className="p-4 bg-white rounded-xl border border-slate-200 text-xs shadow-xs space-y-2">

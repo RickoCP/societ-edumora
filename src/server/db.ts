@@ -352,7 +352,7 @@ export interface BroadcastOutboxItem {
   recipientName: string;
   recipientTarget: string;
   message: string;
-  status: 'SENT' | 'QUEUED' | 'FAILED';
+  status: 'SENT' | 'QUEUED' | 'FAILED' | 'SUPPRESSED';
   sentAt: string;
   deliveryMode?:'GATEWAY'|'DEMO';
   attempts?:number;
@@ -991,6 +991,7 @@ export class RelationalDatabase {
   public examAttempts: ExamAttempt[] = [];
   public announcements: Announcement[] = [];
   public broadcastOutbox: BroadcastOutboxItem[] = [];
+  public workspacePreferences: {id:string;tenantId:string;schoolId:string;userId:string;readIds:string[];channels:{EMAIL:boolean;WHATSAPP:boolean;PUSH:boolean}}[] = [];
   public schoolWebsites: SchoolWebsite[] = [];
   public admissionPeriods: AdmissionPeriod[] = [];
   public admissionApplications: AdmissionApplication[] = [];

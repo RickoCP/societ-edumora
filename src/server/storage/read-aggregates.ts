@@ -24,7 +24,7 @@ export function readAggregate(path:string):ReadonlySet<string>|undefined{
  if(path==='/saas/integrations/status')return new Set([...base,'integrationConnectors']);
  if(path==='/schools'||isDirectSchoolList(path))return new Set(base);
  if(path==='/teacher-portal/me')return new Set([...base,...classes,'subjects','attendanceSessions','attendanceRecords','assessments','courseModules','assignments','examPapers']);
- if(path==='/student-portal/me')return new Set([...base,...classes,'subjects','attendanceRecords','reportCards','walletAccounts','walletTransactions','bookLoans','books','courseModules','assignments','examPapers','examAttempts']);
+ if(path==='/student-portal/me')return new Set([...base,...classes,'subjects','attendanceRecords','reportCards','walletAccounts','walletTransactions','smartCards','bookLoans','books','courseModules','assignments','examPapers','examAttempts']);
  if(path==='/parent-portal/my-children')return new Set([...base,...classes,'invoices','reportCards','walletAccounts','attendanceRecords','parentConferences']);
  const match=path.match(/^\/schools\/[^/]+\/(.+)$/);if(!match)return;
  const normalized=match[1].replace(/^cbt\/exams\/[^/]+\/questions$/,'cbt/exams/:id/questions').replace(/^wallets\/[^/]+\/transactions$/,'wallets/:studentId/transactions');

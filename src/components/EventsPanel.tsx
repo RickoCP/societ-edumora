@@ -231,7 +231,7 @@ export default function EventsPanel({
             const activeCount = eventRegs.filter((r: any) => r.status !== 'CANCELLED').length;
             return (
               <article
-                key={event.id}
+                key={event.id} data-record-id={event.id}
                 className="flex flex-col justify-between space-y-3 rounded-2xl border border-[#e8e3d8] bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#141c28]"
               >
                 <div className="space-y-1.5">

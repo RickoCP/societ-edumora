@@ -19,7 +19,7 @@ export function prepareTenantRehearsal(rows:Snapshot,tenantId:string):Snapshot{
  out.users=(rows.users||[]).filter(x=>members.has(x.id)).map(x=>({...x,isActive:false,passwordHash:'REAUTH_REQUIRED'}));
  const studentIds=new Set(out.students.map(x=>x.id)),guardianIds=new Set(out.guardians.map(x=>x.id));
  out.studentGuardians=(rows.studentGuardians||[]).filter(x=>studentIds.has(x.studentId)&&guardianIds.has(x.guardianId));
- for(const key of ['persistedSessions','identityChallenges','emailJobs','mfaProfiles','ssoBindings','auditLogs','knowledgeChunks','broadcastOutbox','domainClaims','integrationConnectors'])out[key]=[];
+ for(const key of ['persistedSessions','identityChallenges','emailJobs','mfaProfiles','ssoBindings','auditLogs','knowledgeChunks','broadcastOutbox','workspacePreferences','domainClaims','integrationConnectors'])out[key]=[];
  // Do not export pre-existing payment URLs or auto-activate customer subscriptions in a rehearsal.
  out.saasInvoices=[];out.tenantAddons=[];out.mediaAssets=[];
  out.tenants=out.tenants.map(x=>({...x,status:'SUSPENDED'}));out.subscriptions=out.subscriptions.map(x=>({...x,status:'SUSPENDED'}));

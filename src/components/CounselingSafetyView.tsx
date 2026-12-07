@@ -3,6 +3,7 @@ import { Lock, ShieldAlert, HeartPulse, AlertTriangle, CheckCircle2, UserCheck, 
 import { CounselingSafetyHeroEngraving } from './GoldEngravings.tsx';
 
 interface CounselingSafetyViewProps {
+  planModules:string[];
   token: string;
   schoolId: string;
   userRole: string;
@@ -18,7 +19,7 @@ interface CounselingSafetyViewProps {
 }
 
 export default function CounselingSafetyView({
-  token,
+  planModules, token,
   schoolId,
   userRole,
   notify,
@@ -31,7 +32,8 @@ export default function CounselingSafetyView({
   clinicVisits,
   onRefresh,
 }: CounselingSafetyViewProps) {
-  const [activeSection, setActiveSection] = useState<'bk' | 'bullying' | 'emergency' | 'inclusive' | 'uks'>('bk');
+  const availableSections=([{id:'bk',module:'M19'},{id:'bullying',module:'M36'},{id:'emergency',module:'M35'},{id:'inclusive',module:'M37'},{id:'uks',module:'M27'}] as const).filter(x=>planModules.includes(x.module));
+  const [activeSection, setActiveSection] = useState<'bk' | 'bullying' | 'emergency' | 'inclusive' | 'uks'>(availableSections[0]?.id||'bk');
   const [showBullyingModal, setShowBullyingModal] = useState(false);
   const [newBullyingReport, setNewBullyingReport] = useState({
     incidentType: 'VERBAL',
@@ -62,16 +64,16 @@ export default function CounselingSafetyView({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* 1. Academic Institution Masthead Banner */}
-      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-6 sm:p-8 relative overflow-hidden shadow-academic-lg">
+      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-3 sm:p-4 relative overflow-hidden shadow-academic-lg">
         <div className="absolute top-0 right-1/4 w-80 h-80 bg-[#B48228]/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 relative z-10">
           <div className="space-y-1.5 max-w-xl">
             <div className="flex items-center gap-2">
               <span className="w-1.5 h-6 bg-[#B48228] rounded-full inline-block" />
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-white tracking-tight">
+              <h1 className="text-xl sm:text-2xl font-serif font-bold text-white tracking-tight">
                 Bimbingan Konseling &amp; Keselamatan
               </h1>
             </div>
@@ -88,7 +90,7 @@ export default function CounselingSafetyView({
             </div>
           </div>
 
-          <div className="w-full sm:w-80 h-28 lg:h-32 shrink-0 flex items-center justify-center">
+          <div className="hidden lg:flex w-36 h-16 shrink-0 items-center justify-center">
             <CounselingSafetyHeroEngraving className="w-full h-full max-h-32 object-contain" />
           </div>
         </div>
@@ -97,7 +99,7 @@ export default function CounselingSafetyView({
       {/* 2. Section Header & Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3 flex-1 min-w-0">
-          <h2 className="text-xl sm:text-2xl font-serif font-bold text-[#19183F] dark:text-[#FBF8F1] tracking-tight shrink-0">
+          <h2 className="text-lg sm:text-xl font-serif font-bold text-[#19183F] dark:text-[#FBF8F1] tracking-tight shrink-0">
             Layanan Kesejahteraan Siswa
           </h2>
           <div className="h-[1px] bg-[#B48228]/40 flex-1 hidden sm:block" />
@@ -124,7 +126,7 @@ export default function CounselingSafetyView({
       {/* 3. Sub-navigation tabs with Gold Academic styling */}
       <div className="flex flex-wrap items-center gap-2.5 pb-1">
         <button
-          onClick={() => setActiveSection('bk')}
+          hidden={!planModules.includes('M19')} onClick={() => setActiveSection('bk')}
           className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
             activeSection === 'bk'
               ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
@@ -134,7 +136,7 @@ export default function CounselingSafetyView({
           Bimbingan Konseling (M19)
         </button>
         <button
-          onClick={() => setActiveSection('bullying')}
+          hidden={!planModules.includes('M36')} onClick={() => setActiveSection('bullying')}
           className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
             activeSection === 'bullying'
               ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
@@ -144,7 +146,7 @@ export default function CounselingSafetyView({
           Pos Anti-Bullying (M36) ({bullyingReports.length})
         </button>
         <button
-          onClick={() => setActiveSection('emergency')}
+          hidden={!planModules.includes('M35')} onClick={() => setActiveSection('emergency')}
           className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
             activeSection === 'emergency'
               ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
@@ -154,7 +156,7 @@ export default function CounselingSafetyView({
           Kesiapsiagaan Darurat (M35)
         </button>
         <button
-          onClick={() => setActiveSection('inclusive')}
+          hidden={!planModules.includes('M37')} onClick={() => setActiveSection('inclusive')}
           className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
             activeSection === 'inclusive'
               ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
@@ -164,7 +166,7 @@ export default function CounselingSafetyView({
           Pendidikan Inklusi / IEP (M37) ({inclusivePlans.length})
         </button>
         <button
-          onClick={() => setActiveSection('uks')}
+          hidden={!planModules.includes('M27')} onClick={() => setActiveSection('uks')}
           className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
             activeSection === 'uks'
               ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
@@ -177,7 +179,7 @@ export default function CounselingSafetyView({
 
       {/* SECTION 1: BK & Counseling (Strict RBAC & Privacy) */}
       {activeSection === 'bk' && (
-        <div className="space-y-6">
+        <div className="space-y-4">
           {isTeacher ? (
             <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-6 text-center space-y-3">
               <Lock className="w-10 h-10 text-amber-700 mx-auto" />
@@ -190,7 +192,7 @@ export default function CounselingSafetyView({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
               <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
                 <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
                   <div>
@@ -292,7 +294,7 @@ export default function CounselingSafetyView({
 
       {/* SECTION 3: Emergency Management */}
       {activeSection === 'emergency' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {emergencyDrills.map(drill => (
             <div key={drill.id} className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
               <div className="flex items-center justify-between">
@@ -374,7 +376,7 @@ export default function CounselingSafetyView({
 
       {/* SECTION 5: UKS & Health */}
       {activeSection === 'uks' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
           <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <HeartPulse className="w-4 h-4 text-rose-600" />

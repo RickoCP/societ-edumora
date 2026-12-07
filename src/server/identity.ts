@@ -69,7 +69,7 @@ export function attachIdentityRoutes(router:Router,requireAuth:RequestHandler){
  });
  router.post('/saas/invitations',requireAuth,(req,res)=>{
   const a=ctx(req);if(a.role!=='YAYASAN_ADMIN'||!tenantActive(a.tenantId))return deny(res,403,'FORBIDDEN','Admin aktif diperlukan.');
-  const p=z.object({email:emailSchema,schoolId:z.string(),role:z.enum(['SCHOOL_PRINCIPAL','SCHOOL_ADMIN','HOMEROOM_TEACHER','TEACHER','PARENT_GUARDIAN','STUDENT'])}).safeParse(req.body);if(!p.success)return deny(res,400,'INVALID_INPUT','Undangan tidak valid.');
+  const p=z.object({email:emailSchema,schoolId:z.string(),role:z.enum(['SCHOOL_PRINCIPAL','SCHOOL_ADMIN','HOMEROOM_TEACHER','TEACHER','PARENT_GUARDIAN','STUDENT','LIBRARIAN','CANTEEN_OPERATOR','FINANCE_OFFICER'])}).safeParse(req.body);if(!p.success)return deny(res,400,'INVALID_INPUT','Undangan tidak valid.');
   if(!db.schools.some(s=>s.id===p.data.schoolId&&s.tenantId===a.tenantId))return deny(res,403,'FORBIDDEN_SCHOOL','Sekolah tidak valid.');
   if(!demoMode()&&!emailConfigured())return deny(res,503,'EMAIL_NOT_CONFIGURED','Layanan email belum aktif.');
   return res.status(202).json({data:issue(p.data.email,'INVITE',{tenantId:a.tenantId,schoolId:p.data.schoolId,role:p.data.role})});

@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "node tests/run-all-tests.ts && node tests/saas-http.ts"
+    "test": "node tests/ui-navigation.ts && node tests/run-all-tests.ts && node tests/saas-http.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1185.0",

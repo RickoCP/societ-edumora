@@ -132,16 +132,16 @@ export default function HRPayrollView({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* 1. Academic Institution Masthead Banner */}
-      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-6 sm:p-8 relative overflow-hidden shadow-academic-lg">
+      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-3 sm:p-4 relative overflow-hidden shadow-academic-lg">
         <div className="absolute top-0 right-1/4 w-80 h-80 bg-[#B48228]/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 relative z-10">
           <div className="space-y-1.5 max-w-xl">
             <div className="flex items-center gap-2">
               <span className="w-1.5 h-6 bg-[#B48228] rounded-full inline-block" />
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-white tracking-tight">
+              <h1 className="text-xl sm:text-2xl font-serif font-bold text-white tracking-tight">
                 Manajemen SDM &amp; Payroll
               </h1>
             </div>
@@ -158,7 +158,7 @@ export default function HRPayrollView({
             </div>
           </div>
 
-          <div className="w-full sm:w-80 h-28 lg:h-32 shrink-0 flex items-center justify-center">
+          <div className="hidden lg:flex w-36 h-16 shrink-0 items-center justify-center">
             <HRPayrollHeroEngraving className="w-full h-full max-h-32 object-contain" />
           </div>
         </div>
@@ -167,7 +167,7 @@ export default function HRPayrollView({
       {/* 2. Section Header & Controls */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3 flex-1 min-w-0">
-          <h2 className="text-xl sm:text-2xl font-serif font-bold text-[#19183F] dark:text-[#FBF8F1] tracking-tight shrink-0">
+          <h2 className="text-lg sm:text-xl font-serif font-bold text-[#19183F] dark:text-[#FBF8F1] tracking-tight shrink-0">
             Administrasi Ketenagakerjaan
           </h2>
           <div className="h-[1px] bg-[#B48228]/40 flex-1 hidden sm:block" />
@@ -218,7 +218,7 @@ export default function HRPayrollView({
 
       {/* Tab Content: Employees & Staff Attendance */}
       {activeTab === 'employees' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
           <div className="lg:col-span-2 bg-white dark:bg-[#15142E] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] overflow-hidden shadow-xs">
             <div className="px-6 py-4 border-b border-[#EADBCE] dark:border-[#2D2B59] bg-[#FBF8F1] dark:bg-[#100F24] flex items-center justify-between">
               <h3 className="font-serif font-bold text-sm text-[#19183F] dark:text-white">Daftar Pendidik &amp; Tenaga Kependidikan</h3>

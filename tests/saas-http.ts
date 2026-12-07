@@ -33,6 +33,64 @@ try{
  await request('/parent-portal/my-children',403,student);
  const children=await request('/parent-portal/my-children',200,parent);assert(children.children.every((c:any)=>c.child.id==='std_001'));
  const self=await request('/student-portal/me',200,student);assert.equal(self.student.id,'std_001');assert(self.cbtExams.every((e:any)=>!e.token));
+ const ex=db.examPapers.find(e=>e.schoolId==='sch_sd_nusantara')!;
+ const examPath=own+'/cbt/exams/'+ex.id;
+ db.examAttempts=db.examAttempts.filter(a=>a.examPaperId!==ex.id||a.studentId!=='std_001');
+ await request(examPath+'/submit',409,student,{answers:{}});
+ await request(examPath+'/start',401,student,{token:'bad'});
+ await request(examPath+'/start',403,parent,{token:ex.token});
+ const started=await request(examPath+'/start',200,student,{token:ex.token});
+ assert(started.questions.every((q:any)=>!Object.hasOwn(q,'correctOptionIndex')));
+ const question=started.questions[0];
+ await request(examPath+'/save',400,student,{answers:{[question.id]:999}});
+ const saved=await request(examPath+'/save',200,student,{answers:{[question.id]:0}});
+ assert.equal(saved.answers[question.id],0);
+ const resumed=await request(examPath+'/start',200,student,{});
+ assert.equal(resumed.id,started.id);assert.equal(resumed.deadlineAt,started.deadlineAt);
+ const att=db.examAttempts.find(x=>x.id===started.id)!;att.startedAt=new Date(Date.now()-ex.durationMinutes*60000-1000).toISOString();
+ const expired=await request(examPath+'/save',200,student,{answers:{[question.id]:1}});
+ assert(expired.isFinalized);assert.equal(expired.answers[question.id],0);
+ assert.equal((await request(examPath+'/submit',200,student,{answers:{[question.id]:2}})).autoScore,expired.autoScore);
+ const dossier=await request(own+'/students/std_001/dossier',200,parent);assert.equal(dossier.student.id,'std_001');assert.equal(dossier.grades,null);
+ await request(own+'/students/std_002/dossier',404,parent);
+ const inbox=await request(own+'/workspace/inbox',200,student);assert(inbox.entries.every((m:any)=>m.channel==='ANNOUNCEMENT'||m.id.startsWith('broadcast:')));
+ await request(own+'/workspace/inbox',400,student,{readIds:['fake']},'PATCH');
+ await request(own+'/workspace/inbox',200,student,{channels:{EMAIL:false,WHATSAPP:true,PUSH:false},readIds:inbox.entries.slice(0,1).map((x:any)=>x.id)},'PATCH');
+ const prefs=await request(own+'/workspace/inbox',200,student);assert.equal(prefs.preferences.EMAIL,false);
+ const parentPrefs=await request(own+'/workspace/inbox',200,parent);assert.equal(parentPrefs.preferences.EMAIL,true);
+ await request(own+'/library/books',200,student);const loans=await request(own+'/library/my-loans',200,student);assert(loans.every((l:any)=>l.studentId==='std_001'));
+ await request(own+'/library/borrowers',403,student);
+ await request(own+'/library/borrow',403,student,{bookId:'bad',studentId:'std_001'});
+ await request(own+'/canteen/items',200,student);assert.equal((await request(own+'/canteen/me',200,student)).studentId,'std_001');
+ await request(own+'/canteen/order',403,student,{studentId:'std_002',items:[],paymentMethod:'WALLET'});
+ const assess=db.assessments.find(x=>x.schoolId==='sch_sd_nusantara'&&x.classroomId===ex.classroomId)!;
+ const oldGrade=db.gradeEntries.find(g=>g.studentId==='std_001'&&g.assessmentId===assess.id)?.score;
+ await request(own+'/grades/bulk',400,a,{classroomId:ex.classroomId,rows:[{studentId:'std_001',assessmentId:assess.id,score:1},{studentId:'missing',assessmentId:assess.id,score:1}]});
+ assert.equal(db.gradeEntries.find(g=>g.studentId==='std_001'&&g.assessmentId===assess.id)?.score,oldGrade);
+ await request(own+'/grades/bulk',200,a,{classroomId:ex.classroomId,rows:[{studentId:'std_001',assessmentId:assess.id,score:1}]});
+ await request(own+'/grades/bulk',403,parent,{classroomId:ex.classroomId,rows:[{studentId:'std_001',assessmentId:assess.id,score:2}]});
+ const wallet=db.walletAccounts.find(w=>w.schoolId==='sch_sd_nusantara'&&w.studentId==='std_001')!;
+ wallet.dailySpendingLimit=100000;
+ const product=db.canteenItems.find(x=>x.schoolId==='sch_sd_nusantara'&&x.isAvailable)!;
+ const stock=product.stock,balance=wallet.balance;
+ const orderPayload={studentId:'std_001',items:[{itemId:product.id,qty:1,price:1,name:'fake'}],paymentMethod:'WALLET',idempotencyKey:'test-order-unique-1234'};
+ const order=await request(own+'/canteen/order',201,student,orderPayload);
+ assert.equal(order.items[0].price,product.price);assert.equal(order.items[0].name,product.name);
+ const retry=await request(own+'/canteen/order',200,student,orderPayload);
+ assert.equal(retry.id,order.id);assert.equal(product.stock,stock-1);assert.equal(wallet.balance,balance-product.price);
+ await request(own+'/canteen/order',409,student,{...orderPayload,items:[{itemId:product.id,qty:2}]});
+ wallet.dailySpendingLimit=0;await request(own+'/canteen/order',400,student,{...orderPayload,idempotencyKey:'test-limit-unique-4567'});
+ // Role-scoped synthetic memberships.
+ for(const role of ['LIBRARIAN','CANTEEN_OPERATOR','FINANCE_OFFICER']){
+  const userId='user-test-'+role;const email=role.toLowerCase()+'@test.example';
+  db.users.push({id:userId,email,name:role,passwordHash:db.hashPassword('password123'),isActive:true,createdAt:new Date().toISOString()});
+  db.memberships.push({id:'member-'+role,userId,tenantId:'tnt_yayasan_nusantara',schoolId:'sch_sd_nusantara',role,status:'ACTIVE',createdAt:new Date().toISOString()});
+  const session=await login(email);
+  await request(own+'/audit-logs',403,session);await request(other+'/students',403,session);
+  if(role==='LIBRARIAN'){await request(own+'/library/borrowers',200,session);await request(own+'/invoices',403,session);}
+  if(role==='CANTEEN_OPERATOR'){await request(own+'/canteen/items',200,session);await request(own+'/library/books',403,session);}
+  if(role==='FINANCE_OFFICER'){await request(own+'/invoices',200,session);await request(own+'/students',200,session);await request(own+'/students/std_001/dossier',403,session);}
+ }
  const parentPlan=db.plans.find(p=>p.code===db.tenants.find(t=>t.id==='tnt_yayasan_nusantara')?.tier)!;
  const originalModules=[...parentPlan.modules];parentPlan.modules=originalModules.filter(m=>!['M12','M14','M21'].includes(m));
  await request('/parent-portal/my-children',403,parent);

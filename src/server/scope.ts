@@ -32,7 +32,7 @@ export function ownsStudent(auth:AuthContext,studentId:string) {
  if(auth.role==='PARENT_GUARDIAN')return db.guardians.some(g=>g.userId===auth.user.id&&g.tenantId===auth.tenantId&&db.studentGuardians.some(l=>l.guardianId===g.id&&l.studentId===studentId));
  return false;
 }
-export const schoolModulePolicy:Readonly<Record<string,string>>={overview:'M04',students:'M05',attendance:'M07',invoices:'M11','audit-logs':'M46',subjects:'M04',classrooms:'M04',timetables:'M06',assessments:'M08',grades:'M08','report-cards':'M08',lms:'M09',cbt:'M10',announcements:'M20',broadcasts:'M20',website:'M24',admissions:'M15',wallets:'M12',canteen:'M13','smart-cards':'M14',hr:'M16',library:'M17',assets:'M18',counseling:'M19',transport:'M26',health:'M27',scholarships:'M40',cooperative:'M41',facilities:'M42',documents:'M45',media:'M45',events:'M25',emergency:'M35',wellbeing:'M36',inclusive:'M37',accreditation:'M43',budget:'M44',analytics:'M28',knowledge:'M47',automation:'M30',adaptive:'M31',portfolio:'M32',pbl:'M33',training:'M34','parent-conferences':'M38',alumni:'M39','early-warning':'M48','offline-sync':'M49',integrations:'M50'};
+export const schoolModulePolicy:Readonly<Record<string,string>>={workspace:'M20',overview:'M04',students:'M05',attendance:'M07',invoices:'M11','audit-logs':'M46',subjects:'M04',classrooms:'M04',timetables:'M06',assessments:'M08',grades:'M08','report-cards':'M08',lms:'M09',cbt:'M10',announcements:'M20',broadcasts:'M20',website:'M24',admissions:'M15',wallets:'M12',canteen:'M13','smart-cards':'M14',hr:'M16',library:'M17',assets:'M18',counseling:'M19',transport:'M26',health:'M27',scholarships:'M40',cooperative:'M41',facilities:'M42',documents:'M45',media:'M45',events:'M25',emergency:'M35',wellbeing:'M36',inclusive:'M37',accreditation:'M43',budget:'M44',analytics:'M28',knowledge:'M47',automation:'M30',adaptive:'M31',portfolio:'M32',pbl:'M33',training:'M34','parent-conferences':'M38',alumni:'M39','early-warning':'M48','offline-sync':'M49',integrations:'M50'};
 const collectionNames:Record<string,keyof typeof db>={classroomId:'classrooms',studentId:'students',subjectId:'subjects',academicYearId:'academicYears',teacherId:'users',sessionId:'attendanceSessions',assessmentId:'assessments',employeeId:'employees',bookId:'books',loanId:'bookLoans',facilityId:'facilityRooms',periodId:'admissionPeriods',invoiceId:'invoices',connectorId:'integrationConnectors',itemId:'canteenItems'};
 const objectCollections:Record<string,keyof typeof db>={'invoices':'invoices','report-cards':'reportCards','cbt':'examPapers','admissions':'admissionApplications','smart-cards':'smartCards','hr':'leaveRequests','parent-conferences':'parentConferences'};
 export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
@@ -55,10 +55,16 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
   const teacherRead=['overview','subjects','classrooms','timetables','announcements','lms','students','attendance','assessments','grades','report-cards','cbt'].includes(segment)&&req.method==='GET';
   const teacherWrite=['attendance','assessments','grades','lms'].includes(segment)&&req.method==='POST';
   const ownRead=['students','invoices','report-cards'].includes(segment)&&req.method==='GET'&&['PARENT_GUARDIAN','STUDENT'].includes(auth.role);
+  const parentInfo=auth.role==='PARENT_GUARDIAN'&&segment==='announcements'&&req.method==='GET';
   const learnerRead=auth.role==='STUDENT'&&['lms','timetables','cbt','announcements'].includes(segment)&&req.method==='GET';
-  const learner=auth.role==='STUDENT'&&segment==='cbt'&&/\/(questions|submit)$/.test(path);
+  const learner=auth.role==='STUDENT'&&segment==='cbt'&&/\/(start|save|submit)$/.test(path);
   const eventLearner=segment==='events'&&['STUDENT','PARENT_GUARDIAN'].includes(auth.role)&&(req.method==='GET'||req.method==='POST'&&path.endsWith('/register')||req.method==='PATCH'&&/\/registrations\/[^/]+$/.test(path));
-  if(!admin&&!eventLearner&&!(teacher&&(teacherRead||teacherWrite))&&!learner&&!ownRead&&!learnerRead){deny(res,403,'FORBIDDEN_ROLE','Hak akses tidak mencukupi.');return false;}
+  const inbox=segment==='workspace'&&/\/workspace\/inbox$/.test(path)&&['GET','PATCH'].includes(req.method);
+  const finance=auth.role==='FINANCE_OFFICER'&&(segment==='invoices'&&path.endsWith('/invoices')&&['GET','POST'].includes(req.method)||segment==='students'&&path.endsWith('/students')&&req.method==='GET');
+  const librarian=auth.role==='LIBRARIAN'&&segment==='library';
+  const canteen=auth.role==='CANTEEN_OPERATOR'&&(segment==='canteen'||segment==='wallets'&&req.method==='GET'&&path.endsWith('/wallets'));
+  const learnerServices=auth.role==='STUDENT'&&(segment==='library'&&req.method==='GET'&&(/\/library\/(books|my-loans)$/.test(path))||segment==='canteen'&&(req.method==='GET'&&/\/canteen\/(items|me)$/.test(path)||req.method==='POST'&&path.endsWith('/order')));
+  if(!admin&&!finance&&!parentInfo&&!inbox&&!librarian&&!canteen&&!learnerServices&&!eventLearner&&!(teacher&&(teacherRead||teacherWrite))&&!learner&&!ownRead&&!learnerRead){deny(res,403,'FORBIDDEN_ROLE','Hak akses tidak mencukupi.');return false;}
   const inScope=(row:any)=>row&&row.tenantId===auth.tenantId&&row.schoolId===schoolId;
   for(const [key,collection] of Object.entries(collectionNames)){
    const value=req.params[key]??req.body?.[key];
@@ -79,7 +85,7 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
    const student=db.students.find(x=>x.id===req.body.studentId),session=db.attendanceSessions.find(x=>x.id===req.body.sessionId);
    if(!student||student.status!=='ACTIVE'||!session||student.classroomId!==session.classroomId||session.isClosed){deny(res,400,'INVALID_ATTENDANCE','Siswa atau sesi tidak valid.');return false;}
   }
-  if(segment==='grades'&&req.method==='POST'){
+  if(segment==='grades'&&req.method==='POST'&&!path.endsWith('/bulk')){
    const student=db.students.find(x=>x.id===req.body?.studentId),assessment=db.assessments.find(x=>x.id===req.body?.assessmentId);
    if(!student||!assessment||student.classroomId!==assessment.classroomId||typeof req.body?.score!=='number'||!Number.isFinite(req.body.score)||req.body.score<0||req.body.score>assessment.maxScore){deny(res,400,'INVALID_GRADE','Nilai atau kelas tidak valid.');return false;}
   }
@@ -89,7 +95,7 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
   if(learner){
    const student=db.students.find(s=>s.userId===auth.user.id&&inScope(s));
    const exam=db.examPapers.find(e=>e.id===id&&inScope(e));
-   if(!student||!exam||!exam.isActive||student.classroomId!==exam.classroomId||(req.body?.studentId&&req.body.studentId!==student.id)){deny(res,403,'FORBIDDEN_EXAM','Ujian tidak tersedia.');return false;}
+   if(!student||!exam||student.status!=='ACTIVE'||student.classroomId!==exam.classroomId||(req.body?.studentId&&req.body.studentId!==student.id)){deny(res,403,'FORBIDDEN_EXAM','Ujian tidak tersedia.');return false;}
   }
   if(req.method==='POST'&&(segment==='students'||path.endsWith('/enroll'))){
    if(db.students.filter(s=>s.tenantId===auth.tenantId&&s.status==='ACTIVE').length>=planFor(auth.tenantId).maxStudents){deny(res,409,'QUOTA_EXCEEDED','Kuota siswa habis.');return false;}

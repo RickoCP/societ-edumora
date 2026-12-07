@@ -1,3 +1,5 @@
+import {attachWorkspaceRoutes} from './workspace.ts';
+import {attachCbtRoutes} from './cbt.ts';
 import {schoolAnalytics} from './analytics.ts';
 import {recordAiUsage,monthlyAiUsage,usageReservation} from './ai-usage.ts';
 import {notificationConfig} from './notifications.ts';
@@ -325,6 +327,7 @@ apiRouter.get('/schools/:schoolId/students', requireAuth, (req: Request, res: Re
     students = students.filter(st => st.userId === auth.user.id);
   }
 
+  if(auth.role==='FINANCE_OFFICER')return res.json({data:students.map(({id,fullName,nis,status})=>({id,fullName,nis,status}))});
   const enriched = students.map(st => {
     const cls = db.classrooms.find(c => c.id === st.classroomId);
     return {
@@ -1184,7 +1187,8 @@ apiRouter.get('/schools/:schoolId/cbt/exams', requireAuth, (req: Request, res: R
       subjectName: sub?.name,
       classroomName: cls?.name,
       questionsCount: e.questionIds.length,
-      attemptsCount: attempts.length,
+      attemptsCount: auth.role==='STUDENT'?attempts.filter(a=>ownsStudent(auth,a.studentId)&&a.isFinalized).length:attempts.filter(a=>a.isFinalized).length,
+      myAttempt: auth.role==='STUDENT'?attempts.find(a=>ownsStudent(auth,a.studentId))?.isFinalized?'FINALIZED':attempts.some(a=>ownsStudent(auth,a.studentId))?'IN_PROGRESS':null:undefined,
     };
   });
   return res.json({ data: enriched });
@@ -1194,6 +1198,7 @@ apiRouter.get('/schools/:schoolId/cbt/exams/:id/questions', requireAuth, (req: R
   const auth = (req as any).auth;
   const { schoolId, id } = req.params;
   const { token } = req.query;
+  if(auth.role==='STUDENT')return deny(res,405,'START_REQUIRED','Gunakan endpoint mulai ujian.');
 
   const exam = db.examPapers.find(e => e.id === id && e.schoolId === schoolId && e.tenantId === auth.tenantId);
   if (!exam) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Jadwal ujian tidak ditemukan.' } });
@@ -1216,73 +1221,8 @@ apiRouter.get('/schools/:schoolId/cbt/exams/:id/questions', requireAuth, (req: R
   return res.json({ data: { exam: {...exam,token:undefined}, questions: examQuestions } });
 });
 
-apiRouter.post('/schools/:schoolId/cbt/exams/:id/submit', requireAuth, (req: Request, res: Response) => {
-  const auth = (req as any).auth;
-  const { schoolId, id } = req.params;
-  const { studentId, answers, token: examToken } = req.body;
-
-  const exam = db.examPapers.find(e => e.id === id && e.schoolId === schoolId && e.tenantId === auth.tenantId);
-  if (!exam) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Ujian tidak ditemukan.' } });
-  if(!answers||typeof answers!=='object'||Array.isArray(answers)||Object.keys(answers).length>exam.questionIds.length||Object.entries(answers).some(([q,v])=>!exam.questionIds.includes(q)||!Number.isInteger(v)||Number(v)<0||Number(v)>20))return deny(res,400,'INVALID_ANSWERS','Jawaban tidak valid.');
-
-  if(!exam.isActive||examToken!==exam.token)return deny(res,401,'INVALID_EXAM_TOKEN','Token ujian tidak valid.');
-  const targetStudentId = studentId || db.students.find(s => s.userId === auth.user.id && s.schoolId===schoolId)?.id;
-  if (!targetStudentId) {
-    return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Identitas siswa diperlukan.' } });
-  }
-
-  if(!db.students.some(s=>s.id===targetStudentId&&s.schoolId===schoolId&&s.classroomId===exam.classroomId&&s.tenantId===auth.tenantId))return deny(res,403,'FORBIDDEN_EXAM','Identitas siswa tidak sesuai kelas ujian.');
-  // Idempotency: Prevent duplicate exam submission
-  const existingAttempt = db.examAttempts.find(a => a.examPaperId === id && a.studentId === targetStudentId);
-  if (existingAttempt) {
-    return res.json({ data: existingAttempt, message: 'Ujian sudah disubmit sebelumnya (idempotent).' });
-  }
-
-  // Server-Authoritative Auto-Score Calculation:
-  let totalScore = 0;
-  let maxPossible = 0;
-
-  for (const qId of exam.questionIds) {
-    const question = db.questions.find(q => q.id === qId&&q.tenantId===auth.tenantId&&q.schoolId===schoolId);
-    if (question) {
-      maxPossible += question.scoreWeight;
-      const submittedOption = answers?.[qId];
-      if (submittedOption !== undefined && Number(submittedOption) === question.correctOptionIndex) {
-        totalScore += question.scoreWeight;
-      }
-    }
-  }
-
-  const percentage = maxPossible > 0 ? Math.round((totalScore / maxPossible) * 100) : 0;
-
-  const newAttempt = {
-    id: `attm_${crypto.randomUUID()}`,
-    tenantId: auth.tenantId,
-    schoolId,
-    examPaperId: id,
-    studentId: targetStudentId,
-    startedAt: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
-    submittedAt: new Date().toISOString(),
-    answers: answers || {},
-    autoScore: percentage,
-    isFinalized: true,
-  };
-
-  db.examAttempts.push(newAttempt);
-
-  db.addAuditLog({
-    tenantId: auth.tenantId,
-    schoolId,
-    userId: auth.user.id,
-    userName: auth.user.name,
-    action: 'CBT_EXAM_SUBMITTED',
-    resource: 'exam_attempt',
-    resourceId: newAttempt.id,
-    details: { examTitle: exam.title, autoScore: percentage, studentId: targetStudentId },
-  });
-
-  return res.status(201).json({ data: newAttempt });
-});
+attachCbtRoutes(apiRouter,requireAuth);
+attachWorkspaceRoutes(apiRouter,requireAuth);
 
 // -------------------------------------------------------------
 // 13. COMMUNICATION CENTER & ANNOUNCEMENTS (M20)
@@ -1740,6 +1680,7 @@ apiRouter.get('/schools/:schoolId/wallets', requireAuth, (req: Request, res: Res
   if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
 
   const wallets = db.walletAccounts.filter(w => w.schoolId === schoolId);
+  if(auth.role==='CANTEEN_OPERATOR')return res.json({data:wallets.map(w=>({studentId:w.studentId,studentName:db.students.find(s=>s.id===w.studentId&&s.tenantId===auth.tenantId&&s.schoolId===schoolId)?.fullName}))});
   const enriched = wallets.map(w => {
     const student = db.students.find(s => s.id === w.studentId);
     return { ...w, studentName: student?.fullName, nis: student?.nis };
@@ -1849,23 +1790,36 @@ apiRouter.post('/schools/:schoolId/canteen/order', requireAuth, (req: Request, r
   const auth = (req as any).auth;
   const { schoolId } = req.params;
   const { studentId, items, paymentMethod } = req.body;
+  if(!["WALLET","CASH"].includes(paymentMethod)||!db.students.some(s=>s.id===studentId&&s.tenantId===auth.tenantId&&s.schoolId===schoolId&&s.status==='ACTIVE')||(auth.role==='STUDENT'&&(!ownsStudent(auth,studentId)||paymentMethod!=='WALLET'))||(paymentMethod==='WALLET'&&!planFor(auth.tenantId).modules.includes('M12')))return deny(res,403,'INVALID_ORDER','Pembelian tidak diizinkan.');
 
-  if (!Array.isArray(items) || !items.length || items.length>100 || items.some((it:any)=>!Number.isSafeInteger(it.qty)||it.qty<=0) || new Set(items.map((it:any)=>it.itemId)).size!==items.length) {
+  if (!Array.isArray(items) || !items.length || items.length>100 || items.some((it:any)=>!it||typeof it.itemId!=='string'||!Number.isSafeInteger(it.qty)||it.qty<=0) || new Set(items.map((it:any)=>it.itemId)).size!==items.length) {
     return res.status(400).json({ error: { code: 'INVALID_ORDER', message: 'Daftar item pesanan kosong.' } });
   }
 
+  const key=req.body.idempotencyKey;
+  if(auth.role==='STUDENT'&&(typeof key!=='string'||!/^[-A-Za-z0-9_]{16,80}$/.test(key)))return deny(res,400,'IDEMPOTENCY_REQUIRED','Kunci transaksi diperlukan.');
+  const orderId=typeof key==='string'&&/^[-A-Za-z0-9_]{16,80}$/.test(key)?'cord_'+crypto.createHash('sha256').update(JSON.stringify([auth.tenantId,schoolId,studentId,key])).digest('hex'):'cord_'+crypto.randomUUID();
+  const prior=db.canteenOrders.find(o=>o.id===orderId&&o.tenantId===auth.tenantId&&o.schoolId===schoolId&&o.studentId===studentId);
+  if(prior){if(prior.paymentMethod!==paymentMethod||JSON.stringify(prior.items.map(({itemId,qty})=>({itemId,qty})))!==JSON.stringify(items.map(({itemId,qty}:any)=>({itemId,qty}))))return deny(res,409,'IDEMPOTENCY_CONFLICT','Kunci transaksi telah digunakan.');return res.json({data:prior});}
+  const trustedItems:{itemId:string;name:string;qty:number;price:number}[]=[];
   let total = 0;
   for (const it of items) {
     const item = db.canteenItems.find(i => i.id === it.itemId && i.schoolId === schoolId);
     if (!item) return res.status(404).json({ error: { code: 'ITEM_NOT_FOUND', message: `Item tidak ditemukan.` } });
-    if (item.stock < it.qty) {
+    if (!item.isAvailable || item.stock < it.qty) {
       return res.status(400).json({ error: { code: 'OUT_OF_STOCK', message: `Stok ${item.name} tidak mencukupi (sisa ${item.stock}).` } });
     }
-    total += item.price * it.qty;
+    total += item.price * it.qty;trustedItems.push({itemId:item.id,name:item.name,qty:it.qty,price:item.price});
   }
 
+  if(!Number.isSafeInteger(total)||total<=0)return deny(res,400,'INVALID_TOTAL','Total transaksi tidak valid.');
   if (paymentMethod === 'WALLET') {
-    const debitRes = db.debitStudentWallet(schoolId, studentId, total, 'Pembelian Kantin Sehat', `CANTEEN-${Date.now()}`);
+    const wallet=db.walletAccounts.find(w=>w.schoolId===schoolId&&w.tenantId===auth.tenantId&&w.studentId===studentId);
+    const day=(date:string|number)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(date));
+    const today=day(Date.now());
+    const spent=db.walletTransactions.filter(w=>w.tenantId===auth.tenantId&&w.schoolId===schoolId&&w.studentId===studentId&&w.type==='PAYMENT'&&Number.isFinite(Date.parse(w.createdAt))&&day(w.createdAt)===today).reduce((sum,w)=>sum+w.amount,0);
+    if(wallet&&spent+total>wallet.dailySpendingLimit)return deny(res,400,'DAILY_LIMIT','Batas belanja harian tercapai.');
+    const debitRes = db.debitStudentWallet(schoolId, studentId, total, 'Pembelian Kantin Sehat', orderId);
     if (!debitRes.success) {
       return res.status(400).json({ error: { code: 'PAYMENT_FAILED', message: debitRes.error } });
     }
@@ -1878,11 +1832,11 @@ apiRouter.post('/schools/:schoolId/canteen/order', requireAuth, (req: Request, r
   }
 
   const order = {
-    id: `cord_${crypto.randomUUID()}`,
+    id: orderId,
     tenantId: auth.tenantId,
     schoolId,
     studentId,
-    items,
+    items:trustedItems,
     totalAmount: total,
     paymentMethod,
     paymentStatus: 'PAID' as const,
@@ -2129,6 +2083,7 @@ apiRouter.delete('/schools/:schoolId/library/books/:id', requireAuth, (req: Requ
 apiRouter.post('/schools/:schoolId/library/borrow', requireAuth, (req: Request, res: Response) => {
   const { schoolId } = req.params;
   const { bookId, studentId, durationDays } = req.body;
+  if(!bookId||!studentId||durationDays!==undefined&&(!Number.isInteger(durationDays)||durationDays<1||durationDays>30))return deny(res,400,'INVALID_LOAN','Peminjaman tidak valid.');
 
   const result = db.borrowBook(schoolId, bookId, studentId, durationDays || 7);
   if (!result.success) {
