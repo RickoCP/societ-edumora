@@ -5,6 +5,17 @@ import type {Router,RequestHandler} from 'express';
 import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
 
+export const messages=(a:AuthContext,schoolId:string)=>{
+  const audience=a.role==='STUDENT'?'STUDENTS':a.role==='PARENT_GUARDIAN'?'PARENTS':['TEACHER','HOMEROOM_TEACHER'].includes(a.role)?'TEACHERS':'ALL';
+  const same=(r:{tenantId:string;schoolId:string})=>r.tenantId===a.tenantId&&r.schoolId===schoolId;
+  return [...db.announcements.filter(r=>same(r)&&(r.targetRole==='ALL'||r.targetRole===audience)).map(r=>({id:'announcement:'+r.id,title:r.title,body:r.content,date:r.publishedAt,channel:'ANNOUNCEMENT'})),
+   ...db.broadcastOutbox.filter(r=>same(r)&&r.recipientTarget===a.user.id).map(r=>({id:'broadcast:'+r.id,title:'Pesan sekolah',body:r.message,date:r.sentAt||'',channel:r.channel}))].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,200);
+ };
+export const getPref=(a:AuthContext,schoolId:string)=>db.workspacePreferences.find(p=>p.tenantId===a.tenantId&&p.schoolId===schoolId&&p.userId===a.user.id);
+export function inboxSnapshot(a:AuthContext,schoolId:string){
+ const pref=getPref(a,schoolId);
+ return {entries:messages(a,schoolId).map(m=>({...m,read:pref?.readIds.includes(m.id)||false})),preferences:pref?.channels||{EMAIL:true,WHATSAPP:true,PUSH:true}};
+}
 export function attachWorkspaceRoutes(router:Router,auth:RequestHandler){
  router.post('/schools/:schoolId/grades/bulk',auth,(req,res)=>{
   const a=(req as any).auth as AuthContext;const schoolId=req.params.schoolId;
@@ -45,17 +56,8 @@ export function attachWorkspaceRoutes(router:Router,auth:RequestHandler){
   };
   return res.json({data});
  });
- const messages=(a:AuthContext,schoolId:string)=>{
-  const audience=a.role==='STUDENT'?'STUDENTS':a.role==='PARENT_GUARDIAN'?'PARENTS':['TEACHER','HOMEROOM_TEACHER'].includes(a.role)?'TEACHERS':'ALL';
-  const same=(r:{tenantId:string;schoolId:string})=>r.tenantId===a.tenantId&&r.schoolId===schoolId;
-  return [...db.announcements.filter(r=>same(r)&&(r.targetRole==='ALL'||r.targetRole===audience)).map(r=>({id:'announcement:'+r.id,title:r.title,body:r.content,date:r.publishedAt,channel:'ANNOUNCEMENT'})),
-   ...db.broadcastOutbox.filter(r=>same(r)&&r.recipientTarget===a.user.id).map(r=>({id:'broadcast:'+r.id,title:'Pesan sekolah',body:r.message,date:r.sentAt||'',channel:r.channel}))].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,200);
- };
- const getPref=(a:AuthContext,schoolId:string)=>db.workspacePreferences.find(p=>p.tenantId===a.tenantId&&p.schoolId===schoolId&&p.userId===a.user.id);
  router.get('/schools/:schoolId/workspace/inbox',auth,(req,res)=>{
-  const a=(req as any).auth as AuthContext;const pref=getPref(a,req.params.schoolId);
-  const entries=messages(a,req.params.schoolId).map(m=>({...m,read:pref?.readIds.includes(m.id)||false}));
-  res.json({data:{entries,preferences:pref?.channels||{EMAIL:true,WHATSAPP:true,PUSH:true}}});
+  res.json({data:inboxSnapshot((req as any).auth,req.params.schoolId)});
  });
  router.patch('/schools/:schoolId/workspace/inbox',auth,(req,res)=>{
   const a=(req as any).auth as AuthContext;const schoolId=req.params.schoolId;

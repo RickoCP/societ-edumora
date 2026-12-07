@@ -1,7 +1,8 @@
+const DataTools=lazy(()=>import('./components/DataTools.tsx'));
 const WeeklySchedule=lazy(()=>import('./components/AcademicWorkspace.tsx').then(m=>({default:m.WeeklySchedule})));
 const GradeMatrix=lazy(()=>import('./components/AcademicWorkspace.tsx').then(m=>({default:m.GradeMatrix})));
 const Inbox=lazy(()=>import('./components/WorkspacePanels.tsx').then(m=>({default:m.Inbox})));
-const StudentDossier=lazy(()=>import('./components/WorkspacePanels.tsx').then(m=>({default:m.StudentDossier})));
+const StudentDetailDialog=lazy(()=>import('./components/StudentDetailDialog.tsx'));
 const ServiceWorkspace=lazy(()=>import('./components/WorkspacePanels.tsx').then(m=>({default:m.ServiceWorkspace})));
 const AnalyticsPanel=lazy(()=>import('./components/AnalyticsPanel.tsx'));
 import {openVault,vaultScope,type OfflineItem} from './lib/offline-vault.ts';
@@ -1811,6 +1812,7 @@ export default function App() {
             {/* VIEW 1: OVERVIEW & DASHBOARD (MODERN ACADEMIC INSTITUTIONAL COCKPIT) */}
             {entitled(currentTab) && currentTab === 'overview' && (
               <div className="space-y-6">
+                {activeContext?.schoolId&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','LIBRARIAN','CANTEEN_OPERATOR','FINANCE_OFFICER'].includes(activeContext.role)&&<DataTools key={activeContext.schoolId+activeContext.role} token={token} schoolId={activeContext.schoolId}/>}
                 {activeContext?.schoolId&&planModules?.includes('M28')&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<AnalyticsPanel key={activeContext.schoolId} token={token} schoolId={activeContext.schoolId}/>}
                 {planModules?.includes('M23')&&['TEACHER','HOMEROOM_TEACHER'].includes(activeContext?.role||'')&&<TeacherPortalPanel token={token}/>}
                 {teachers.includes(activeContext?.role||'')?<section className="space-y-3"><h1 className="text-xl font-semibold">Aktivitas mengajar</h1><div className="grid grid-cols-2 gap-2">{ALL_NAV_ITEMS.filter(i=>['attendance','lms','grading','timetables','cbt','portals'].includes(i.id)&&entitled(i.id)).map(i=><button className="rounded-lg border p-3 flex items-center gap-2 text-sm" key={i.id} onClick={()=>setCurrentTab(i.id)}><i.icon className="w-5 h-5"/>{i.label}</button>)}</div></section>:<>
@@ -2514,7 +2516,7 @@ export default function App() {
 
                 <label className="block text-sm">Hari<select className="ml-2 border rounded-lg p-2" value={scheduleDay} onChange={e=>setScheduleDay(e.target.value)}><option value="">Semua hari</option>{[...new Set(timetables.map(x=>x.dayOfWeek))].map(d=><option key={d}>{d}</option>)}</select></label>
                 <div className="sm:hidden grid gap-2">{timetables.filter(t=>!scheduleDay||t.dayOfWeek===scheduleDay).map(t=><article key={t.id} className="border rounded-lg bg-white dark:bg-slate-900 p-3"><p className="text-xs text-stone-500">{t.dayOfWeek} · {t.startTime}–{t.endTime}</p><h2 className="text-sm font-semibold">{t.subjectName}</h2><p className="text-xs">{t.classroomName} · {t.roomName} · {t.teacherName}</p></article>)}</div>
-                <WeeklySchedule slots={timetables}/>
+                <WeeklySchedule slots={timetables} token={token} schoolId={activeContext?.schoolId||''} canEdit={['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext?.role||'')}/>
                 <div className="hidden sm:block bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-x-auto shadow-xs">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
@@ -2887,7 +2889,7 @@ export default function App() {
 
             {/* VIEW: CANTEEN & WALLET (M12, M13, M14) */}
             {entitled(currentTab) && currentTab === 'canteen_wallet' && (
-              ['STUDENT','LIBRARIAN','CANTEEN_OPERATOR'].includes(activeContext?.role||'') && activeContext?.schoolId ? <ServiceWorkspace key={token+':'+activeContext.schoolId+':canteen:'+activeContext.role} token={token} schoolId={activeContext.schoolId} role={activeContext.role} kind="canteen" modules={planModules||[]} demo={demo}/> : <CanteenWalletView planModules={planModules||[]} key={activeContext?.schoolId}
+              ['STUDENT','CANTEEN_OPERATOR'].includes(activeContext?.role||'') && activeContext?.schoolId ? <ServiceWorkspace key={token+':'+activeContext.schoolId+':canteen:'+activeContext.role} token={token} schoolId={activeContext.schoolId} role={activeContext.role} kind="canteen" modules={planModules||[]} demo={demo}/> : <CanteenWalletView planModules={planModules||[]} key={activeContext?.schoolId}
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
@@ -2898,6 +2900,8 @@ export default function App() {
                 onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
               />
             )}
+
+            {entitled(currentTab)&&currentTab==='canteen_wallet'&&!demo&&activeContext?.schoolId&&planModules?.includes('M13')&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<ServiceWorkspace token={token} schoolId={activeContext.schoolId} role="CANTEEN_OPERATOR" kind="canteen" modules={planModules||[]} demo={false}/>}
 
             {/* VIEW: HR & PAYROLL (M16) */}
             {entitled(currentTab) && currentTab === 'hr_payroll' && (
@@ -2981,7 +2985,7 @@ export default function App() {
         )}
       </Suspense></main>
 
-      {detailStudent&&entitled('students')&&currentTab==='students'&&<div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-3" role="dialog" aria-modal="true" aria-label="Detail siswa"><section className="bg-white dark:bg-slate-900 rounded-xl p-4 max-w-md w-full space-y-3"><div className="flex justify-between items-start gap-2"><h2 className="text-xl font-semibold">{detailStudent.fullName}</h2><button aria-label="Tutup detail siswa" className="touch-target" onClick={()=>setDetailStudent(null)}><X className="w-5 h-5"/></button></div><dl className="grid grid-cols-2 gap-3 text-sm"><div><dt className="text-xs text-stone-500">NIS</dt><dd>{detailStudent.nis}</dd></div><div><dt className="text-xs text-stone-500">NISN</dt><dd>{detailStudent.nisn||'—'}</dd></div><div><dt className="text-xs text-stone-500">Rombel</dt><dd>{detailStudent.classroomName||'—'}</dd></div><div><dt className="text-xs text-stone-500">Status</dt><dd>{detailStudent.status}</dd></div></dl>{activeContext?.schoolId&&<Suspense fallback={<p>Memuat riwayat…</p>}><StudentDossier token={token} schoolId={activeContext.schoolId} studentId={detailStudent.id}/></Suspense>}<div className="flex flex-wrap gap-2">{(['attendance','grading','finance'] as TabId[]).filter(t=>entitled(t)).map(t=><button className="border rounded-lg p-2 text-sm" key={t} onClick={()=>{setDetailStudent(null);setCurrentTab(t);}}>{ALL_NAV_ITEMS.find(i=>i.id===t)?.label}</button>)}</div></section></div>}
+      {detailStudent&&entitled('students')&&currentTab==='students'&&<Suspense fallback={null}><StudentDetailDialog student={detailStudent} token={token} schoolId={activeContext?.schoolId||''} onClose={()=>setDetailStudent(null)} links={(['attendance','grading','finance'] as TabId[]).filter(t=>entitled(t)).map(t=>({id:t,label:ALL_NAV_ITEMS.find(i=>i.id===t)?.label||t,onClick:()=>{setDetailStudent(null);setCurrentTab(t);}}))}/></Suspense>}
       {showNewInvoiceModal&&entitled('finance')&&<div role="dialog" aria-modal="true" aria-label="Terbitkan tagihan" className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-3"><form onSubmit={handleCreateInvoice} className="max-w-md w-full bg-white dark:bg-slate-900 rounded-xl border p-4 space-y-3"><h2 className="text-lg font-semibold">Terbitkan tagihan baru</h2><label className="block text-sm">Siswa<select className="block w-full border rounded-lg p-2" required value={newInvoiceForm.studentId} onChange={e=>setNewInvoiceForm(f=>({...f,studentId:e.target.value}))}><option value="">Pilih siswa</option>{students.filter(x=>x.status==='ACTIVE').map(x=><option key={x.id} value={x.id}>{x.fullName}</option>)}</select></label><label className="block text-sm">Judul<input className="block w-full border rounded-lg p-2" required value={newInvoiceForm.title} onChange={e=>setNewInvoiceForm(f=>({...f,title:e.target.value}))}/></label><label className="block text-sm">Nominal (Rp)<input className="block w-full border rounded-lg p-2" type="number" min="1" max="1000000000" required value={newInvoiceForm.amountDue||''} onChange={e=>setNewInvoiceForm(f=>({...f,amountDue:Number(e.target.value)}))}/></label><label className="block text-sm">Jatuh tempo<input className="block w-full border rounded-lg p-2" type="date" value={newInvoiceForm.dueDate} onChange={e=>setNewInvoiceForm(f=>({...f,dueDate:e.target.value}))}/></label><div className="flex gap-2 justify-end"><button type="button" className="border rounded-lg px-4 py-2" onClick={()=>setShowNewInvoiceModal(false)}>Batal</button><button className="bg-indigo-950 text-white rounded-lg px-4 py-2">Terbitkan</button></div></form></div>}
       {/* Modal: Tambah Jadwal Pelajaran (with Clash Detection Alert) */}
       {showAddSlotModal && (

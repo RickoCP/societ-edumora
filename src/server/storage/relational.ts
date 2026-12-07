@@ -10,6 +10,13 @@ const controlRole='edumora_control_runtime';
 export async function enterControlScope(client:PoolClient){
  await client.query('SET LOCAL ROLE '+controlRole);
 }
+async function inboxTriggers(client:PoolClient){
+ await client.query("CREATE OR REPLACE FUNCTION edumora.signal_inbox() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_notify('edumora_inbox',''); RETURN NULL; END; $$");
+ for(const name of ['announcements','broadcastOutbox','workspacePreferences']){
+  await client.query('DROP TRIGGER IF EXISTS signal_inbox ON '+table(name));
+  await client.query('CREATE TRIGGER signal_inbox AFTER INSERT OR UPDATE OR DELETE ON '+table(name)+' FOR EACH STATEMENT EXECUTE FUNCTION edumora.signal_inbox()');
+ }
+}
 async function configureControlRole(client:PoolClient){
  await client.query("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='edumora_control_runtime') THEN CREATE ROLE edumora_control_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS; END IF; END $$");
  const r=await client.query('SELECT rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolcanlogin FROM pg_roles WHERE rolname=$1',[controlRole]);
@@ -65,7 +72,7 @@ export async function createRelationalSchema(client:PoolClient){
  const version=await client.query('SELECT version FROM edumora.schema_version WHERE id=1');
  if(version.rowCount){
   let v=version.rows[0].version;
-  if(v<1||v>9)throw Error('Unsupported relational schema version');
+  if(v<1||v>10)throw Error('Unsupported relational schema version');
   const add=async(name:string)=>{
    const spec=schema[name];const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
    const constraints=['PRIMARY KEY (id)','FOREIGN KEY ("tenantId") REFERENCES edumora.tenants(id) DEFERRABLE INITIALLY DEFERRED'];
@@ -95,12 +102,13 @@ export async function createRelationalSchema(client:PoolClient){
   }
   if(v===7){await client.query('ALTER TABLE edumora."schoolEvents" ADD COLUMN IF NOT EXISTS "ticketPrice" double precision');v=8;}
   if(v===8){await add('workspacePreferences');v=9;}
+  if(v===9){await add('canteenPayments');await add('calendarExceptions');v=10;}
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS workspace_pref_unique ON edumora."workspacePreferences" ("tenantId","schoolId","userId")');
  await createListIndexes(client);
   await client.query('REVOKE INSERT, UPDATE, DELETE ON edumora."tenantAddons" FROM '+role);
-  await client.query('UPDATE edumora.schema_version SET version=$1 WHERE id=1',[v]);await configureControlRole(client);return;
+  await client.query('UPDATE edumora.schema_version SET version=$1 WHERE id=1',[v]);await configureControlRole(client);await inboxTriggers(client);return;
  }
  for(const [name,spec] of Object.entries(schema)){
   const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
@@ -140,12 +148,12 @@ export async function createRelationalSchema(client:PoolClient){
  }
  await client.query('CREATE UNIQUE INDEX ON edumora."domainClaims"(domain)');
  await addEventConstraints(client);
- await client.query('INSERT INTO edumora.schema_version VALUES (1,9)');
+ await client.query('INSERT INTO edumora.schema_version VALUES (1,10)');
  await client.query('REVOKE INSERT, UPDATE, DELETE ON edumora."tenantAddons" FROM '+role);
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS workspace_pref_unique ON edumora."workspacePreferences" ("tenantId","schoolId","userId")');
- await createListIndexes(client);await configureControlRole(client);
+ await createListIndexes(client);await configureControlRole(client);await inboxTriggers(client);
 }
 export async function lookupTenantScope(client:PoolClient,authorization:string|undefined):Promise<string|null>{
  if(!authorization?.startsWith('Bearer '))return null;

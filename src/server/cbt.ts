@@ -11,7 +11,7 @@ export function validAnswers(exam:ExamPaper,answers:unknown):answers is Record<s
   return exam.questionIds.includes(id)&&!!q&&Number.isInteger(v)&&Number(v)>=0&&Number(v)<q.options.length;
  });
 }
-export function finalizeExam(exam:ExamPaper,attempt:ExamAttempt,auth:AuthContext,now=Date.now()){
+export function finalizeExam(exam:ExamPaper,attempt:ExamAttempt,auth:Pick<AuthContext,"tenantId"> & {user:{id:string;name:string}},now=Date.now()){
  if(attempt.isFinalized)return attempt;
  let points=0,max=0;
  for(const q of db.questions.filter(q=>q.tenantId===exam.tenantId&&q.schoolId===exam.schoolId&&exam.questionIds.includes(q.id))){
@@ -21,6 +21,17 @@ export function finalizeExam(exam:ExamPaper,attempt:ExamAttempt,auth:AuthContext
  attempt.submittedAt=new Date(Math.min(now,examDeadline(exam,attempt))).toISOString();
  db.addAuditLog({tenantId:auth.tenantId,schoolId:exam.schoolId,userId:auth.user.id,userName:auth.user.name,action:'CBT_EXAM_SUBMITTED',resource:'exam_attempt',resourceId:attempt.id,details:{examId:exam.id,studentId:attempt.studentId,autoScore:attempt.autoScore,expired:now>=examDeadline(exam,attempt)}});
  return attempt;
+}
+export function finalizeExpiredExams(now=Date.now(),limit=100){
+ let count=0;
+ for(const attempt of db.examAttempts){
+  if(count>=limit)break;
+  if(attempt.isFinalized)continue;
+  const exam=db.examPapers.find(e=>e.id===attempt.examPaperId&&e.tenantId===attempt.tenantId&&e.schoolId===attempt.schoolId);
+  if(!exam||!Number.isFinite(examDeadline(exam,attempt))||examDeadline(exam,attempt)>now)continue;
+  finalizeExam(exam,attempt,{tenantId:attempt.tenantId,user:{id:'SYSTEM_CBT',name:'CBT worker'}},now);count++;
+ }
+ return count;
 }
 export function attachCbtRoutes(router:Router,authMiddleware:RequestHandler){
  const handler=(action:'start'|'save'|'submit')=>(req:Request,res:Response)=>{

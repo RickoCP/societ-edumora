@@ -166,6 +166,7 @@ export function TenantLogin({
               <h2 className="text-sm font-semibold text-stone-900 dark:text-white">Bantuan akun</h2>
             </div>
             <select
+              aria-label="Tindakan pemulihan akun"
               className={field}
               value={identityMode}
               onChange={e => {

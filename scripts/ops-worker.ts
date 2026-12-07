@@ -1,3 +1,5 @@
+import {finalizeExpiredExams} from '../src/server/cbt.ts';
+import {canteenPaymentConfigured,reconcileCanteen,createCanteenCheckout} from '../src/server/canteen-payments.ts';
 import {assertDedicatedCell} from '../src/server/storage/dedicated-cell.ts';
 import {deliverNotification,notificationConfig} from '../src/server/notifications.ts';
 import {purgeExpiredMedia} from '../src/server/media.ts';
@@ -21,6 +23,11 @@ async function tick(){
   const before=await readRelational(client);
   for(const [k,v] of Object.entries(before))if(Array.isArray((db as any)[k]))(db as any)[k]=structuredClone(v);
   const now=Date.now();
+  finalizeExpiredExams(now);
+  if(canteenPaymentConfigured()){
+   const order=db.canteenPayments.filter(o=>o.status==='PENDING'||o.status==='PAID'&&now-Date.parse(o.paidAt||o.createdAt)<7*86400000).filter(o=>!o.checkedAt||now-Date.parse(o.checkedAt)>60000).sort((a,b)=>(a.checkedAt||'').localeCompare(b.checkedAt||''))[0];
+   if(order)try{if(order.checkoutState==='CREATING')await createCanteenCheckout(order);else await reconcileCanteen(order);order.checkedAt=new Date(now).toISOString();}catch{order.checkedAt=new Date(now).toISOString();}
+  }
   if(process.env.EDUMORA_MEDIA_PURGE==='true'){try{await purgeExpiredMedia(now);}catch{console.error('Media retention attempt failed');}}
   // One job per tick bounds lock duration. Provider must deduplicate the supplied idempotency key.
   if(emailConfigured()){

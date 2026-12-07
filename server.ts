@@ -7,6 +7,7 @@ import { fileURLToPath } from 'url';
 import {observeRequests,prometheusMetrics} from './src/server/monitoring.ts';
 import { initializeStorage,storageReady } from './src/server/persistence.ts';
 import {createRateLimiter} from './src/server/rate-limit.ts';
+import {inboxStream,signalInbox} from './src/server/inbox-stream.ts';
 import { apiRouter } from './src/server/api.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -49,6 +50,8 @@ async function startServer() {
   const rateLimiter=await createRateLimiter();
   const proxyHops=Number(process.env.EDUMORA_TRUST_PROXY_HOPS||0);
   if(Number.isInteger(proxyHops)&&proxyHops>0&&proxyHops<=3)app.set('trust proxy',proxyHops);
+  app.get('/api/v1/schools/:schoolId/workspace/inbox/stream',rateLimiter,inboxStream);
+  app.use('/api/v1',(req,res,next)=>{if(req.method!=='GET')res.once('finish',()=>{if(res.statusCode<400)signalInbox();});next();});
   app.use('/api/v1', (_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();},rateLimiter,storage,apiRouter);
   app.use('/api/v1', (_req,res)=>res.status(404).json({error:{code:'NOT_FOUND'}}));
   app.use('/api/v1', (err:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>{

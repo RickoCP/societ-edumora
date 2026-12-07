@@ -754,7 +754,7 @@ export async function testIntegrationConnection(
           errorMessage = 'Staging tidak boleh memakai MIDTRANS_ENV=production.';
           message = errorMessage;
         } else {
-          status = 'Connected';
+          status = 'Degraded';
           message = `Konfigurasi Midtrans (${cfg.MIDTRANS_ENV || 'sandbox'}) valid di server (uji transaksi dilakukan melalui alur invoice sandbox).`;
         }
         break;
@@ -772,7 +772,7 @@ export async function testIntegrationConnection(
           status = 'Degraded';
           message = 'OIDC token bridge aktif, namun endpoint browser Authorization Code + PKCE belum lengkap.';
         } else {
-          status = 'Connected';
+          status = 'Degraded';
           message = 'Konfigurasi OIDC PKCE + pinned RSA public key valid dan siap digunakan.';
         }
         break;
@@ -786,7 +786,7 @@ export async function testIntegrationConnection(
             ? 'Mode Demo memakai adapter simulasi Dapodik (DEMO_SIMULATED).'
             : 'EDUMORA_DAPODIK_API_URL / TOKEN belum valid atau belum dikonfigurasi.';
         } else {
-          status = 'Connected';
+          status = 'Degraded';
           message = 'Konfigurasi adapter HTTPS resmi Dapodik lulus validasi URL & keamanan SSRF.';
         }
         break;
@@ -844,9 +844,9 @@ export async function testIntegrationConnection(
             : integrationId === 'whatsapp'
               ? !!notificationConfig('WHATSAPP')
               : !!notificationConfig('PUSH');
-        status = ok ? 'Connected' : isDemo ? 'Demo Mode' : 'Not Configured';
+        status = ok ? 'Degraded' : isDemo ? 'Demo Mode' : 'Not Configured';
         message = ok
-          ? `Gateway ${integrationId} HTTPS terkonfigurasi dengan HMAC signing.`
+          ? `Gateway ${integrationId} HTTPS terkonfigurasi; pengiriman nyata belum diverifikasi.`
           : isDemo
             ? `Mode Demo memakai outbox simulasi untuk kanal ${integrationId}.`
             : `Gateway ${integrationId} belum dikonfigurasi.`;
