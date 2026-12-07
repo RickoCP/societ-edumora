@@ -21,7 +21,25 @@ if(process.env.EDUMORA_TEST_LEGACY_MIGRATION==='true'){
  payload.memberships.push({id:'platform-admin-membership',tenantId:'platform',userId:'platform-admin',schoolId:null,role:'PLATFORM_SUPER_ADMIN',status:'ACTIVE',createdAt:now});
  await pool.query('CREATE TABLE edumora_state(id integer PRIMARY KEY,payload jsonb NOT NULL,updated_at timestamptz DEFAULT now())');await pool.query('INSERT INTO edumora_state(id,payload) VALUES(1,$1)',[JSON.stringify(payload)]);
 }
+const ownerUrl=process.env.DATABASE_URL!;
+const runtimeName='edumora_test_runtime';
+await pool.query("CREATE ROLE "+runtimeName+" LOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS PASSWORD 'disposable-runtime-password'");
+const runtimeUrl=new URL(ownerUrl);runtimeUrl.username=runtimeName;runtimeUrl.password='disposable-runtime-password';
+process.env.EDUMORA_MIGRATION_DATABASE_URL=ownerUrl;process.env.EDUMORA_RUNTIME_DB_ROLE=runtimeName;process.env.DATABASE_URL=runtimeUrl.toString();
+await initializeStorage();
+delete process.env.EDUMORA_MIGRATION_DATABASE_URL;process.env.EDUMORA_SCHEMA_MANAGED='true';
 const app=express();app.use(express.json());app.use('/api/v1',await initializeStorage());
+delete process.env.EDUMORA_SCHEMA_MANAGED;
+process.env.DATABASE_URL=ownerUrl;delete process.env.EDUMORA_MIGRATION_DATABASE_URL;delete process.env.EDUMORA_RUNTIME_DB_ROLE;
+const runtimePool=new Pool({connectionString:runtimeUrl.toString()});
+const runtimeClient=await runtimePool.connect();
+try{
+ await runtimeClient.query('BEGIN');await runtimeClient.query('SET LOCAL ROLE edumora_control_runtime');
+ await assert.rejects(runtimeClient.query('ALTER TABLE edumora.students ADD COLUMN forbidden text'),/must be owner/);
+ await runtimeClient.query('ROLLBACK');
+ await assert.rejects(runtimeClient.query('SELECT * FROM edumora.students'),/permission denied/);
+}finally{runtimeClient.release();await runtimePool.end();}
+
 let entered=0;let release:()=>void;const barrier=new Promise<void>(r=>release=r);
 app.get('/api/v1/schools/:id/__test-concurrency',async(req,res)=>{
  const before=db.schools.map(s=>s.id);
@@ -49,6 +67,11 @@ try{
  const y=await req('/saas/setup/year',201,owner.token,{schoolId:a.schoolId,name:'2026/2027',semester:'GANJIL',startDate:'2026-07-01',endDate:'2026-12-31'});
  const c=await req('/saas/setup/classroom',201,owner.token,{academicYearId:y.id,name:'1A',gradeLevel:1});
  await req('/saas/setup/import-students',201,owner.token,{classroomId:c.id,rows:[{nis:'101',fullName:'Student Alpha',gender:'L'}],preview:false});
+ await pool.query('UPDATE edumora.tenants SET tier=$1 WHERE id=$2',['FOUNDATION',a.tenantId]);
+ const event=await req('/schools/'+a.schoolId+'/events',201,owner.token,{title:'School Science Day',description:'Science',kind:'EVENT',startAt:new Date(Date.now()+86400000).toISOString(),endAt:new Date(Date.now()+172800000).toISOString(),capacity:10,requiresGuardianConsent:false});
+ const eventView=await req('/schools/'+a.schoolId+'/events',200,owner.token);
+ assert.equal(eventView.events[0].id,event.id);assert.equal(eventView.eligibleStudents.length,1);
+ await req('/schools/'+b.schoolId+'/events',403,owner.token);
  const student=await pool.query('SELECT "tenantId" FROM edumora.students');assert.equal(student.rows[0].tenantId,a.tenantId);
  const client=await pool.connect();
  try{
@@ -59,7 +82,7 @@ try{
   await assert.rejects(client.query('INSERT INTO edumora.students SELECT id||\'x\',$1,"schoolId","userId",nis||\'x\',nisn,"fullName",gender,"classroomId",status,"createdAt","_position" FROM edumora.students LIMIT 1',[b.tenantId]));
   await client.query('ROLLBACK');
  }finally{client.release();}
- const work=spawnSync(process.execPath,['scripts/ops-worker.ts','--once'],{env:process.env,encoding:'utf8'});assert.equal(work.status,0,work.stderr);
+ const work=spawnSync(process.execPath,['scripts/ops-worker.ts','--once'],{env:{...process.env,DATABASE_URL:runtimeUrl.toString()},encoding:'utf8'});assert.equal(work.status,0,work.stderr);
  const temp=await mkdtemp(join(tmpdir(),'edumora-relational-backup-'));const file=join(temp,'backup.enc');
  const destName='edumora_restore_rel_'+Date.now();const destUrl=new URL(process.env.DATABASE_URL!);destUrl.pathname='/'+destName;
  try{
@@ -72,7 +95,7 @@ try{
  // Simulate version 1 in this disposable integration database and verify only additive upgrade.
  const migration=await pool.connect();try{
   await migration.query('BEGIN');await migration.query('DROP TABLE edumora."mediaAssets", edumora."privacyRequests", edumora."domainClaims", edumora."schoolEvents", edumora."eventRegistrations"');await migration.query('UPDATE edumora.schema_version SET version=1');await createRelationalSchema(migration);await migration.query('COMMIT');
-  assert.equal((await pool.query('SELECT version FROM edumora.schema_version')).rows[0].version,4);assert.equal((await pool.query('SELECT count(*)::int AS n FROM edumora.students')).rows[0].n,1);
+  assert.equal((await pool.query('SELECT version FROM edumora.schema_version')).rows[0].version,5);assert.equal((await pool.query('SELECT count(*)::int AS n FROM edumora.students')).rows[0].n,1);
  }finally{migration.release();}
  console.log('Operations worker and relational encrypted backup/restore passed.');
  console.log('Relational storage, onboarding, scoped API, and direct RLS checks passed ('+Object.keys(schema).length+' domain tables).');

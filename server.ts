@@ -3,7 +3,8 @@ import express from 'express';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { initializeStorage } from './src/server/persistence.ts';
+import {observeRequests,prometheusMetrics} from './src/server/monitoring.ts';
+import { initializeStorage,storageReady } from './src/server/persistence.ts';
 import {createRateLimiter} from './src/server/rate-limit.ts';
 import { apiRouter } from './src/server/api.ts';
 
@@ -14,6 +15,10 @@ async function startServer() {
   const app = express();
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
   const httpServer = http.createServer(app);
+
+  app.use(observeRequests);
+  app.get('/api/metrics',prometheusMetrics);
+  app.get('/api/ready',async (_req,res)=>{const ready=await storageReady();res.status(ready?200:503).json({status:ready?'ready':'unavailable'});});
 
   // Body parser
   app.use(express.json({ limit: '10mb' }));
@@ -49,6 +54,13 @@ async function startServer() {
     if(!res.headersSent)res.status(500).json({error:{code:'INTERNAL_ERROR'}});
   });
 
+  // Optional routing of verified custom domains; TLS must be managed by the proxy.
+  app.get('/',(req,res,next)=>{
+    const platformHost=process.env.EDUMORA_PLATFORM_HOST?.toLowerCase(),host=req.hostname.toLowerCase();
+    if(process.env.EDUMORA_CUSTOM_DOMAIN_ROUTING!=='true'||!platformHost||host===platformHost)return next();
+    if(!/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/.test(host))return res.sendStatus(404);
+    return res.redirect(302,'/api/v1/public/domain/'+encodeURIComponent(host));
+  });
   // Serve static assets from public/ (PWA manifest, icons, service worker)
   app.use(express.static(path.resolve(__dirname, 'public')));
 

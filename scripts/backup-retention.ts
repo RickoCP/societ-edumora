@@ -9,6 +9,10 @@ const name='edumora-'+new Date().toISOString().replace(/[:.]/g,'-')+'.enc';
 if(!process.argv.includes('--prune-only')){
  const result=spawnSync(process.execPath,['scripts/staging-backup.ts','backup',join(dir,name)],{env:process.env,stdio:'inherit'});
  if(result.status!==0)throw Error('Backup failed; retention skipped');
+ if(process.env.EDUMORA_BACKUP_S3_BUCKET){
+  const offsite=spawnSync(process.execPath,['scripts/offsite-backup.ts','upload',join(dir,name)],{env:process.env,stdio:'inherit'});
+  if(offsite.status!==0)throw Error('Off-site backup failed; retention skipped');
+ }
 }
 const days=Math.max(14,Number(process.env.EDUMORA_BACKUP_RETENTION_DAYS||30));if(!Number.isFinite(days))throw Error('Invalid retention');
 const now=Date.now();

@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {billingQuote} from '../src/server/billing-quote.ts';
+import {defaultPlans,type SaaSInvoice,type Subscription} from '../src/server/saas-model.ts';
+const now=Date.now(),days=86400000,paidAt=new Date(now-15*days).toISOString();
+const base=defaultPlans.find(p=>p.code==='BASIC')!,pro=defaultPlans.find(p=>p.code==='PRO')!;
+const sub:Subscription={id:'sub',tenantId:'t',plan:'BASIC',status:'ACTIVE',periodEnd:new Date(now+15*days).toISOString(),createdAt:paidAt};
+const invoice:SaaSInvoice={id:'i',tenantId:'t',plan:'BASIC',amount:base.price,status:'PAID',createdAt:paidAt,paidAt,durationDays:30};
+const quote=billingQuote(pro,'MONTHLY',sub,[invoice],now);
+assert.equal(quote.creditAmount,Math.floor(base.price/2));assert.equal(quote.amount,pro.price-quote.creditAmount);
+assert.equal(billingQuote(base,'MONTHLY',sub,[invoice],now).creditAmount,0);
+assert.throws(()=>billingQuote(pro,'MONTHLY',sub,[],now),/MANUAL_PLAN_CHANGE/);
+assert.throws(()=>billingQuote(base,'MONTHLY',{...sub,plan:'PRO'},[{...invoice,plan:'PRO',amount:pro.price}],now),/DOWNGRADE_AT_EXPIRY/);
+assert.equal(billingQuote(pro,'MONTHLY',{...sub,status:'TRIAL'},[],now).amount,pro.price);
+console.log('Proration, renewal, downgrade guard and legacy ambiguity checks passed.');

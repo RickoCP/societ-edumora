@@ -2,7 +2,7 @@ import { Pool } from 'pg';
 import type { RequestHandler } from 'express';
 import { db,createRequestDatabase,withRequestDatabase } from './db.ts';
 import { demoMode } from './scope.ts';
-import {createRelationalSchema,readRelational,writeRelational,enterTenantScope,lookupTenantScope,hasRelational} from './storage/relational.ts';
+import {createRelationalSchema,readRelational,writeRelational,enterTenantScope,lookupTenantScope,hasRelational,enterControlScope,assertRuntimeLogin} from './storage/relational.ts';
 type Snapshot=Record<string,unknown[]>;
 function snapshot(source=db):Snapshot {
  return Object.fromEntries(Object.entries(source).filter(([,v])=>Array.isArray(v))) as Snapshot;
@@ -11,6 +11,8 @@ function restore(value:Snapshot) {
  for(const [key,initial] of Object.entries(db))if(Array.isArray(initial)&&Array.isArray(value[key])) (db as any)[key]=value[key];
 }
 const production=()=>process.env.NODE_ENV==='production'||process.env.K_SERVICE!==undefined;
+let probe:()=>Promise<void>=async()=>{if(production()&&!demoMode())throw Error("Storage not ready");};
+export async function storageReady(){try{await probe();return true;}catch{return false;}}
 export async function initializeStorage():Promise<RequestHandler>{
  const url=process.env.DATABASE_URL;
  if(!url){
@@ -20,7 +22,12 @@ export async function initializeStorage():Promise<RequestHandler>{
  const relational=process.env.EDUMORA_STORAGE_MODE==='relational';
  if(!relational&&process.env.EDUMORA_ALLOW_TRANSITIONAL_STORAGE!=='true')throw new Error('Enable relational staging or explicitly opt into compatibility storage');
  const pool=new Pool({connectionString:url,max:5,connectionTimeoutMillis:5000});
- const client=await pool.connect();
+ const migrationPool=process.env.EDUMORA_MIGRATION_DATABASE_URL?new Pool({connectionString:process.env.EDUMORA_MIGRATION_DATABASE_URL,max:1,connectionTimeoutMillis:5000}):pool;
+ const managed=process.env.EDUMORA_SCHEMA_MANAGED==='true';
+ if(managed&&(!relational||!process.env.EDUMORA_RUNTIME_DB_ROLE||process.env.EDUMORA_MIGRATION_DATABASE_URL))throw Error('Managed schema requires only a dedicated runtime login');
+ if(!managed&&process.env.EDUMORA_RUNTIME_DB_ROLE&&!process.env.EDUMORA_MIGRATION_DATABASE_URL)throw Error("Separate migration connection required");
+ if(!managed){
+ const client=await migrationPool.connect();
  try{
   await client.query('BEGIN');
   await client.query('SELECT pg_advisory_xact_lock(82733001)');
@@ -47,16 +54,24 @@ export async function initializeStorage():Promise<RequestHandler>{
    else await client.query('INSERT INTO edumora_state (id,payload) VALUES (1,$1)',[JSON.stringify(snapshot())]);
   }
   await client.query('COMMIT');
- }catch(err){await client.query('ROLLBACK');throw err;}finally{client.release();}
+ }catch(err){await client.query('ROLLBACK');throw err;}finally{client.release();if(migrationPool!==pool)await migrationPool.end();}
+ }
+ if(relational){
+  const runtime=await pool.connect();try{await assertRuntimeLogin(runtime);
+    if(managed){await runtime.query('BEGIN');try{await enterControlScope(runtime);const v=await runtime.query('SELECT version FROM edumora.schema_version WHERE id=1');if(v.rows[0]?.version!==5)throw Error('Database migration required');}finally{await runtime.query('ROLLBACK');}}
+  }finally{runtime.release();}
+ }
+ probe=async()=>{const c=await pool.connect();try{await c.query('BEGIN');if(relational){await enterControlScope(c);await c.query('SELECT version FROM edumora.schema_version WHERE id=1');}else await c.query('SELECT id FROM edumora_state WHERE id=1');}finally{await c.query('ROLLBACK').catch(()=>{});c.release();}};
  // Control-plane mutations take an exclusive global lock. Tenant-data requests take
  // a shared global lock, then a tenant-exclusive lock, so different tenants can run concurrently.
  return async (req,res,next)=>{
-  let connection;let before:Snapshot={};
+  let connection;let before:Snapshot={};let selected:ReadonlySet<string>|undefined;
   try{
    connection=await pool.connect();
    const tenantData=/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices|privacy)(?:\/|$))/.test(req.path);
-   const candidate=relational&&tenantData?await lookupTenantScope(connection,req.headers.authorization):null;
    await connection.query('BEGIN');
+   if(relational)await enterControlScope(connection);
+   const candidate=relational&&tenantData?await lookupTenantScope(connection,req.headers.authorization):null;
    await connection.query("SET LOCAL lock_timeout = '15s'");
    if(candidate){
     await connection.query('SELECT pg_advisory_xact_lock_shared(82733001)');
@@ -65,7 +80,12 @@ export async function initializeStorage():Promise<RequestHandler>{
     await connection.query('SELECT pg_advisory_xact_lock(hashtextextended($1,81372))',[candidate]);
     await enterTenantScope(connection,candidate);
    }else await connection.query('SELECT pg_advisory_xact_lock(82733001)');
-   if(relational)before=await readRelational(connection,!!candidate);
+   if(relational){
+    // Dedicated routes declare their required aggregate collections. Other legacy
+    // handlers still use compatibility hydration until migrated individually.
+    if(candidate&&/^\/schools\/[^/]+\/events(?:\/|$)/.test(req.path))selected=new Set(['tenants','plans','subscriptions','users','memberships','persistedSessions','schools','students','guardians','studentGuardians','schoolEvents','eventRegistrations','auditLogs']);
+    before=await readRelational(connection,!!candidate,selected);
+   }
    else{
     const row=await connection.query('SELECT payload FROM edumora_state WHERE id=1 FOR UPDATE');before=row.rows[0].payload;
    }
@@ -86,7 +106,7 @@ export async function initializeStorage():Promise<RequestHandler>{
    void (async()=>{
     try{
      if(res.statusCode>=500){await dbClient.query('ROLLBACK');}
-     else{if(relational)await writeRelational(dbClient,before,snapshot(requestDb));else await dbClient.query('UPDATE edumora_state SET payload=$1,updated_at=now() WHERE id=1',[JSON.stringify(snapshot(requestDb))]);await dbClient.query('COMMIT');}
+     else{if(relational)await writeRelational(dbClient,before,snapshot(requestDb),selected);else await dbClient.query('UPDATE edumora_state SET payload=$1,updated_at=now() WHERE id=1',[JSON.stringify(snapshot(requestDb))]);await dbClient.query('COMMIT');}
      (originalEnd as any)(...args);
     }catch{
      await dbClient.query('ROLLBACK').catch(()=>{});

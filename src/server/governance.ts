@@ -11,11 +11,20 @@ const ctx=(r:Request)=>(r as any).auth as AuthContext;
 const now=()=>new Date().toISOString();
 const domainInput=z.string().trim().toLowerCase().max(253).regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/).refine(x=>!x.endsWith('.local')&&!x.endsWith('.localhost')&&!x.endsWith('.test'));
 export function attachGovernanceRoutes(router:Router,requireAuth:RequestHandler){
- router.get('/saas/privacy',requireAuth,(req,res)=>{const a=ctx(req);return res.json({data:db.privacyRequests.filter(r=>r.tenantId===a.tenantId&&(a.role==='YAYASAN_ADMIN'||r.userId===a.user.id))});});
+ router.get('/saas/privacy',requireAuth,(req,res)=>{const a=ctx(req);return res.json({data:db.privacyRequests.filter(r=>r.tenantId===a.tenantId&&(a.role==='YAYASAN_ADMIN'||r.userId===a.user.id)).map(r=>({...r,canExport:r.userId===a.user.id&&r.kind==='ACCESS'&&r.status==='RESOLVED'}))});});
  router.post('/saas/privacy',requireAuth,(req,res)=>{
   const a=ctx(req);const p=z.object({kind:z.enum(['ACCESS','RECTIFY','DELETE','WITHDRAW_CONSENT']),description:z.string().trim().min(5).max(2000)}).safeParse(req.body);if(!p.success)return deny(res,400,'INVALID_INPUT','Permintaan hak data tidak valid.');
   if(db.privacyRequests.filter(r=>r.tenantId===a.tenantId&&r.userId===a.user.id&&['OPEN','IN_REVIEW'].includes(r.status)).length>=5)return deny(res,409,'REQUEST_LIMIT','Permintaan aktif mencapai batas.');
   const row={id:randomUUID(),tenantId:a.tenantId,userId:a.user.id,...p.data,status:'OPEN' as const,createdAt:now(),updatedAt:now()};db.privacyRequests.push(row);return res.status(201).json({data:row});
+ });
+ router.get('/saas/privacy/:id/export',requireAuth,(req,res)=>{
+  const a=ctx(req);
+  const r=db.privacyRequests.find(x=>x.id===req.params.id&&x.tenantId===a.tenantId&&x.userId===a.user.id&&x.kind==='ACCESS'&&x.status==='RESOLVED');
+  if(!r)return deny(res,404,'NOT_FOUND','Ekspor belum tersedia.');
+  // Account-scoped disclosure; school records involving other subjects require manual review.
+  const data={account:{id:a.user.id,name:a.user.name,email:a.user.email,phone:a.user.phone,createdAt:a.user.createdAt},memberships:db.memberships.filter(m=>m.tenantId===a.tenantId&&m.userId===a.user.id),requests:db.privacyRequests.filter(x=>x.tenantId===a.tenantId&&x.userId===a.user.id),tickets:db.supportTickets.filter(t=>t.tenantId===a.tenantId&&t.userId===a.user.id)};
+  db.addAuditLog({tenantId:a.tenantId,schoolId:a.schoolId,userId:a.user.id,userName:a.user.name,action:'PRIVACY_EXPORT',resource:'privacy',resourceId:r.id,details:{}});
+  res.setHeader('Cache-Control','no-store');return res.json({data});
  });
  router.patch('/saas/privacy/:id',requireAuth,(req,res)=>{
   const a=ctx(req);if(a.role!=='YAYASAN_ADMIN')return deny(res,403,'FORBIDDEN','Admin yayasan diperlukan.');

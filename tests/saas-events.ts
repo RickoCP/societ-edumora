@@ -17,9 +17,16 @@ try{
  const ev=await req(path,201,data,admin);
  await req(path+'/'+ev.id+'/register',403,{studentId:'std_001',consent:true},student);
  await req(path+'/'+ev.id+'/register',403,{studentId:'std_001',consent:false},parent);
- await req(path+'/'+ev.id+'/register',201,{studentId:'std_001',consent:true},parent);
+ const registration=await req(path+'/'+ev.id+'/register',201,{studentId:'std_001',consent:true},parent);
  await req(path+'/'+ev.id+'/register',409,{studentId:'std_001',consent:true},parent);
+ await req(path+'/'+ev.id+'/registrations/'+registration.id,403,{status:'ATTENDED'},parent,'PATCH');
+ await req(path+'/'+ev.id+'/registrations/'+registration.id,409,{status:'ATTENDED'},admin,'PATCH');
  const view=await req(path,200,undefined,parent);assert(view.registrations.every((r:any)=>r.studentId==='std_001'));
+ await req(path+'/'+ev.id+'/registrations/'+registration.id,200,{status:'CANCELLED'},parent,'PATCH');
+ const next=await req(path+'/'+ev.id+'/register',201,{studentId:'std_001',consent:true},parent);
+ db.schoolEvents.find(e=>e.id===ev.id)!.startAt=new Date(Date.now()-1000).toISOString();
+ await req(path+'/'+ev.id+'/registrations/'+next.id,200,{status:'ATTENDED'},admin,'PATCH');
+ assert.equal(db.eventRegistrations.find(r=>r.id===next.id)!.status,'ATTENDED');
  await req(path+'/'+ev.id+'/status',200,{status:'CANCELLED'},admin,'PATCH');assert.equal(db.eventRegistrations[0].status,'CANCELLED');
  console.log('M25 events: admin role, guardian consent, duplicate prevention and cancellation passed.');
 }finally{server.close();await once(server,'close');}

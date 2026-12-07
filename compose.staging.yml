@@ -32,6 +32,8 @@ services:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL:?Set the staging connection string using host db}
       EDUMORA_STORAGE_MODE: relational
+      EDUMORA_RUNTIME_DB_ROLE: ${EDUMORA_RUNTIME_DB_ROLE:-}
+      EDUMORA_SCHEMA_MANAGED: ${EDUMORA_SCHEMA_MANAGED:-false}
       REDIS_URL: redis://redis:6379
       CLAMAV_HOST: clamav
       EDUMORA_S3_BUCKET: ${EDUMORA_S3_BUCKET:-}
@@ -49,6 +51,15 @@ services:
       MIDTRANS_ENV: sandbox
       MIDTRANS_SERVER_KEY: ${MIDTRANS_SERVER_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      EDUMORA_AI_MODEL: ${EDUMORA_AI_MODEL:-}
+      EDUMORA_METRICS_TOKEN: ${EDUMORA_METRICS_TOKEN:-}
+      EDUMORA_PLATFORM_HOST: ${EDUMORA_PLATFORM_HOST:-}
+      EDUMORA_CUSTOM_DOMAIN_ROUTING: ${EDUMORA_CUSTOM_DOMAIN_ROUTING:-false}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 8s
+      retries: 4
     depends_on:
       db:
         condition: service_healthy
@@ -60,7 +71,7 @@ services:
     environment: *app_env
     depends_on:
       app:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
 volumes:
   edumora_db:

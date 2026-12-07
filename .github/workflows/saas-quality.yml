@@ -58,3 +58,6 @@ jobs:
       - run: node tests/saas-events.ts
         env:
           EDUMORA_DEMO_MODE: 'true'
+      - run: node tests/saas-knowledge.ts && node tests/saas-billing-quote.ts && node tests/saas-monitoring.ts
+        env:
+          EDUMORA_DEMO_MODE: 'true'

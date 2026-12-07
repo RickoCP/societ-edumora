@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import {Pool} from 'pg';
 import {db} from '../src/server/db.ts';
-import {readRelational,writeRelational,hasRelational} from '../src/server/storage/relational.ts';
+import {readRelational,writeRelational,hasRelational,enterControlScope} from '../src/server/storage/relational.ts';
 import {emailConfigured,unseal} from '../src/server/identity.ts';
 import {applyProviderStatus,providerStatus} from '../src/server/saas.ts';
 const url=process.env.DATABASE_URL;
@@ -13,6 +13,7 @@ async function tick(){
  try{
   await client.query('BEGIN');await client.query("SET LOCAL lock_timeout='15s'");
   await client.query('SELECT pg_advisory_xact_lock(82733001)');
+  await enterControlScope(client);
   if(!await hasRelational(client))throw Error('Initialize application schema first');
   const before=await readRelational(client);
   for(const [k,v] of Object.entries(before))if(Array.isArray((db as any)[k]))(db as any)[k]=structuredClone(v);

@@ -30,8 +30,8 @@ This inventory is generated from actual route declarations and the backend entit
 | M05 | M08 | 2 | Route present; E2E business coverage incomplete |
 | M23 | Teacher Portal | 0 | No dedicated route mapped; shared workflow or gap |
 | M06 | M07 | 2 | Route present; E2E business coverage incomplete |
-| M24 | School Website Builder & CMS | 6 | New staging features tested locally; external services not verified |
-| M25 | School Events & Extracurricular | 4 | Basic events tested; paid registration and attendance pending |
+| M24 | School Website Builder & CMS | 7 | New staging features tested locally; external services not verified |
+| M25 | School Events & Extracurricular | 5 | Registration, attendance and cancellation tested; paid registration pending |
 | M26 | School Transportation | 2 | Route present; E2E business coverage incomplete |
 | M27 | School Health & UKS | 2 | Route present; E2E business coverage incomplete |
 | M28 | Analytics & Reporting | 1 | Route present; E2E business coverage incomplete |
@@ -53,7 +53,7 @@ This inventory is generated from actual route declarations and the backend entit
 | M43 | Accreditation & Quality Assurance | 1 | Route present; E2E business coverage incomplete |
 | M44 | School Strategic Planning & Budgeting | 1 | Route present; E2E business coverage incomplete |
 | M45 | Document Management & Digital Approval | 4 | New staging features tested locally; external services not verified |
-| M46 | Compliance, Privacy & Data Governance | 4 | Privacy request workflow tested; policy and fulfillment pending |
+| M46 | Compliance, Privacy & Data Governance | 5 | Privacy request workflow tested; policy and fulfillment pending |
 
 ## Actual route inventory
 
@@ -76,6 +76,7 @@ This inventory is generated from actual route declarations and the backend entit
 - `PATCH /saas/settings`
 - `GET /saas/invoices`
 - `POST /saas/invoices`
+- `POST /saas/billing/quote`
 - `POST /saas/platform/invoices/:id/reconcile`
 - `POST /saas/invoices/:id/reconcile`
 - `POST /saas/webhooks/midtrans`
@@ -221,6 +222,7 @@ This inventory is generated from actual route declarations and the backend entit
 - `GET /schools/:schoolId/website`
 - `POST /schools/:schoolId/website`
 - `GET /public/sites/:slug/:schoolId`
+- `GET /public/domain/:domain`
 - `GET /saas/domains`
 - `POST /saas/domains`
 - `POST /saas/domains/:id/verify`
@@ -230,6 +232,7 @@ This inventory is generated from actual route declarations and the backend entit
 - `POST /schools/:schoolId/events`
 - `POST /schools/:schoolId/events/:id/register`
 - `PATCH /schools/:schoolId/events/:id/status`
+- `PATCH /schools/:schoolId/events/:id/registrations/:registrationId`
 
 ### M26 — School Transportation
 - `GET /schools/:schoolId/transport/routes`
@@ -261,6 +264,7 @@ This inventory is generated from actual route declarations and the backend entit
 - `PATCH /saas/settings`
 - `GET /saas/invoices`
 - `POST /saas/invoices`
+- `POST /saas/billing/quote`
 - `POST /saas/platform/invoices/:id/reconcile`
 - `POST /saas/invoices/:id/reconcile`
 - `POST /saas/webhooks/midtrans`
@@ -331,6 +335,7 @@ This inventory is generated from actual route declarations and the backend entit
 - `GET /saas/privacy`
 - `POST /saas/privacy`
 - `PATCH /saas/privacy/:id`
+- `GET /saas/privacy/:id/export`
 
 ## Release checks
 - Review every route for field validation, object-level RBAC, tenant/school scope, plan and quota.

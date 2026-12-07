@@ -11,7 +11,7 @@ const admin=(a:AuthContext)=>['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN']
 export function attachEventRoutes(router:Router,requireAuth:RequestHandler){
  router.get('/schools/:schoolId/events',requireAuth,(req,res)=>{
   const a=ctx(req),schoolId=req.params.schoolId;
-  const events=db.schoolEvents.filter(e=>e.schoolId===schoolId&&e.tenantId===a.tenantId&&(admin(a)||e.status==='OPEN'));
+  const events=db.schoolEvents.filter(e=>e.schoolId===schoolId&&e.tenantId===a.tenantId&&(admin(a)||e.status==='OPEN'||db.eventRegistrations.some(r=>r.eventId===e.id&&ownsStudent(a,r.studentId))));
   const registrations=db.eventRegistrations.filter(e=>e.schoolId===schoolId&&e.tenantId===a.tenantId&&(admin(a)||ownsStudent(a,e.studentId)));
   const eligibleStudents=db.students.filter(s=>s.schoolId===schoolId&&s.tenantId===a.tenantId&&s.status==='ACTIVE'&&(admin(a)||ownsStudent(a,s.id))).map(s=>({id:s.id,name:s.fullName}));
   return res.json({data:{events,registrations,eligibleStudents}});
@@ -35,6 +35,21 @@ export function attachEventRoutes(router:Router,requireAuth:RequestHandler){
   if(rows.some(r=>r.studentId===s.id))return deny(res,409,'ALREADY_REGISTERED','Siswa sudah terdaftar.');
   if(rows.length>=event.capacity)return deny(res,409,'EVENT_FULL','Kuota kegiatan penuh.');
   const row={id:randomUUID(),tenantId:a.tenantId,schoolId,eventId:event.id,studentId:s.id,registeredBy:a.user.id,guardianId:guardian?.id,consentAt:guardian&&p.data.consent?new Date().toISOString():undefined,status:'REGISTERED' as const,createdAt:new Date().toISOString()};db.eventRegistrations.push(row);return res.status(201).json({data:row});
+ });
+ router.patch('/schools/:schoolId/events/:id/registrations/:registrationId',requireAuth,(req,res)=>{
+  const a=ctx(req),schoolId=req.params.schoolId;
+  const event=db.schoolEvents.find(e=>e.id===req.params.id&&e.schoolId===schoolId&&e.tenantId===a.tenantId);
+  const row=event&&db.eventRegistrations.find(r=>r.id===req.params.registrationId&&r.eventId===event.id&&r.schoolId===schoolId&&r.tenantId===a.tenantId);
+  if(!event||!row)return deny(res,404,'NOT_FOUND','Pendaftaran tidak ditemukan.');
+  const p=z.enum(['ATTENDED','CANCELLED']).safeParse(req.body?.status);if(!p.success||row.status!=='REGISTERED'||event.status==='CANCELLED')return deny(res,409,'INVALID_STATE','Status pendaftaran tidak valid.');
+  if(p.data==='ATTENDED'){
+   if(!admin(a))return deny(res,403,'FORBIDDEN','Hanya admin sekolah dapat mencatat presensi.');
+   if(Date.now()<Date.parse(event.startAt)||Date.now()>Date.parse(event.endAt)+86400000)return deny(res,409,'OUTSIDE_EVENT','Presensi belum dibuka atau sudah ditutup.');
+  }else{
+   if(!admin(a)&&!ownsStudent(a,row.studentId))return deny(res,403,'FORBIDDEN','Akses pendaftaran ditolak.');
+   if(Date.now()>=Date.parse(event.startAt))return deny(res,409,'EVENT_STARTED','Kegiatan sudah dimulai.');
+  }
+  row.status=p.data;db.addAuditLog({tenantId:a.tenantId,schoolId,userId:a.user.id,userName:a.user.name,action:'EVENT_REGISTRATION_'+p.data,resource:'eventRegistration',resourceId:row.id,details:{eventId:event.id}});return res.json({data:row});
  });
  router.patch('/schools/:schoolId/events/:id/status',requireAuth,(req,res)=>{
   const a=ctx(req);if(!admin(a))return deny(res,403,'FORBIDDEN','Admin diperlukan.');

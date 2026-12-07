@@ -1,3 +1,4 @@
+import {billingQuote} from './billing-quote.ts';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import type { Router, Request, Response, RequestHandler } from 'express';
@@ -53,6 +54,7 @@ export function applyProviderStatus(invoice:SaaSInvoice,status:Record<string,str
   if(!tenant||!sub||sub.status==='CANCELLED'||tenant.status==='CANCELLED'){invoice.status='REVIEW';return;}
   const plan=db.plans.find(p=>p.code===invoice.plan);
   if(!plan||db.schools.filter(s=>s.tenantId===tenant.id).length>plan.maxSchools||db.students.filter(s=>s.tenantId===tenant.id&&s.status==='ACTIVE').length>plan.maxStudents||db.memberships.filter(m=>m.tenantId===tenant.id&&m.status==='ACTIVE').length>plan.maxUsers){invoice.status='REVIEW';return;}
+  if(invoice.expectedPeriodEnd&&(invoice.expectedPeriodEnd!==sub.periodEnd||invoice.expectedPlan!==sub.plan)){invoice.status='REVIEW';return;}
   const start=Math.max(Date.now(),sub.plan===invoice.plan&&sub.status==='ACTIVE'?Date.parse(sub.periodEnd):0);
   invoice.status='PAID';invoice.paidAt=now();sub.plan=invoice.plan;sub.status='ACTIVE';sub.periodEnd=new Date(start+(invoice.durationDays||30)*86400000).toISOString();tenant.tier=invoice.plan;tenant.status='ACTIVE';tenant.updatedAt=now();
  }else if(['refund','partial_refund','chargeback','partial_chargeback'].includes(state)){
@@ -166,6 +168,12 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   audit(req,'SETTINGS_UPDATED',a.tenantId);return res.json({data:row});
  });
  router.get('/saas/invoices',requireAuth,authOwner,(req,res)=>res.json({data:db.saasInvoices.filter(i=>i.tenantId===context(req).tenantId)}));
+ router.post('/saas/billing/quote',requireAuth,authOwner,(req,res)=>{
+  const a=context(req),p=db.plans.find(p=>p.code===req.body?.plan),sub=db.subscriptions.find(s=>s.tenantId===a.tenantId&&s.status!=='CANCELLED');
+  const cycle=z.enum(['MONTHLY','ANNUAL']).default('MONTHLY').safeParse(req.body?.billingCycle);
+  if(!p||p.price<=0||!sub||!cycle.success)return deny(res,400,'INVALID_PLAN','Paket atau siklus tidak valid.');
+  try{return res.json({data:{plan:p.code,billingCycle:cycle.data,...billingQuote(p,cycle.data,sub,db.saasInvoices)}});}catch(e){return deny(res,409,e instanceof Error?e.message:'MANUAL_PLAN_CHANGE','Perubahan paket memerlukan peninjauan atau akhir periode.');}
+ });
  router.post('/saas/invoices',requireAuth,authOwner,async(req,res)=>{
   const a=context(req);const parsed=planCodes.safeParse(req.body?.plan);const p=db.plans.find(p=>p.code===parsed.data);
   if(!p||p.price<=0)return deny(res,400,'INVALID_PLAN','Pilih paket berbayar standar.');
@@ -173,7 +181,9 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   if(db.saasInvoices.some(i=>i.tenantId===a.tenantId&&i.status==='PENDING'))return deny(res,409,'PAYMENT_PENDING','Selesaikan tagihan sebelumnya.');
   const {key,live}=midtrans();if(!key)return deny(res,503,'PAYMENT_NOT_CONFIGURED','Midtrans belum dikonfigurasi.');
   const cycle=z.enum(['MONTHLY','ANNUAL']).default('MONTHLY').safeParse(req.body?.billingCycle);if(!cycle.success)return deny(res,400,'INVALID_CYCLE','Siklus tidak valid.');
-  const invoice:SaaSInvoice={id:id('edumora'),tenantId:a.tenantId,plan:p.code,amount:cycle.data==='ANNUAL'?(p.annualPrice||p.price*12):p.price,status:'PENDING',createdAt:now(),billingCycle:cycle.data,durationDays:cycle.data==='ANNUAL'?365:30,planVersion:p.version||1,checkoutState:'CREATING'};
+  const sub=db.subscriptions.find(s=>s.tenantId===a.tenantId&&s.status!=='CANCELLED')!;
+  let quote:ReturnType<typeof billingQuote>;try{quote=billingQuote(p,cycle.data,sub,db.saasInvoices);}catch(e){return deny(res,409,e instanceof Error?e.message:'MANUAL_PLAN_CHANGE','Perubahan paket memerlukan peninjauan atau akhir periode.');}
+  const invoice:SaaSInvoice={...quote,id:id('edumora'),tenantId:a.tenantId,plan:p.code,status:'PENDING',createdAt:now(),billingCycle:cycle.data,durationDays:cycle.data==='ANNUAL'?365:30,planVersion:p.version||1,checkoutState:'CREATING'};
   db.saasInvoices.push(invoice);
   try{
    const response=await fetch(`https://app${live?'':'.sandbox'}.midtrans.com/snap/v1/transactions`,{method:'POST',headers:providerHeaders(key),body:JSON.stringify({transaction_details:{order_id:invoice.id,gross_amount:invoice.amount},customer_details:{email:a.user.email}}),signal:AbortSignal.timeout(12000)});

@@ -14,6 +14,14 @@ const schoolScope=(req:Request)=>{
 const openPeriod=(p:{isOpen:boolean;startDate:string;endDate:string})=>{const date=new Date().toISOString().slice(0,10);return p.isOpen&&p.startDate<=date&&p.endDate>=date;};
 const application=z.object({periodId:z.string().max(100),candidateName:z.string().trim().min(2).max(100),candidateNisn:z.string().regex(/^\d{0,10}$/).default(''),guardianName:z.string().trim().min(2).max(100),guardianPhone:z.string().regex(/^[+\d ()-]{8,24}$/),chosenLevel:z.string().trim().min(1).max(20),consent:z.union([z.literal(true),z.literal('true')])});
 export function attachPublicSite(router:Router,requireAuth:RequestHandler){
+ router.get('/public/domain/:domain',(req,res)=>{
+  const domain=req.params.domain.toLowerCase();
+  const claim=db.domainClaims.find(d=>d.domain===domain&&d.status==='VERIFIED');
+  const tenant=claim&&db.tenants.find(t=>t.id===claim.tenantId&&tenantActive(t.id));
+  const site=claim&&tenant&&db.schoolWebsites.find(s=>s.schoolId===claim.schoolId&&s.tenantId===tenant.id&&s.isPublished);
+  if(!claim||!tenant||!site||!planFor(tenant.id).modules.includes('M24'))return deny(res,404,'NOT_FOUND','Domain tidak tersedia.');
+  return res.redirect(302,'/api/v1/public/sites/'+encodeURIComponent(tenant.slug)+'/'+encodeURIComponent(claim.schoolId));
+ });
  router.get('/public/sites/:slug/:schoolId',(req,res)=>{
   const scoped=schoolScope(req);if(!scoped)return deny(res,404,'NOT_FOUND','Website belum diterbitkan.');
   const {tenant,school,site}=scoped;const branding=db.saasSettings.find(s=>s.tenantId===tenant.id);

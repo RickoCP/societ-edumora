@@ -46,7 +46,7 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
   const ownRead=['students','invoices','report-cards'].includes(segment)&&req.method==='GET'&&['PARENT_GUARDIAN','STUDENT'].includes(auth.role);
   const learnerRead=auth.role==='STUDENT'&&['lms','timetables','cbt','announcements'].includes(segment)&&req.method==='GET';
   const learner=auth.role==='STUDENT'&&segment==='cbt'&&/\/(questions|submit)$/.test(path);
-  const eventLearner=segment==='events'&&['STUDENT','PARENT_GUARDIAN'].includes(auth.role)&&(req.method==='GET'||req.method==='POST'&&path.endsWith('/register'));
+  const eventLearner=segment==='events'&&['STUDENT','PARENT_GUARDIAN'].includes(auth.role)&&(req.method==='GET'||req.method==='POST'&&path.endsWith('/register')||req.method==='PATCH'&&/\/registrations\/[^/]+$/.test(path));
   if(!admin&&!eventLearner&&!(teacher&&(teacherRead||teacherWrite))&&!learner&&!ownRead&&!learnerRead){deny(res,403,'FORBIDDEN_ROLE','Hak akses tidak mencukupi.');return false;}
   const inScope=(row:any)=>row&&row.tenantId===auth.tenantId&&row.schoolId===schoolId;
   for(const [key,collection] of Object.entries(collectionNames)){

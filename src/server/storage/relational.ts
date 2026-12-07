@@ -6,6 +6,42 @@ const ident=(value:string)=>'"'+value.replaceAll('"','""')+'"';
 const table=(name:string)=>'edumora.'+ident(name);
 const columns=(name:string)=>Object.keys(schema[name].fields);
 const role='edumora_tenant_runtime';
+const controlRole='edumora_control_runtime';
+export async function enterControlScope(client:PoolClient){
+ await client.query('SET LOCAL ROLE '+controlRole);
+}
+async function configureControlRole(client:PoolClient){
+ await client.query("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='edumora_control_runtime') THEN CREATE ROLE edumora_control_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS; END IF; END $$");
+ const r=await client.query('SELECT rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolcanlogin FROM pg_roles WHERE rolname=$1',[controlRole]);
+ if(!r.rowCount||Object.values(r.rows[0]).some(Boolean))throw Error('Unsafe control role');
+ await client.query('GRANT '+controlRole+' TO CURRENT_USER');
+ await client.query('GRANT USAGE ON SCHEMA edumora TO '+controlRole);
+ await client.query('GRANT SELECT ON edumora.schema_version TO '+controlRole);
+ for(const name of Object.keys(schema)){
+  await client.query('GRANT SELECT, INSERT, UPDATE, DELETE ON '+table(name)+' TO '+controlRole);
+  if(scoped(name)&&!privateTables.has(name)){
+   await client.query('DROP POLICY IF EXISTS control_plane ON '+table(name));
+   await client.query('CREATE POLICY control_plane ON '+table(name)+' TO '+controlRole+' USING (true) WITH CHECK (true)');
+  }
+ }
+ const login=process.env.EDUMORA_RUNTIME_DB_ROLE;
+ if(login){
+  const check=await client.query('SELECT rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolinherit,rolcanlogin FROM pg_roles WHERE rolname=$1',[login]);
+  const row=check.rows[0];
+  if(!row||!row.rolcanlogin||row.rolsuper||row.rolbypassrls||row.rolcreaterole||row.rolcreatedb||row.rolinherit)throw Error('Runtime login must be pre-provisioned and unprivileged');
+  const owned=await client.query("SELECT 1 FROM pg_class c JOIN pg_namespace n ON c.relnamespace=n.oid JOIN pg_roles r ON c.relowner=r.oid WHERE n.nspname='edumora' AND r.rolname=$1 UNION ALL SELECT 1 FROM pg_namespace n JOIN pg_roles r ON n.nspowner=r.oid WHERE n.nspname='edumora' AND r.rolname=$1",[login]);
+  if(owned.rowCount)throw Error('Runtime login cannot own Edumora objects');
+  await client.query('GRANT '+role+', '+controlRole+' TO '+ident(login));
+ }
+}
+export async function assertRuntimeLogin(client:PoolClient){
+ if(!process.env.EDUMORA_RUNTIME_DB_ROLE)return;
+ const r=await client.query('SELECT current_user AS login');
+ if(r.rows[0].login!==process.env.EDUMORA_RUNTIME_DB_ROLE)throw Error('Wrong runtime database login');
+ await client.query('BEGIN');
+ try{await enterControlScope(client);await client.query('SELECT version FROM edumora.schema_version');await client.query('SET LOCAL ROLE '+role);}
+ finally{await client.query('ROLLBACK');}
+}
 const privateTables=new Set(['identityChallenges','mfaProfiles','emailJobs']);
 const scoped=(name:string)=>'tenantId' in schema[name].fields||['tenants','studentGuardians','users'].includes(name);
 const key=(name:string,row:any)=>JSON.stringify(schema[name].key.map(k=>row[k]));
@@ -26,7 +62,7 @@ export async function createRelationalSchema(client:PoolClient){
  const version=await client.query('SELECT version FROM edumora.schema_version WHERE id=1');
  if(version.rowCount){
   let v=version.rows[0].version;
-  if(v<1||v>4)throw Error('Unsupported relational schema version');
+  if(v<1||v>5)throw Error('Unsupported relational schema version');
   const add=async(name:string)=>{
    const spec=schema[name];const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
    const constraints=['PRIMARY KEY (id)','FOREIGN KEY ("tenantId") REFERENCES edumora.tenants(id) DEFERRABLE INITIALLY DEFERRED'];
@@ -40,7 +76,8 @@ export async function createRelationalSchema(client:PoolClient){
   if(v===1){await add('mediaAssets');v=2;}
   if(v===2){await add('privacyRequests');await add('domainClaims');await client.query('CREATE UNIQUE INDEX ON edumora."domainClaims"(domain)');v=3;}
   if(v===3){await add('schoolEvents');await add('eventRegistrations');await addEventConstraints(client);v=4;}
-  await client.query('UPDATE edumora.schema_version SET version=$1 WHERE id=1',[v]);return;
+  if(v===4){await client.query('ALTER TABLE edumora."saasInvoices" ADD COLUMN IF NOT EXISTS "baseAmount" double precision, ADD COLUMN IF NOT EXISTS "creditAmount" double precision, ADD COLUMN IF NOT EXISTS "expectedPeriodEnd" text, ADD COLUMN IF NOT EXISTS "expectedPlan" text');v=5;}
+  await client.query('UPDATE edumora.schema_version SET version=$1 WHERE id=1',[v]);await configureControlRole(client);return;
  }
  for(const [name,spec] of Object.entries(schema)){
   const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
@@ -80,7 +117,8 @@ export async function createRelationalSchema(client:PoolClient){
  }
  await client.query('CREATE UNIQUE INDEX ON edumora."domainClaims"(domain)');
  await addEventConstraints(client);
- await client.query('INSERT INTO edumora.schema_version VALUES (1,4)');
+ await client.query('INSERT INTO edumora.schema_version VALUES (1,5)');
+ await configureControlRole(client);
 }
 export async function lookupTenantScope(client:PoolClient,authorization:string|undefined):Promise<string|null>{
  if(!authorization?.startsWith('Bearer '))return null;
@@ -94,18 +132,19 @@ export async function enterTenantScope(client:PoolClient,tenantId:string){
  await client.query("SELECT set_config('edumora.tenant_id',$1,true)",[tenantId]);
  await client.query('SET LOCAL ROLE '+role);
 }
-export async function readRelational(client:PoolClient,tenantScope=false):Promise<Snapshot>{
+export async function readRelational(client:PoolClient,tenantScope=false,collections?:ReadonlySet<string>):Promise<Snapshot>{
  // Read each entity table; database policy limits its rows when tenant role is active.
  const entries:Array<[string,any[]]>=[];
  for(const name of Object.keys(schema)){
-  if(tenantScope&&privateTables.has(name)){entries.push([name,[]]);continue;}
+  if(collections&&!collections.has(name)||tenantScope&&privateTables.has(name)){entries.push([name,[]]);continue;}
   const result=await client.query('SELECT '+columns(name).map(ident).join(',')+' FROM '+table(name)+' ORDER BY "_position",'+schema[name].key.map(ident).join(','));
   entries.push([name,result.rows]);
  }
  return Object.fromEntries(entries);
 }
-export async function writeRelational(client:PoolClient,before:Snapshot,after:Snapshot){
+export async function writeRelational(client:PoolClient,before:Snapshot,after:Snapshot,collections?:ReadonlySet<string>){
  for(const [name,spec] of Object.entries(schema)){
+  if(collections&&!collections.has(name))continue;
   const old=before[name]||[],next=after[name]||[];
   const prior=new Map(old.map((row,i)=>[key(name,row),{row,i}]));
   const keys=new Set<string>();
