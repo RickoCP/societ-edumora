@@ -1,0 +1,103 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: edumora
+      POSTGRES_USER: edumora
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong staging database password}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edumora -d edumora"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - edumora_db:/var/lib/postgresql/data
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server","--appendonly","yes"]
+    volumes: [edumora_redis:/data]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  clamav:
+    image: clamav/clamav:stable
+    volumes: [edumora_clamav:/var/lib/clamav]
+    restart: unless-stopped
+  app:
+    build: .
+    ports: ["127.0.0.1:3000:3000"]
+    environment: &app_env
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?Set the staging connection string using host db}
+      EDUMORA_STORAGE_MODE: relational
+      EDUMORA_RUNTIME_DB_ROLE: ${EDUMORA_RUNTIME_DB_ROLE:-}
+      EDUMORA_SCHEMA_MANAGED: ${EDUMORA_SCHEMA_MANAGED:-false}
+      REDIS_URL: redis://redis:6379
+      CLAMAV_HOST: clamav
+      EDUMORA_S3_BUCKET: ${EDUMORA_S3_BUCKET:-}
+      EDUMORA_S3_REGION: ${EDUMORA_S3_REGION:-us-east-1}
+      EDUMORA_S3_ENDPOINT: ${EDUMORA_S3_ENDPOINT:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      EDUMORA_IDENTITY_KEY: ${EDUMORA_IDENTITY_KEY:?Set 32 byte hex identity key}
+      EDUMORA_EMAIL_WEBHOOK_URL: ${EDUMORA_EMAIL_WEBHOOK_URL:-}
+      EDUMORA_EMAIL_WEBHOOK_SECRET: ${EDUMORA_EMAIL_WEBHOOK_SECRET:-}
+      EDUMORA_DEMO_MODE: "false"
+      EDUMORA_SELF_SIGNUP: "false"
+      EDUMORA_ADMIN_EMAIL: ${EDUMORA_ADMIN_EMAIL:?Set admin email}
+      EDUMORA_ADMIN_PASSWORD: ${EDUMORA_ADMIN_PASSWORD:?Set strong admin password}
+      MIDTRANS_ENV: sandbox
+      MIDTRANS_SERVER_KEY: ${MIDTRANS_SERVER_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      EDUMORA_AI_MODEL: ${EDUMORA_AI_MODEL:-}
+      EDUMORA_ADDON_AI_REQUESTS_IDR: ${EDUMORA_ADDON_AI_REQUESTS_IDR:-}
+      EDUMORA_ADDON_STUDENTS_IDR: ${EDUMORA_ADDON_STUDENTS_IDR:-}
+      EDUMORA_ADDON_SCHOOLS_IDR: ${EDUMORA_ADDON_SCHOOLS_IDR:-}
+      EDUMORA_ADDON_USERS_IDR: ${EDUMORA_ADDON_USERS_IDR:-}
+      EDUMORA_VECTOR_ENABLED: ${EDUMORA_VECTOR_ENABLED:-}
+      EDUMORA_EMBEDDING_MODEL: ${EDUMORA_EMBEDDING_MODEL:-}
+      EDUMORA_SSO_ISSUER: ${EDUMORA_SSO_ISSUER:-}
+      EDUMORA_SSO_CLIENT_ID: ${EDUMORA_SSO_CLIENT_ID:-}
+      EDUMORA_SSO_PUBLIC_KEY: ${EDUMORA_SSO_PUBLIC_KEY:-}
+      EDUMORA_SSO_AUTHORIZATION_URL: ${EDUMORA_SSO_AUTHORIZATION_URL:-}
+      EDUMORA_SSO_TOKEN_URL: ${EDUMORA_SSO_TOKEN_URL:-}
+      EDUMORA_SSO_REDIRECT_URI: ${EDUMORA_SSO_REDIRECT_URI:-}
+      EDUMORA_SSO_CLIENT_SECRET: ${EDUMORA_SSO_CLIENT_SECRET:-}
+      EDUMORA_DEDICATED_TENANT_ID: ${EDUMORA_DEDICATED_TENANT_ID:-}
+      EDUMORA_WHATSAPP_DELIVERY_URL: ${EDUMORA_WHATSAPP_DELIVERY_URL:-}
+      EDUMORA_WHATSAPP_DELIVERY_SECRET: ${EDUMORA_WHATSAPP_DELIVERY_SECRET:-}
+      EDUMORA_EMAIL_DELIVERY_URL: ${EDUMORA_EMAIL_DELIVERY_URL:-}
+      EDUMORA_EMAIL_DELIVERY_SECRET: ${EDUMORA_EMAIL_DELIVERY_SECRET:-}
+      EDUMORA_PUSH_DELIVERY_URL: ${EDUMORA_PUSH_DELIVERY_URL:-}
+      EDUMORA_PUSH_DELIVERY_SECRET: ${EDUMORA_PUSH_DELIVERY_SECRET:-}
+      EDUMORA_AI_INPUT_USD_PER_MILLION: ${EDUMORA_AI_INPUT_USD_PER_MILLION:-}
+      EDUMORA_AI_OUTPUT_USD_PER_MILLION: ${EDUMORA_AI_OUTPUT_USD_PER_MILLION:-}
+      EDUMORA_MEDIA_RETENTION_DAYS: ${EDUMORA_MEDIA_RETENTION_DAYS:-30}
+      EDUMORA_MEDIA_PURGE: ${EDUMORA_MEDIA_PURGE:-false}
+      EDUMORA_METRICS_TOKEN: ${EDUMORA_METRICS_TOKEN:-}
+      EDUMORA_PLATFORM_HOST: ${EDUMORA_PLATFORM_HOST:-}
+      EDUMORA_CUSTOM_DOMAIN_ROUTING: ${EDUMORA_CUSTOM_DOMAIN_ROUTING:-false}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 8s
+      retries: 4
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  worker:
+    build: .
+    command: ["node","scripts/ops-worker.ts"]
+    environment: *app_env
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+volumes:
+  edumora_db:
+  edumora_redis:
+  edumora_clamav:

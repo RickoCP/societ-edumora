@@ -9,48 +9,29 @@ export interface AuthContext {
   role: string;
 }
 
-// In-memory active session tokens map (Token -> { userId, tenantId, schoolId, role, expiresAt })
-interface SessionRecord {
-  token: string;
-  userId: string;
-  tenantId: string;
-  schoolId: string | null;
-  role: string;
-  expiresAt: number;
-}
-
+// Store only token digests; storage adapter commits sessions with domain data.
+const digest = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 class SessionStore {
-  private sessions = new Map<string, SessionRecord>();
-
-  public createSession(userId: string, tenantId: string, schoolId: string | null, role: string): string {
-    const token = `edutok_${crypto.randomBytes(32).toString('hex')}`;
-    const expiresAt = Date.now() + 24 * 60 * 60 * 1000; // 24 hours
-    this.sessions.set(token, { token, userId, tenantId, schoolId, role, expiresAt });
+  createSession(userId: string, tenantId: string, schoolId: string | null, role: string,ssoTenantId?:string): string {
+    const token = 'edutok_' + crypto.randomBytes(32).toString('hex');
+    db.persistedSessions = db.persistedSessions.filter(s=>s.expiresAt>Date.now());
+    db.persistedSessions.push({ tokenHash:digest(token),userId,tenantId,schoolId,role,expiresAt:Date.now()+86400000,ssoTenantId });
     return token;
   }
-
-  public getSession(token: string): SessionRecord | null {
-    const session = this.sessions.get(token);
-    if (!session) return null;
-    if (Date.now() > session.expiresAt) {
-      this.sessions.delete(token);
-      return null;
-    }
-    return session;
+  getSession(token:string) {
+    return db.persistedSessions.find(s=>s.tokenHash===digest(token)&&s.expiresAt>Date.now()) || null;
   }
-
-  public switchContext(token: string, tenantId: string, schoolId: string | null, role: string): boolean {
-    const session = this.sessions.get(token);
-    if (!session) return false;
-    session.tenantId = tenantId;
-    session.schoolId = schoolId;
-    session.role = role;
-    return true;
+  switchContext(token:string,tenantId:string,schoolId:string|null,role:string):boolean {
+    const session=this.getSession(token); if(!session||session.ssoTenantId&&(session.ssoTenantId!==tenantId||role==='PLATFORM_SUPER_ADMIN'))return false;
+    Object.assign(session,{tenantId,schoolId,role}); return true;
   }
-
-  public removeSession(token: string): void {
-    this.sessions.delete(token);
-  }
+  removeSession(token:string) { db.persistedSessions=db.persistedSessions.filter(s=>s.tokenHash!==digest(token)); }
+}
+export function membershipMatches(m: Membership, tenantId:string, schoolId:string|null, role:string) {
+  if(m.tenantId!==tenantId || m.role!==role || m.status!=='ACTIVE') return false;
+  const wide = ['YAYASAN_ADMIN','PLATFORM_SUPER_ADMIN'].includes(role) && m.schoolId===null;
+  if(schoolId===null) return wide;
+  return (m.schoolId===schoolId||wide) && db.schools.some(s=>s.id===schoolId&&s.tenantId===tenantId);
 }
 
 export const sessionStore = new SessionStore();
@@ -61,7 +42,7 @@ export const sessionStore = new SessionStore();
  */
 export function resolveAuthContext(token: string, headerTenantId?: string, headerSchoolId?: string): AuthContext | null {
   const session = sessionStore.getSession(token);
-  if (!session) return null;
+  if (!session||session.ssoTenantId&&session.ssoTenantId!==session.tenantId) return null;
 
   const user = db.users.find(u => u.id === session.userId && u.isActive);
   if (!user) return null;
@@ -69,13 +50,11 @@ export function resolveAuthContext(token: string, headerTenantId?: string, heade
   // Validate that the user actually holds a valid active membership for this tenant & role
   const membership = db.memberships.find(m =>
     m.userId === user.id &&
-    m.tenantId === session.tenantId &&
-    (session.schoolId ? m.schoolId === session.schoolId || m.schoolId === null : true) &&
-    m.role === session.role &&
-    m.status === 'ACTIVE'
+    membershipMatches(m,session.tenantId,session.schoolId,session.role)
   );
 
-  if (!membership) return null;
+  if (!membership || !db.tenants.some(t=>t.id===session.tenantId)) return null;
+  if (headerSchoolId !== undefined && headerSchoolId !== session.schoolId) return null;
 
   // Header spoofing check: If client sent an explicit X-Tenant-ID header, it MUST match the session tenant!
   if (headerTenantId && headerTenantId !== session.tenantId) {
@@ -115,6 +94,7 @@ export function checkPermission(
     return true;
   }
 
+  if (resource === 'platform') return false;
   // Cross-tenant protection: Never allow actions across different tenants
   // Scoped rules
   if (role === 'YAYASAN_ADMIN') {
@@ -157,3 +137,4 @@ export function checkPermission(
 
   return false;
 }
+

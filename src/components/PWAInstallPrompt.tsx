@@ -96,11 +96,11 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({ variant = 'b
           <div className="flex items-center gap-2">
             <WifiOff className="w-4 h-4 text-amber-300 animate-pulse" />
             <span>
-              <strong>Modus Offline Aktif (M49)</strong> — Koneksi internet terputus. Cache lokal materi pembelajaran dan jadwal tetap dapat diakses. Sinkronisasi otomatis saat terhubung kembali.
+              <strong>Modus Offline Aktif (M49)</strong> — Koneksi internet terputus. Data yang sudah terbuka mungkin masih tersedia. Presensi offline pada paket yang mendukung harus disinkronkan secara eksplisit; data akun tidak dicache.
             </span>
           </div>
           <span className="text-[11px] font-mono uppercase bg-amber-950/60 px-2 py-0.5 rounded text-amber-200">
-            Offline Cache
+            Offline
           </span>
         </div>
       )}
@@ -117,7 +117,7 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({ variant = 'b
                 Pasang Edumora App untuk Pengalaman Belajar Cepat & Offline
               </p>
               <p className="text-[11px] text-slate-300 hidden sm:block">
-                Akses cepat dari Home Screen tanpa unduhan berat, hemat kuota data, dan notifikasi instan.
+                Akses cepat dari Home Screen tanpa unduhan berat, hemat kuota data, tanpa penyimpanan data sensitif pada cache.
               </p>
             </div>
           </div>
@@ -182,3 +182,4 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({ variant = 'b
     </>
   );
 };
+

@@ -1,0 +1,69 @@
+name: SaaS verification
+on:
+  pull_request:
+  push:
+    branches: [main, 'feat/edumora-saas']
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: edumora
+          POSTGRES_PASSWORD: ci-testing-only
+          POSTGRES_DB: edumora
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U edumora" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+        env:
+          EDUMORA_DEMO_MODE: 'true'
+      - run: npm run build
+      - run: node tests/saas-postgres.ts
+        env:
+          DATABASE_URL: postgresql://edumora:ci-testing-only@localhost:5432/edumora
+          EDUMORA_ALLOW_TRANSITIONAL_STORAGE: 'true'
+          EDUMORA_DEMO_MODE: 'false'
+          EDUMORA_ADMIN_EMAIL: ci-admin@example.org
+          EDUMORA_ADMIN_PASSWORD: ci-testing-strong-password
+      - run: node tests/saas-identity.ts
+        env:
+          EDUMORA_DEMO_MODE: 'true'
+      - run: |
+          PGPASSWORD=ci-testing-only createdb -h localhost -U edumora edumora_relational
+          node tests/saas-relational.ts
+        env:
+          DATABASE_URL: postgresql://edumora:ci-testing-only@localhost:5432/edumora_relational
+          EDUMORA_TEST_PGVECTOR: 'true'
+          EDUMORA_STORAGE_MODE: 'relational'
+          EDUMORA_DEMO_MODE: 'false'
+          EDUMORA_ADMIN_EMAIL: ci-admin@example.org
+          EDUMORA_ADMIN_PASSWORD: ci-testing-strong-password
+      - run: node tests/saas-public-site.ts && node tests/saas-media.ts
+        env:
+          EDUMORA_DEMO_MODE: 'true'
+      - run: node tests/saas-governance.ts
+        env:
+          EDUMORA_DEMO_MODE: 'true'
+      - run: node tests/saas-events.ts
+        env:
+          EDUMORA_DEMO_MODE: 'true'
+      - run: node tests/saas-knowledge.ts && node tests/saas-billing-quote.ts && node tests/saas-monitoring.ts
+        env:
+          EDUMORA_DEMO_MODE: 'true'
+      - run: node tests/saas-route-security.ts && node tests/saas-addons-media-usage.ts && node tests/saas-p03.ts && node tests/saas-next.ts
+        env:
+          EDUMORA_DEMO_MODE: 'true'
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --reporter=line

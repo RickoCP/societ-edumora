@@ -1,10 +1,18 @@
 import crypto from 'crypto';
+import {AsyncLocalStorage} from 'node:async_hooks';
+import type {SsoBinding} from './enterprise-sso.ts';
+import type {KnowledgeChunk} from './vector.ts';
+import type {SchoolEvent,EventRegistration} from './events.ts';
+import type {PrivacyRequest,DomainClaim} from './governance.ts';
+import type {MediaAsset} from './media.ts';
+import type {IdentityChallenge,MfaProfile,EmailJob} from './identity.ts';
+import { defaultPlans, type Plan, type Subscription, type SaaSInvoice, type SaaSUsage, type TenantAddon, type AIUsageEntry, type SaaSSettings, type PersistedSession, type SupportTicket, type PlanCode } from './saas-model.ts';
 
 export interface Tenant {
   id: string;
   name: string;
   slug: string;
-  tier: 'BASIC' | 'PRO' | 'ENTERPRISE';
+  tier: PlanCode;
   status: 'ACTIVE' | 'TRIAL' | 'SUSPENDED' | 'CANCELLED';
   createdAt: string;
   updatedAt: string;
@@ -26,6 +34,7 @@ export interface User {
   email: string;
   name: string;
   passwordHash: string;
+  emailVerifiedAt?: string;
   phone?: string;
   isActive: boolean;
   createdAt: string;
@@ -237,7 +246,7 @@ export interface DigitalReportCard {
 
 export interface TenantPlanQuota {
   tenantId: string;
-  tier: 'BASIC' | 'PRO' | 'ENTERPRISE';
+  tier: PlanCode;
   maxSchools: number;
   maxStudents: number;
 }
@@ -345,6 +354,9 @@ export interface BroadcastOutboxItem {
   message: string;
   status: 'SENT' | 'QUEUED' | 'FAILED';
   sentAt: string;
+  deliveryMode?:'GATEWAY'|'DEMO';
+  attempts?:number;
+  nextAttemptAt?:number;
 }
 
 // M24: School Website Builder & CMS
@@ -932,6 +944,24 @@ export interface IntegrationConnector {
 }
 
 export class RelationalDatabase {
+  public schoolEvents: SchoolEvent[] = [];
+  public eventRegistrations: EventRegistration[] = [];
+  public privacyRequests: PrivacyRequest[] = [];
+  public domainClaims: DomainClaim[] = [];
+  public mediaAssets: MediaAsset[] = [];
+  public identityChallenges: IdentityChallenge[] = [];
+  public ssoBindings:SsoBinding[]=[];
+  public mfaProfiles: MfaProfile[] = [];
+  public emailJobs: EmailJob[] = [];
+  public plans: Plan[] = structuredClone(defaultPlans);
+  public subscriptions: Subscription[] = [];
+  public saasInvoices: SaaSInvoice[] = [];
+  public saasUsage: SaaSUsage[] = [];
+  public tenantAddons: TenantAddon[] = [];
+  public aiUsageEntries: AIUsageEntry[] = [];
+  public saasSettings: SaaSSettings[] = [];
+  public persistedSessions: PersistedSession[] = [];
+  public supportTickets: SupportTicket[] = [];
   public tenants: Tenant[] = [];
   public schools: School[] = [];
   public users: User[] = [];
@@ -1003,6 +1033,7 @@ export class RelationalDatabase {
   // Fase 7 Entities
   public schoolKpiSnapshots: SchoolKpiSnapshot[] = [];
   public knowledgeDocuments: KnowledgeDocument[] = [];
+  public knowledgeChunks: KnowledgeChunk[] = [];
   public workflowRules: WorkflowRule[] = [];
   public adaptiveSkills: AdaptiveSkill[] = [];
   public portfolioArtifacts: PortfolioArtifact[] = [];
@@ -1016,15 +1047,19 @@ export class RelationalDatabase {
 
   constructor() {
     this.initModules();
-    this.seed();
+    if (process.env.EDUMORA_DEMO_MODE === 'true' || (process.env.NODE_ENV !== 'production' && !process.env.K_SERVICE && !process.env.DATABASE_URL && process.env.EDUMORA_DEMO_MODE !== 'false')) this.seed();
   }
 
-  private hashPassword(password: string): string {
-    return crypto.createHash('sha256').update(password + '_edumora_salt_2026').digest('hex');
+  public hashPassword(password: string): string {
+    const salt = crypto.randomBytes(16).toString('hex');
+    return 'scrypt$'+salt+'$'+crypto.scryptSync(password, salt, 64, {N:32768,r:8,p:3,maxmem:64*1024*1024}).toString('hex');
   }
 
   public verifyPassword(password: string, hash: string): boolean {
-    return this.hashPassword(password) === hash;
+    const [algorithm,salt,digest] = hash.split('$');
+    if (algorithm !== 'scrypt' || !salt || !/^[a-f0-9]{128}$/.test(digest || '')) return false;
+    const computed = crypto.scryptSync(password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024});
+    return crypto.timingSafeEqual(computed,Buffer.from(digest,'hex'));
   }
 
   public addAuditLog(log: Omit<AuditLog, 'id' | 'createdAt'>): AuditLog {
@@ -2935,4 +2970,19 @@ export class RelationalDatabase {
   }
 }
 
-export const db = new RelationalDatabase();
+const baseDatabase = new RelationalDatabase();
+const requestDatabase = new AsyncLocalStorage<RelationalDatabase>();
+// The legacy domain APIs keep their familiar db interface, but each persisted request
+// receives a private object. No request can overwrite another tenant's hydrated arrays.
+export const db = new Proxy(baseDatabase,{
+ get(target,key,receiver){return Reflect.get(requestDatabase.getStore()||target,key,receiver);},
+ set(target,key,value){return Reflect.set(requestDatabase.getStore()||target,key,value);},
+});
+export function createRequestDatabase(rows:Record<string,unknown[]>):RelationalDatabase{
+ const instance=Object.create(RelationalDatabase.prototype) as RelationalDatabase;
+ for(const [name,value] of Object.entries(baseDatabase))if(Array.isArray(value))(instance as any)[name]=structuredClone(rows[name]||[]);
+ return instance;
+}
+export function withRequestDatabase<T>(instance:RelationalDatabase,run:()=>T):T{return requestDatabase.run(instance,run);}
+
+

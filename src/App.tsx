@@ -1,9 +1,14 @@
+import AnalyticsPanel from './components/AnalyticsPanel.tsx';
+import {openVault,vaultScope,type OfflineItem} from './lib/offline-vault.ts';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import KnowledgePanel from './components/KnowledgePanel.tsx';
+import React, { useState, useEffect, useRef } from 'react';
+import EventsPanel from './components/EventsPanel.tsx';
+import MediaPanel from './components/MediaPanel.tsx';
 import {
   Building2,
   Users,
@@ -48,6 +53,7 @@ import {
   Bookmark,
   Share2
 } from 'lucide-react';
+import SaaSPanel, { TenantLogin } from './components/SaaSPanel.tsx';
 import CanteenWalletView from './components/CanteenWalletView.tsx';
 import HRPayrollView from './components/HRPayrollView.tsx';
 import LibraryAssetsView from './components/LibraryAssetsView.tsx';
@@ -228,6 +234,7 @@ interface AnnouncementItem {
 }
 
 interface SchoolWebsiteItem {
+  publicUrl?:string;
   id: string;
   domain: string;
   theme: 'MODERN' | 'FORMAL' | 'MINIMALIST';
@@ -292,7 +299,8 @@ export type TabId =
   | 'ppdb'
   | 'portals'
   | 'modules'
-  | 'audit';
+  | 'audit'
+  | 'events';
 
 export interface NavItemDef {
   id: TabId;
@@ -305,6 +313,7 @@ export interface NavItemDef {
 }
 
 export const ALL_NAV_ITEMS: NavItemDef[] = [
+  {id:'events',label:'Kegiatan & Ekstrakurikuler',category:'AKADEMIK & SISWA',icon:Calendar,allowedRoles:['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','STUDENT','PARENT_GUARDIAN'],badge:'M25'},
   {
     id: 'overview',
     label: 'Dashboard',
@@ -462,8 +471,23 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
 
 export default function App() {
   const [token, setToken] = useState<string>('');
+  const [offlineAttendance,setOfflineAttendance]=useState<OfflineItem[]>([]);
+  const [syncingAttendance,setSyncingAttendance]=useState(false);
+  const [demo, setDemo] = useState(false);
+  const [saasOpen,setSaasOpen]=useState(false);
+  const [schoolOptions,setSchoolOptions]=useState<Array<{id:string;name:string;npsn?:string;level?:string}>>([]);
+  const schoolRequest=useRef<AbortController|null>(null);
+  const [planModules,setPlanModules]=useState<string[]|null>(null);
+  const [classroomOptions,setClassroomOptions]=useState<Array<{id:string;name:string}>>([]);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [activeContext, setActiveContext] = useState<ActiveContext | null>(null);
+  const vault=useRef<Awaited<ReturnType<typeof openVault>>|null>(null);
+  const vaultWork=useRef<Promise<void>>(Promise.resolve());
+  const [vaultReady,setVaultReady]=useState(false),[vaultBusy,setVaultBusy]=useState(false),[vaultError,setVaultError]=useState('');
+  const activeVaultScope=activeContext?.schoolId&&user?vaultScope(activeContext.tenantId,activeContext.schoolId,user.id,activeContext.role):'';
+  useEffect(()=>{vault.current=null;setVaultReady(false);setVaultError('');},[activeVaultScope]);
+  useEffect(()=>{const v=vault.current;if(!v||!vaultReady)return;const copy=[...offlineAttendance];vaultWork.current=vaultWork.current.catch(()=>{}).then(()=>v.save(copy)).catch(()=>{setVaultError('Penyimpanan terenkripsi gagal. Jangan tutup halaman sebelum sinkron.');});},[offlineAttendance,vaultReady]);
+
   const [availableMemberships, setAvailableMemberships] = useState<MembershipOption[]>([]);
   const [currentTab, setCurrentTab] = useState<TabId>('overview');
 
@@ -520,6 +544,7 @@ export default function App() {
   const [exams, setExams] = useState<ExamPaperItem[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [schoolWebsite, setSchoolWebsite] = useState<SchoolWebsiteItem | null>(null);
+  const [ppdbClassroom,setPpdbClassroom]=useState(''),[ppdbGender,setPpdbGender]=useState('');
   const [ppdbApplications, setPpdbApplications] = useState<PPDBApplicationItem[]>([]);
 
   // Phase 5, 6, 7 Collections
@@ -553,7 +578,7 @@ export default function App() {
 
   // Modals state
   const [showAddStudentModal, setShowAddStudentModal] = useState(false);
-  const [newStudentForm, setNewStudentForm] = useState({ nis: '', nisn: '', fullName: '', gender: 'L', classroomId: 'cls_5a' });
+  const [newStudentForm, setNewStudentForm] = useState({ nis: '', nisn: '', fullName: '', gender: 'L', classroomId: '' });
 
   const [showNewInvoiceModal, setShowNewInvoiceModal] = useState(false);
   const [newInvoiceForm, setNewInvoiceForm] = useState({ studentId: '', title: 'SPP Bulan Depan', amountDue: 850000 });
@@ -597,26 +622,39 @@ export default function App() {
   };
 
   useEffect(() => {
-    loginDefaultUser('kepala.sd@yayasannusantara.org');
+    fetch('/api/v1/auth/config').then(r=>r.json()).then(c=>setDemo(!!c.data?.demoMode)).catch(()=>{});
+    setLoading(false);
     fetchModules();
   }, []);
 
-  const loginDefaultUser = async (email: string) => {
-    setLoading(true);
-    try {
-      const res = await fetch('/api/v1/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password: 'password123' }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setToken(data.data.token);
-        setUser(data.data.user);
-        setActiveContext(data.data.activeContext);
-        setAvailableMemberships(data.data.availableMemberships || []);
+  const tabEntitlements:Partial<Record<TabId,string[]>>={overview:['M04'],portals:['M21','M22','M29'],students:['M05'],timetables:['M06'],attendance:['M07'],lms:['M09'],cbt:['M10'],grading:['M08'],canteen_wallet:['M12','M13','M14'],finance:['M11'],hr_payroll:['M16'],library:['M17','M18'],counseling_safety:['M19','M27','M35','M36','M37'],facilities:['M26','M42','M44','M45'],ppdb:['M15'],website:['M24'],audit:['M46'],events:['M25']};
+  const entitled=(tab:TabId)=>activeContext?.role==='PLATFORM_SUPER_ADMIN'||!tabEntitlements[tab]||!!planModules?.some(m=>tabEntitlements[tab]?.includes(m));
+  useEffect(()=>{
+    if(!token||saasOpen){setPlanModules(null);return;}
+    const controller=new AbortController();
+    const headers={Authorization:'Bearer '+token};
+    fetch('/api/v1/saas/me',{headers,signal:controller.signal}).then(r=>r.ok?r.json():null).then(r=>{if(!controller.signal.aborted)setPlanModules(r?.data?.active?r.data.plan?.modules||[]:[]);}).catch(()=>{if(!controller.signal.aborted)setPlanModules([]);});
+    if(activeContext?.role==='YAYASAN_ADMIN')fetch('/api/v1/saas/setup',{headers,signal:controller.signal}).then(r=>r.ok?r.json():null).then(r=>{if(r&&!controller.signal.aborted)setSchoolOptions(r.data.schools);}).catch(()=>{});
+    return ()=>controller.abort();
+  },[token,saasOpen,activeContext?.tenantId,activeContext?.role]);
+  useEffect(()=>{
+    if(planModules===null||entitled(currentTab))return;
+    const next=ALL_NAV_ITEMS.find(i=>entitled(i.id)&&(i.allowedRoles.includes('ALL')||i.allowedRoles.includes(activeContext?.role||'')));
+    if(next)setCurrentTab(next.id);
+  },[planModules,currentTab,activeContext?.role]);
+
+  const completeLogin=async(session:any)=>{
+        vault.current=null;setVaultReady(false);setOfflineAttendance([]);
+        setSaasOpen(['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN'].includes(session.activeContext.role));
+        setSchoolOptions([]);
+        const schoolResponse=await fetch('/api/v1/schools',{headers:{Authorization:'Bearer '+session.token}});
+        if(schoolResponse.ok)setSchoolOptions((await schoolResponse.json()).data);
+        setUser(session.user);
+        setActiveContext(session.activeContext);
+        setAvailableMemberships(session.availableMemberships || []);
+        setToken(session.token);
         
-        const newRole = data.data.activeContext?.role || 'SCHOOL_PRINCIPAL';
+        const newRole = session.activeContext?.role || 'SCHOOL_PRINCIPAL';
         const allowedItems = ALL_NAV_ITEMS.filter(item => {
           if (item.allowedRoles.includes('ALL')) return true;
           return item.allowedRoles.includes(newRole);
@@ -630,11 +668,27 @@ export default function App() {
         }
         setIsBottomSheetOpen(false);
         setRoleDropdownOpen(false);
-        loadSchoolData(data.data.token, data.data.activeContext.schoolId);
+        loadSchoolData(session.token, session.activeContext.schoolId);
+  };
+  const loginDefaultUser = async (email: string, password?:string, mfaCode?:string) => {
+    if(!password&&!demo)return;
+    if(token){if(syncingAttendance||vaultBusy){notify('Tunggu proses presensi selesai.','error');return;}if(offlineAttendance.length&&!window.confirm(vaultReady?'Beralih akun? Arsip terenkripsi tetap tersimpan.':'Beralih akun dan buang antrean sementara?'))return;await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum beralih akun.','error');return;}}
+    schoolRequest.current?.abort();
+    setLoading(true);
+    try {
+      const res = await fetch('/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: password || 'password123',mfaCode }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        await completeLogin(data.data);
       } else {
-        notify(data.error?.message || 'Gagal login', 'error');
+        throw new Error(data.error?.message || 'Gagal login');
       }
-    } catch {
+    } catch (err) {
+      if(password)throw err;
       notify('Koneksi server gagal', 'error');
     } finally {
       setLoading(false);
@@ -642,12 +696,20 @@ export default function App() {
   };
 
   const loadSchoolData = async (authToken: string, schoolId: string | null) => {
-    const targetSchool = schoolId || 'sch_sd_nusantara';
+    schoolRequest.current?.abort();
+    const controller=new AbortController();schoolRequest.current=controller;
+    setClassroomOptions([]);setNewStudentForm(f=>({...f,classroomId:''}));setMetrics(null);setSchoolWebsite(null);setActiveCbtExam(null);setCbtAnswers({});setCbtResult(null);
+    setStudents([]);setAttendanceSessions([]);setInvoices([]);setAuditLogs([]);setSubjects([]);setTimetables([]);setAssessments([]);setGrades([]);setReportCards([]);setCourseModules([]);setAssignments([]);setExams([]);setAnnouncements([]);setPpdbApplications([]);setWallets([]);setCanteenItems([]);setSmartCards([]);setEmployees([]);setStaffAttendances([]);setLeaveRequests([]);setPayrollSlips([]);setLibraryBooks([]);setAssetItems([]);setCounselingCases([]);setBehaviorRecords([]);setTransportRoutes([]);setHealthProfiles([]);setClinicVisits([]);setFacilities([]);setFacilityReservations([]);setDocuments([]);setEmergencyDrills([]);setBullyingReports([]);setInclusivePlans([]);setAccreditationStandards([]);setBudgetPlans([]);setCbtQuestions([]);
+    if(!schoolId)return;
+    const targetSchool = schoolId;
+    const scopedFetch=(url:string,options:RequestInit)=>fetch(url,{...options,signal:controller.signal});
     const headers = { Authorization: `Bearer ${authToken}` };
 
     try {
+      const classRes=await scopedFetch(`/api/v1/schools/${targetSchool}/classrooms`,{headers});
+      if(classRes.ok){const classes=(await classRes.json()).data;if(!controller.signal.aborted){setClassroomOptions(classes);setNewStudentForm(f=>({...f,classroomId:classes[0]?.id||''}));}}
       // 1. Overview
-      const ovRes = await fetch(`/api/v1/schools/${targetSchool}/overview`, { headers });
+      const ovRes = await scopedFetch(`/api/v1/schools/${targetSchool}/overview`, { headers });
       if (ovRes.ok) {
         const ovData = await ovRes.json();
         setMetrics(ovData.data.metrics);
@@ -655,9 +717,9 @@ export default function App() {
 
       // 2. Students & Attendance & Finance
       const [stRes, attRes, invRes] = await Promise.all([
-        fetch(`/api/v1/schools/${targetSchool}/students`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/attendance/sessions`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/invoices`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/students`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/attendance/sessions`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/invoices`, { headers }),
       ]);
       if (stRes.ok) setStudents((await stRes.json()).data);
       if (attRes.ok) setAttendanceSessions((await attRes.json()).data);
@@ -665,17 +727,17 @@ export default function App() {
 
       // 3. Timetables & Subjects (M06)
       const [subRes, timeRes] = await Promise.all([
-        fetch(`/api/v1/schools/${targetSchool}/subjects`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/timetables`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/subjects`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/timetables`, { headers }),
       ]);
       if (subRes.ok) setSubjects((await subRes.json()).data);
       if (timeRes.ok) setTimetables((await timeRes.json()).data);
 
       // 4. Assessments, Grades & Report Cards (M08)
       const [assRes, grdRes, repRes] = await Promise.all([
-        fetch(`/api/v1/schools/${targetSchool}/assessments`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/grades`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/report-cards`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/assessments`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/grades`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/report-cards`, { headers }),
       ]);
       if (assRes.ok) setAssessments((await assRes.json()).data);
       if (grdRes.ok) setGrades((await grdRes.json()).data);
@@ -683,12 +745,12 @@ export default function App() {
 
       // 5. LMS, CBT, Comms, Website, PPDB (M09, M10, M20, M24, M15)
       const [lmsRes, asgRes, cbtRes, ancRes, webRes, ppdbRes] = await Promise.all([
-        fetch(`/api/v1/schools/${targetSchool}/lms/modules`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/lms/assignments`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/cbt/exams`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/announcements`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/website`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/admissions/applications`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/lms/modules`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/lms/assignments`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/cbt/exams`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/announcements`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/website`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/admissions/applications`, { headers }),
       ]);
       if (lmsRes.ok) setCourseModules((await lmsRes.json()).data);
       if (asgRes.ok) setAssignments((await asgRes.json()).data);
@@ -706,27 +768,27 @@ export default function App() {
         facRes, docRes,
         emRes, bullyRes, iepRes, accRes, bdgRes
       ] = await Promise.all([
-        fetch(`/api/v1/schools/${targetSchool}/wallets`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/canteen/items`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/smart-cards`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/hr/employees`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/hr/attendances`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/hr/leave-requests`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/hr/payroll`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/library/books`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/assets`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/counseling/cases`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/counseling/behavior`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/transport/routes`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/health/profiles`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/health/clinic-visits`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/facilities`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/documents`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/emergency/drills`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/wellbeing/reports`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/inclusive/iep-plans`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/accreditation/standards`, { headers }),
-        fetch(`/api/v1/schools/${targetSchool}/budget/plans`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/wallets`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/canteen/items`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/smart-cards`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/hr/employees`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/hr/attendances`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/hr/leave-requests`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/hr/payroll`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/library/books`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/assets`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/counseling/cases`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/counseling/behavior`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/transport/routes`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/health/profiles`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/health/clinic-visits`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/facilities`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/documents`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/emergency/drills`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/wellbeing/reports`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/inclusive/iep-plans`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/accreditation/standards`, { headers }),
+        scopedFetch(`/api/v1/schools/${targetSchool}/budget/plans`, { headers }),
       ]);
 
       if (walRes.ok) setWallets((await walRes.json()).data);
@@ -756,7 +818,7 @@ export default function App() {
       if (bdgRes.ok) setBudgetPlans((await bdgRes.json()).data);
 
       // 7. Audit
-      const audRes = await fetch(`/api/v1/schools/${targetSchool}/audit-logs`, { headers });
+      const audRes = await scopedFetch(`/api/v1/schools/${targetSchool}/audit-logs`, { headers });
       if (audRes.ok) setAuditLogs((await audRes.json()).data);
     } catch {
       notify('Kendala saat memuat data sekolah', 'error');
@@ -893,7 +955,7 @@ export default function App() {
       if (res.ok) {
         notify(`Siswa ${newStudentForm.fullName} berhasil didaftarkan!`);
         setShowAddStudentModal(false);
-        setNewStudentForm({ nis: '', nisn: '', fullName: '', gender: 'L', classroomId: 'cls_5a' });
+        setNewStudentForm({ nis: '', nisn: '', fullName: '', gender: 'L', classroomId: classroomOptions[0]?.id||'' });
         loadSchoolData(token, activeContext.schoolId);
       } else {
         notify(data.error?.message || 'Gagal mendaftarkan siswa', 'error');
@@ -904,8 +966,32 @@ export default function App() {
   };
 
   // Action: Check-in Attendance
+  // Optional encrypted vault is scoped to the signed-in user, tenant, school and role.
+  const unlockOffline=async(passphrase:string)=>{
+    if(!activeVaultScope||vaultBusy||vaultReady||!planModules?.includes('M49'))return;
+    setVaultBusy(true);setVaultError('');
+    try{const v=await openVault(activeVaultScope,passphrase);const merged=[...v.items.filter(i=>!offlineAttendance.some(x=>x.sessionId===i.sessionId&&x.studentId===i.studentId)),...offlineAttendance];if(merged.length>100)throw Error('Antrean gabungan melebihi 100 item. Sinkronkan antrean dahulu.');await v.save(merged);vault.current=v;setOfflineAttendance(merged);setVaultReady(true);}
+    catch(e){setVaultError(e instanceof Error?e.message:'Tidak dapat membuka arsip');}finally{setVaultBusy(false);}
+  };
+  const syncAttendance=async()=>{
+    if(!token||!activeContext?.schoolId||!navigator.onLine||syncingAttendance||vaultBusy||!offlineAttendance.length)return;
+    const items=[...offlineAttendance];setSyncingAttendance(true);
+    try{const r=await fetch(`/api/v1/schools/${activeContext.schoolId}/attendance/offline-batch`,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({items})});
+      const j=await r.json();if(!r.ok)throw Error(j.error?.message||'Sinkronisasi gagal');
+      const accepted=new Set(j.data.filter((x:any)=>['RECORDED','ALREADY_RECORDED'].includes(x.result)).map((x:any)=>JSON.stringify([x.sessionId,x.studentId,x.status])));
+      setOfflineAttendance(prev=>prev.filter(x=>!accepted.has(JSON.stringify([x.sessionId,x.studentId,x.status]))));
+      notify(accepted.size+' tersinkron; '+(items.length-accepted.size)+' perlu diperiksa.',accepted.size===items.length?'success':'error');
+      await loadSchoolData(token,activeContext.schoolId);
+    }catch(e){notify(e instanceof Error?e.message:'Sinkronisasi gagal','error');}finally{setSyncingAttendance(false);}
+  };
   const handleCheckIn = async (sessionId: string, studentId: string, status: string) => {
-    if (!token || !activeContext?.schoolId) return;
+    if (!token || !activeContext?.schoolId || vaultBusy || syncingAttendance) return;
+    if(!navigator.onLine){
+      if(!planModules?.includes('M49')){notify('Paket tidak mendukung presensi offline','error');return;}
+      if(offlineAttendance.length>=100&&!offlineAttendance.some(x=>x.studentId===studentId&&x.sessionId===sessionId)){notify('Antrean penuh. Sinkronkan terlebih dahulu.','error');return;}
+      setOfflineAttendance(prev=>[...prev.filter(x=>x.sessionId!==sessionId||x.studentId!==studentId),{sessionId,studentId,status}]);
+      notify(vaultReady?'Presensi masuk antrean terenkripsi; belum tersinkron.':'Presensi tersimpan sementara pada tab ini; belum tersinkron.');return;
+    }
 
     try {
       const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/attendance/records`, {
@@ -976,9 +1062,12 @@ export default function App() {
     }
   };
 
-  // Action: PPDB Accept & Convert directly to SIS Student
+  const updatePPDBStatus=async(appId:string,status:string)=>{
+    if(!activeContext?.schoolId)return;const r=await fetch(`/api/v1/schools/${activeContext.schoolId}/admissions/applications/${appId}/status`,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({status})});if(r.ok)loadSchoolData(token,activeContext.schoolId);else notify('Gagal memperbarui status','error');
+  };
+  // Action: PPDB conversion after acceptance
   const handleConvertPPDBToStudent = async (appId: string) => {
-    if (!token || !activeContext?.schoolId) return;
+    if (!token || !activeContext?.schoolId||!ppdbClassroom||!ppdbGender) {notify('Pilih kelas dan jenis kelamin','error');return;}
 
     try {
       const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/admissions/applications/${appId}/enroll`, {
@@ -987,7 +1076,7 @@ export default function App() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ classroomId: 'cls_5a' }),
+        body: JSON.stringify({ classroomId: ppdbClassroom,gender:ppdbGender }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -1035,7 +1124,7 @@ export default function App() {
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          answers: cbtAnswers,
+          answers: cbtAnswers, token: cbtTokenInput || activeCbtExam.token,
         }),
       });
       const data = await res.json();
@@ -1076,8 +1165,27 @@ export default function App() {
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(val);
   };
 
+  const switchSchool=async(tenantId:string,schoolId:string|null,role:string)=>{
+    if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}
+    schoolRequest.current?.abort();setLoading(true);
+    try{
+      if(offlineAttendance.length&&!window.confirm(vaultReady?'Pindah konteks? Arsip terenkripsi tetap tersimpan.':'Presensi belum tersinkron. Pindah konteks dan buang antrean?'))return;
+      await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum pindah.','error');return;}
+      const r=await fetch('/api/v1/auth/switch-context',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({tenantId,schoolId,role})});
+      const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Konteks ditolak');
+      vault.current=null;setVaultReady(false);setOfflineAttendance([]);setActiveContext(j.data.activeContext);setSchoolDropdownOpen(false);setCurrentTab(role==='STUDENT'||role==='PARENT_GUARDIAN'?'portals':'overview');
+      await loadSchoolData(token,schoolId);
+    }catch(err){notify(err instanceof Error?err.message:'Gagal berpindah','error');}finally{setLoading(false);}
+  };
+  const logout=async()=>{if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}if(offlineAttendance.length&&!window.confirm(vaultReady?'Keluar? Arsip terenkripsi tetap tersimpan.':'Presensi belum tersinkron. Keluar dan buang antrean?'))return;await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum keluar.','error');return;}vault.current=null;setVaultReady(false);setOfflineAttendance([]);schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);loadSchoolData('',null);}};
+  if(!token)return <TenantLogin onLogin={loginDefaultUser} onSso={completeLogin} demo={demo}/>;
+  if(saasOpen&&activeContext)return <SaaSPanel key={activeContext.tenantId+':'+activeContext.role} token={token} role={activeContext?.role||''} onClose={()=>setSaasOpen(false)} onLogout={logout}/>;
   return (
     <div className="min-h-screen bg-[#fdfbf7] dark:bg-[#0b0f17] text-stone-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
+      <div className="fixed bottom-20 lg:bottom-3 right-3 z-50 flex flex-wrap gap-1 rounded-lg bg-white dark:bg-slate-900 shadow-lg border p-1.5 text-xs">
+        {activeContext?.role==='YAYASAN_ADMIN'&&<select aria-label="Pilih sekolah" className="max-w-36 rounded p-1" value={activeContext?.schoolId||''} onChange={e=>switchSchool(activeContext.tenantId,e.target.value||null,activeContext.role)}><option value="">Yayasan</option>{schoolOptions.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select>}
+        <button className="px-2 py-1 rounded bg-indigo-700 text-white" onClick={()=>setSaasOpen(true)}>SaaS</button><button className="px-2 py-1" onClick={logout}>Keluar</button>
+      </div>
       {/* PWA Offline / Installation Banner */}
       <PWAInstallPrompt variant="banner" />
 
@@ -1085,7 +1193,7 @@ export default function App() {
       <ThemeSettingsModal
         isOpen={themeModalOpen}
         onClose={() => setThemeModalOpen(false)}
-        currentSchoolName={activeContext?.schoolName || 'SD Nusantara Utama'}
+        currentSchoolName={activeContext?.schoolName || 'Workspace sekolah'}
       />
 
       {/* Toast Notification */}
@@ -1110,6 +1218,7 @@ export default function App() {
       {(() => {
         const currentRole = activeContext?.role || 'SCHOOL_PRINCIPAL';
         const allowedNavItems = ALL_NAV_ITEMS.filter(item => {
+          if(!entitled(item.id))return false;
           if (item.allowedRoles.includes('ALL')) return true;
           return item.allowedRoles.includes(currentRole);
         });
@@ -1123,7 +1232,7 @@ export default function App() {
           'TATA KELOLA',
         ];
 
-        const mobilePrimary = ALL_NAV_ITEMS.filter(item => {
+        const mobilePrimary = allowedNavItems.filter(item => {
           const isAllowed = item.allowedRoles.includes('ALL') || item.allowedRoles.includes(currentRole);
           return isAllowed && item.mobilePrimaryFor?.includes(currentRole);
         }).slice(0, 4);
@@ -1202,17 +1311,7 @@ export default function App() {
                         {availableMemberships.map(m => (
                           <button
                             key={m.id}
-                            onClick={() => {
-                              setActiveContext({
-                                tenantId: m.tenantId,
-                                tenantName: m.tenantName,
-                                schoolId: m.schoolId,
-                                schoolName: m.schoolName,
-                                role: m.role,
-                              });
-                              setSchoolDropdownOpen(false);
-                              loadSchoolData(token, m.schoolId);
-                            }}
+                            onClick={()=>switchSchool(m.tenantId,m.schoolId,m.role)}
                             className="w-full text-left px-2 py-2 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-indigo-900 dark:hover:text-indigo-300 transition-colors flex items-center justify-between cursor-pointer"
                           >
                             <span className="truncate font-medium">{m.schoolName || 'Semua Unit'}</span>
@@ -1282,7 +1381,7 @@ export default function App() {
               <div className="p-3 border-t border-[#e8e3d8] dark:border-slate-800 bg-[#fdfbf7] dark:bg-[#101721]">
                 <div className="relative">
                   <button
-                    onClick={() => setRoleDropdownOpen(!roleDropdownOpen)}
+                    onClick={() => demo && setRoleDropdownOpen(!roleDropdownOpen)}
                     className={`w-full flex items-center gap-2.5 p-2 rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:bg-white dark:hover:bg-slate-800/80 transition-colors text-left cursor-pointer ${
                       isSidebarCollapsed ? 'justify-center p-2' : ''
                     }`}
@@ -1301,48 +1400,48 @@ export default function App() {
                     {!isSidebarCollapsed && <ChevronDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />}
                   </button>
 
-                  {roleDropdownOpen && (
+                  {demo && roleDropdownOpen && (
                     <div className="absolute bottom-full left-0 right-0 mb-2 bg-white dark:bg-slate-900 border border-[#e8e3d8] dark:border-slate-800 rounded-xl shadow-xl p-2 z-50 text-xs space-y-1 max-h-80 overflow-y-auto">
                       <div className="text-[10px] font-bold text-stone-400 dark:text-slate-400 uppercase px-2 py-1 font-mono">
                         Ganti Akun Demo / Peran
                       </div>
                       <button
-                        onClick={() => loginDefaultUser('kepala.sd@yayasannusantara.org')}
+                        disabled={!demo} onClick={() => loginDefaultUser('kepala.sd@yayasannusantara.org')}
                         className="w-full text-left p-2 rounded-lg hover:bg-stone-50 dark:hover:bg-slate-800 flex flex-col cursor-pointer"
                       >
                         <span className="font-semibold text-stone-900 dark:text-slate-100">Kepala Sekolah (SD Nusantara)</span>
                         <span className="text-[10px] text-stone-500 dark:text-slate-400">Yayasan Pendidikan Nusantara</span>
                       </button>
                       <button
-                        onClick={() => loginDefaultUser('guru.budi@yayasannusantara.org')}
+                        disabled={!demo} onClick={() => loginDefaultUser('guru.budi@yayasannusantara.org')}
                         className="w-full text-left p-2 rounded-lg hover:bg-stone-50 dark:hover:bg-slate-800 flex flex-col cursor-pointer"
                       >
                         <span className="font-semibold text-stone-900 dark:text-slate-100">Guru Kelas (Budi Pratama)</span>
                         <span className="text-[10px] text-stone-500 dark:text-slate-400">Pengampu Matematika &amp; Wali 5-A</span>
                       </button>
                       <button
-                        onClick={() => loginDefaultUser('ortu.sarah@gmail.com')}
+                        disabled={!demo} onClick={() => loginDefaultUser('ortu.sarah@gmail.com')}
                         className="w-full text-left p-2 rounded-lg hover:bg-stone-50 dark:hover:bg-slate-800 flex flex-col cursor-pointer"
                       >
                         <span className="font-semibold text-stone-900 dark:text-slate-100">Wali Murid (Sarah Marlina)</span>
                         <span className="text-[10px] text-stone-500 dark:text-slate-400">Ibu Kenji · Self-scoped</span>
                       </button>
                       <button
-                        onClick={() => loginDefaultUser('kenji@siswa.yayasannusantara.org')}
+                        disabled={!demo} onClick={() => loginDefaultUser('kenji@siswa.yayasannusantara.org')}
                         className="w-full text-left p-2 rounded-lg hover:bg-stone-50 dark:hover:bg-slate-800 flex flex-col cursor-pointer"
                       >
                         <span className="font-semibold text-stone-900 dark:text-slate-100">Siswa (Kenji Pratama)</span>
                         <span className="text-[10px] text-stone-500 dark:text-slate-400">Kelas 5-A · Self-scoped</span>
                       </button>
                       <button
-                        onClick={() => loginDefaultUser('superadmin@edumora.com')}
+                        disabled={!demo} onClick={() => loginDefaultUser('superadmin@edumora.com')}
                         className="w-full text-left p-2 rounded-lg hover:bg-stone-50 dark:hover:bg-slate-800 flex flex-col cursor-pointer"
                       >
                         <span className="font-semibold text-stone-900 dark:text-slate-100">Platform Super Admin</span>
                         <span className="text-[10px] text-stone-500 dark:text-slate-400">Semua Tenant SaaS</span>
                       </button>
                       <button
-                        onClick={() => loginDefaultUser('kepala@mandiriharapan.sch.id')}
+                        disabled={!demo} onClick={() => loginDefaultUser('kepala@mandiriharapan.sch.id')}
                         className="w-full text-left p-2 rounded-lg hover:bg-stone-50 dark:hover:bg-slate-800 flex flex-col border-t border-[#e8e3d8] dark:border-slate-800 pt-2 cursor-pointer"
                       >
                         <span className="font-semibold text-rose-700 dark:text-rose-400">Kepala Sekolah (Tenant B: Mandiri)</span>
@@ -1541,7 +1640,7 @@ export default function App() {
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <button
-                          onClick={() => loginDefaultUser('kepala.sd@yayasannusantara.org')}
+                          disabled={!demo} onClick={() => loginDefaultUser('kepala.sd@yayasannusantara.org')}
                           className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             user?.email === 'kepala.sd@yayasannusantara.org'
                               ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
@@ -1552,7 +1651,7 @@ export default function App() {
                           <div className="text-[10px] text-stone-500 dark:text-slate-400">SD Nusantara</div>
                         </button>
                         <button
-                          onClick={() => loginDefaultUser('guru.budi@yayasannusantara.org')}
+                          disabled={!demo} onClick={() => loginDefaultUser('guru.budi@yayasannusantara.org')}
                           className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             user?.email === 'guru.budi@yayasannusantara.org'
                               ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
@@ -1563,7 +1662,7 @@ export default function App() {
                           <div className="text-[10px] text-stone-500 dark:text-slate-400">Budi Pratama (5-A)</div>
                         </button>
                         <button
-                          onClick={() => loginDefaultUser('ortu.sarah@gmail.com')}
+                          disabled={!demo} onClick={() => loginDefaultUser('ortu.sarah@gmail.com')}
                           className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             user?.email === 'ortu.sarah@gmail.com'
                               ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
@@ -1574,7 +1673,7 @@ export default function App() {
                           <div className="text-[10px] text-stone-500 dark:text-slate-400">Sarah Marlina</div>
                         </button>
                         <button
-                          onClick={() => loginDefaultUser('kenji@siswa.yayasannusantara.org')}
+                          disabled={!demo} onClick={() => loginDefaultUser('kenji@siswa.yayasannusantara.org')}
                           className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             user?.email === 'kenji@siswa.yayasannusantara.org'
                               ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
@@ -1585,7 +1684,7 @@ export default function App() {
                           <div className="text-[10px] text-stone-500 dark:text-slate-400">Kenji Pratama</div>
                         </button>
                         <button
-                          onClick={() => loginDefaultUser('superadmin@edumora.com')}
+                          disabled={!demo} onClick={() => loginDefaultUser('superadmin@edumora.com')}
                           className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             user?.email === 'superadmin@edumora.com'
                               ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
@@ -1596,7 +1695,7 @@ export default function App() {
                           <div className="text-[10px] text-stone-500 dark:text-slate-400">Platform SaaS</div>
                         </button>
                         <button
-                          onClick={() => loginDefaultUser('kepala@mandiriharapan.sch.id')}
+                          disabled={!demo} onClick={() => loginDefaultUser('kepala@mandiriharapan.sch.id')}
                           className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
                             user?.email === 'kepala@mandiriharapan.sch.id'
                               ? 'bg-rose-50 dark:bg-rose-950/80 border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-200 font-semibold'
@@ -1687,8 +1786,9 @@ export default function App() {
         ) : (
           <>
             {/* VIEW 1: OVERVIEW & DASHBOARD (MODERN ACADEMIC INSTITUTIONAL COCKPIT) */}
-            {currentTab === 'overview' && (
+            {entitled(currentTab) && currentTab === 'overview' && (
               <div className="space-y-6">
+                {activeContext?.schoolId&&planModules?.includes('M28')&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<AnalyticsPanel token={token} schoolId={activeContext.schoolId}/>}
                 {/* Academic Institution Masthead Banner */}
                 <div className="bg-white dark:bg-[#141c28] border border-[#e8e3d8] dark:border-slate-800 rounded-2xl p-6 shadow-xs relative overflow-hidden">
                   <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/5 dark:bg-amber-400/5 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none" />
@@ -1700,17 +1800,17 @@ export default function App() {
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h1 className="font-serif font-bold text-lg sm:text-xl text-stone-900 dark:text-slate-100 tracking-tight">
-                            {activeContext?.schoolName || 'SD Nusantara Utama'}
+                            {activeContext?.schoolName || 'Workspace sekolah'}
                           </h1>
                           <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold">
-                            Akreditasi A Unggul
+                            {schoolOptions.find(s=>s.id===activeContext?.schoolId)?.level||'Jenjang belum tersedia'}
                           </span>
                           <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                            Kurikulum Merdeka
+                            {demo?'Mode demo':'Workspace aktif'}
                           </span>
                         </div>
                         <p className="text-xs text-stone-500 dark:text-slate-400 mt-1">
-                          NPSN: 20109988 &bull; Tapel 2024/2025 Semester Ganjil &bull; Naungan {activeContext?.tenantName || 'Yayasan Pendidikan Nusantara'}
+                          NPSN: {schoolOptions.find(s=>s.id===activeContext?.schoolId)?.npsn||'—'} &bull; Naungan {activeContext?.tenantName || '—'}
                         </p>
                       </div>
                     </div>
@@ -1748,7 +1848,7 @@ export default function App() {
                       <span className="text-xs text-stone-400 font-mono">Siswa</span>
                     </div>
                     <div className="mt-2 text-xs text-stone-500 dark:text-slate-400 flex items-center gap-1">
-                      <span>Tersalurkan di {metrics?.classroomsCount ?? 1} rombel kelas</span>
+                      <span>Tersalurkan di {metrics?.classroomsCount ?? 0} rombel kelas</span>
                     </div>
                   </div>
 
@@ -1764,7 +1864,7 @@ export default function App() {
                       <span className="text-xs text-stone-400 font-mono">Check-in</span>
                     </div>
                     <div className="mt-2 text-xs text-stone-500 dark:text-slate-400">
-                      Tercatat pada sesi presensi pagi
+                      Catatan dari sesi hari ini
                     </div>
                   </div>
 
@@ -1854,7 +1954,7 @@ export default function App() {
             )}
 
             {/* VIEW: LMS & TUGAS (M09) */}
-            {currentTab === 'lms' && (
+            {entitled(currentTab) && currentTab === 'lms' && (
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-slate-900">
@@ -1922,7 +2022,7 @@ export default function App() {
             )}
 
             {/* VIEW: CBT EXAMINATION ENGINE (M10) */}
-            {currentTab === 'cbt' && (
+            {entitled(currentTab) && currentTab === 'cbt' && (
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-slate-900">
@@ -2049,8 +2149,9 @@ export default function App() {
               </div>
             )}
 
+            {entitled(currentTab)&&currentTab==='events'&&activeContext?.schoolId&&<EventsPanel token={token} schoolId={activeContext.schoolId} role={activeContext.role}/>}
             {/* VIEW: PPDB ADMISI & KONVERSI (M15) */}
-            {currentTab === 'ppdb' && (
+            {entitled(currentTab) && currentTab === 'ppdb' && (
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-slate-900">
@@ -2061,6 +2162,8 @@ export default function App() {
                   </p>
                 </div>
 
+                <form className="bg-white rounded-lg p-3 border grid sm:grid-cols-2 gap-2" onSubmit={async e=>{e.preventDefault();if(!activeContext?.schoolId)return;const f=Object.fromEntries(new FormData(e.currentTarget));const r=await fetch(`/api/v1/schools/${activeContext.schoolId}/admissions/periods`,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...f,quota:Number(f.quota),isOpen:true})});notify(r.ok?'Periode PPDB dibuka':'Gagal membuka periode',r.ok?'success':'error');}}><h2 className="font-semibold sm:col-span-2">Buka periode PPDB</h2><input name="title" required placeholder="Nama periode" className="border p-2 rounded"/><input name="academicYear" required placeholder="2026/2027" className="border p-2 rounded"/><label>Mulai<input name="startDate" type="date" required className="border p-2 rounded block w-full"/></label><label>Selesai<input name="endDate" type="date" required className="border p-2 rounded block w-full"/></label><input name="quota" type="number" min="1" required placeholder="Kuota" className="border p-2 rounded"/><button className="bg-indigo-700 text-white rounded p-2">Buka pendaftaran</button></form>
+                <div className="flex flex-wrap gap-2"><label>Kelas konversi<select value={ppdbClassroom} onChange={e=>setPpdbClassroom(e.target.value)} className="border p-2 rounded"><option value="">Pilih kelas</option>{classroomOptions.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Jenis kelamin calon siswa<select value={ppdbGender} onChange={e=>setPpdbGender(e.target.value)} className="border p-2 rounded"><option value="">Pilih</option><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></label></div>
                 <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-xs">
                   <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
                     <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
@@ -2095,15 +2198,16 @@ export default function App() {
                             </span>
                           </td>
                           <td className="py-3 px-4 text-right">
-                            {app.status !== 'ENROLLED' ? (
+                            {app.status === 'ACCEPTED' ? (
                               <button
                                 onClick={() => handleConvertPPDBToStudent(app.id)}
                                 className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-semibold shadow-xs transition-colors"
                               >
-                                Terima &amp; Konversi ke SIS
+                                Konversi ke SIS
                               </button>
-                            ) : (
+                            ) : app.status==='ENROLLED'? (
                               <span className="text-[11px] text-emerald-600 font-medium">Siswa Aktif</span>
+                            ) : ( <div className="flex gap-1 justify-end">{app.status==='SUBMITTED'&&<button className="border rounded p-1" onClick={()=>updatePPDBStatus(app.id,'VERIFIED')}>Verifikasi</button>}{app.status==='VERIFIED'&&<button className="border rounded p-1" onClick={()=>updatePPDBStatus(app.id,'ACCEPTED')}>Terima</button>}{app.status!=='REJECTED'&&<button className="border rounded p-1" onClick={()=>updatePPDBStatus(app.id,'REJECTED')}>Tolak</button>}</div>
                             )}
                           </td>
                         </tr>
@@ -2115,14 +2219,14 @@ export default function App() {
             )}
 
             {/* VIEW: WEBSITE BUILDER & CMS (M24) */}
-            {currentTab === 'website' && (
+            {entitled(currentTab) && currentTab === 'website' && (
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-slate-900">
                     School Website Builder &amp; CMS (M24)
                   </h1>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Website publik independen per sekolah dengan subdomain resmi, tema modern, dan auto-sync data publik.
+                    Website publik independen per sekolah melalui URL Edumora. Domain kustom membutuhkan konfigurasi DNS/TLS.
                   </p>
                 </div>
 
@@ -2134,13 +2238,13 @@ export default function App() {
                     </h2>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Domain Sekolah</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">URL Website Sekolah</label>
                       <input
                         type="text"
                         disabled
-                        value={schoolWebsite?.domain || ''}
+                        value={schoolWebsite?.publicUrl || ''}
                         className="w-full text-xs p-2.5 bg-slate-100 border border-slate-200 rounded-lg font-mono text-slate-600"
-                      />
+                      />{schoolWebsite?.isPublished&&schoolWebsite.publicUrl&&<a className="text-xs text-indigo-700 underline" href={schoolWebsite.publicUrl} target="_blank" rel="noreferrer">Buka website publik</a>}
                     </div>
 
                     <div>
@@ -2252,7 +2356,7 @@ export default function App() {
             )}
 
             {/* VIEW: SIS SISWA (MODERN ACADEMIC DATA-DENSE TABLE & MOBILE CARDS) */}
-            {currentTab === 'students' && (
+            {entitled(currentTab) && currentTab === 'students' && (
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
@@ -2352,7 +2456,7 @@ export default function App() {
             )}
 
             {/* VIEW: JADWAL & KURIKULUM (M06) */}
-            {currentTab === 'timetables' && (
+            {entitled(currentTab) && currentTab === 'timetables' && (
               <div className="space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
@@ -2410,7 +2514,7 @@ export default function App() {
             )}
 
             {/* VIEW: PRESENSI HARIAN (M07) */}
-            {currentTab === 'attendance' && (
+            {entitled(currentTab) && currentTab === 'attendance' && (
               <div className="space-y-4">
                 <div>
                   <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
@@ -2421,6 +2525,8 @@ export default function App() {
                   </p>
                 </div>
 
+                {planModules?.includes('M49')&&<div className="border rounded-xl p-3 space-y-2"><p className="font-semibold text-sm">Arsip presensi offline terenkripsi</p><p className="text-xs">Opsional pada perangkat pribadi. Gunakan frasa sandi khusus minimal 16 karakter, bukan sandi akun. Arsip berlaku maksimal 72 jam dan hanya dapat dibuka setelah masuk kembali ke konteks yang sama.</p>{!vaultReady&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();const f=e.currentTarget;const pass=String(new FormData(f).get('phrase'));f.reset();void unlockOffline(pass);}}><label className="text-xs">Frasa sandi arsip<input name="phrase" type="password" autoComplete="off" minLength={16} maxLength={256} required className="block border rounded p-2"/></label><button disabled={vaultBusy} className="border rounded p-2">Aktifkan / pulihkan arsip</button></form>}{vaultReady&&<p className="text-xs">Arsip aktif; antrean disimpan terenkripsi di perangkat ini.</p>}{vaultError&&<p role="alert" className="text-xs text-red-600">{vaultError}</p>}</div>}
+                {offlineAttendance.length>0&&<div className="border rounded-xl p-3 bg-amber-50 text-amber-950 space-y-2"><p role="status" className="text-sm font-semibold">{offlineAttendance.length} presensi belum tersinkron</p><p className="text-xs">{vaultReady?'Arsip terenkripsi aktif.':'Hanya tersimpan di memori tab. Jangan tutup atau pindah sekolah sebelum sinkron.'} Konflik tidak menimpa catatan server.</p><div className="flex flex-wrap gap-2"><button disabled={syncingAttendance} onClick={syncAttendance} className="border rounded-lg px-3 py-2">Sinkronkan</button><button disabled={syncingAttendance} onClick={()=>{if(window.confirm('Buang seluruh presensi sementara?'))setOfflineAttendance([]);}} className="border rounded-lg px-3 py-2">Buang antrean</button></div></div>}
                 {attendanceSessions.length > 0 && (
                   <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 p-5 shadow-xs space-y-4">
                     <div className="flex items-center justify-between pb-3 border-b border-[#e8e3d8] dark:border-slate-800">
@@ -2433,7 +2539,7 @@ export default function App() {
                     </div>
 
                     <div className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
-                      {students.map(student => (
+                      {students.filter(student=>student.classroomId===attendanceSessions[0].classroomId).map(student => (
                         <div key={student.id} className="py-3 flex items-center justify-between">
                           <div>
                             <div className="font-semibold text-stone-900 dark:text-slate-100 text-xs">{student.fullName}</div>
@@ -2468,7 +2574,7 @@ export default function App() {
             )}
 
             {/* VIEW: PENILAIAN & RAPOR (M08) */}
-            {currentTab === 'grading' && (
+            {entitled(currentTab) && currentTab === 'grading' && (
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
@@ -2533,7 +2639,7 @@ export default function App() {
             )}
 
             {/* VIEW: KEUANGAN & SPP */}
-            {currentTab === 'finance' && (
+            {entitled(currentTab) && currentTab === 'finance' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -2597,7 +2703,7 @@ export default function App() {
             )}
 
             {/* VIEW: 50 MODUL MASTER SCOPE REGISTRY */}
-            {currentTab === 'modules' && (
+            {entitled(currentTab) && currentTab === 'modules' && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
@@ -2663,7 +2769,7 @@ export default function App() {
             )}
 
             {/* VIEW: AUDIT & ADVERSARIAL PENETRATION TEST */}
-            {currentTab === 'audit' && (
+            {entitled(currentTab) && currentTab === 'audit' && (
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-slate-900">
@@ -2740,10 +2846,10 @@ export default function App() {
             )}
 
             {/* VIEW: CANTEEN & WALLET (M12, M13, M14) */}
-            {currentTab === 'canteen_wallet' && (
+            {entitled(currentTab) && currentTab === 'canteen_wallet' && (
               <CanteenWalletView
                 token={token}
-                schoolId={activeContext?.schoolId || 'sch_sd_nusantara'}
+                schoolId={activeContext?.schoolId || ''}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
                 notify={notify}
                 wallets={wallets}
@@ -2754,10 +2860,10 @@ export default function App() {
             )}
 
             {/* VIEW: HR & PAYROLL (M16) */}
-            {currentTab === 'hr_payroll' && (
+            {entitled(currentTab) && currentTab === 'hr_payroll' && (
               <HRPayrollView
                 token={token}
-                schoolId={activeContext?.schoolId || 'sch_sd_nusantara'}
+                schoolId={activeContext?.schoolId || ''}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
                 notify={notify}
                 employees={employees}
@@ -2769,10 +2875,10 @@ export default function App() {
             )}
 
             {/* VIEW: LIBRARY & ASSETS (M17, M18) */}
-            {currentTab === 'library' && (
+            {entitled(currentTab) && currentTab === 'library' && (
               <LibraryAssetsView
                 token={token}
-                schoolId={activeContext?.schoolId || 'sch_sd_nusantara'}
+                schoolId={activeContext?.schoolId || ''}
                 notify={notify}
                 books={libraryBooks}
                 assets={assetItems}
@@ -2781,10 +2887,10 @@ export default function App() {
             )}
 
             {/* VIEW: COUNSELING, SAFETY & HEALTH (M19, M27, M35, M36, M37) */}
-            {currentTab === 'counseling_safety' && (
+            {entitled(currentTab) && currentTab === 'counseling_safety' && (
               <CounselingSafetyView
                 token={token}
-                schoolId={activeContext?.schoolId || 'sch_sd_nusantara'}
+                schoolId={activeContext?.schoolId || ''}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
                 notify={notify}
                 counselingCases={counselingCases}
@@ -2798,11 +2904,12 @@ export default function App() {
               />
             )}
 
+            {currentTab==='facilities'&&planModules?.includes('M45')&&activeContext?.schoolId&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<MediaPanel token={token} schoolId={activeContext.schoolId}/>}
             {/* VIEW: FACILITIES, LOGISTICS & BUDGET (M26, M42, M43, M44, M45) */}
-            {currentTab === 'facilities' && (
+            {entitled(currentTab) && currentTab === 'facilities' && (
               <FacilitiesBudgetView
                 token={token}
-                schoolId={activeContext?.schoolId || 'sch_sd_nusantara'}
+                schoolId={activeContext?.schoolId || ''}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
                 notify={notify}
                 facilities={facilities}
@@ -2815,14 +2922,15 @@ export default function App() {
               />
             )}
 
+            {currentTab==='portals'&&planModules?.includes('M47')&&activeContext?.schoolId&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<KnowledgePanel key={token+':'+activeContext.schoolId} token={token} schoolId={activeContext.schoolId}/>}
             {/* VIEW: STUDENT & PARENT PORTALS & AI ADVISOR (M21, M22, M29, M38, M47) */}
-            {currentTab === 'portals' && (
-              <StudentParentPortalView
+            {entitled(currentTab) && currentTab === 'portals' && (
+              <StudentParentPortalView key={token+':'+activeContext?.schoolId+':'+activeContext?.role}
                 token={token}
                 userRole={activeContext?.role || 'HOMEROOM_TEACHER'}
                 userName={user?.name || ''}
                 userEmail={user?.email || ''}
-                schoolId={activeContext?.schoolId || 'sch_sd_nusantara'}
+                schoolId={activeContext?.schoolId || ''}
                 notify={notify}
                 onRefreshParent={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
               />
@@ -2962,6 +3070,12 @@ export default function App() {
                   className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
                 />
               </div>
+              <label className="block text-xs font-semibold">Kelas
+                <select required value={newStudentForm.classroomId} onChange={e=>setNewStudentForm({...newStudentForm,classroomId:e.target.value})} className="block w-full p-2 rounded border"><option value="">Pilih kelas</option>{classroomOptions.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+              </label>
+              <label className="block text-xs font-semibold">Jenis kelamin
+                <select value={newStudentForm.gender} onChange={e=>setNewStudentForm({...newStudentForm,gender:e.target.value})} className="block w-full p-2 rounded border"><option value="L">Laki-laki</option><option value="P">Perempuan</option></select>
+              </label>
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#e8e3d8] dark:border-slate-800">
                 <button
                   type="button"
@@ -3006,3 +3120,4 @@ export default function App() {
     </div>
   );
 }
+

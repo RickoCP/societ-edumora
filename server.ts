@@ -1,7 +1,11 @@
+import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import {observeRequests,prometheusMetrics} from './src/server/monitoring.ts';
+import { initializeStorage,storageReady } from './src/server/persistence.ts';
+import {createRateLimiter} from './src/server/rate-limit.ts';
 import { apiRouter } from './src/server/api.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -12,6 +16,10 @@ async function startServer() {
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
   const httpServer = http.createServer(app);
 
+  app.use(observeRequests);
+  app.get('/api/metrics',prometheusMetrics);
+  app.get('/api/ready',async (_req,res)=>{const ready=await storageReady();res.status(ready?200:503).json({status:ready?'ready':'unavailable'});});
+
   // Body parser
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true }));
@@ -19,6 +27,7 @@ async function startServer() {
   // Security Headers & Request Tracking
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy','no-referrer');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('X-XSS-Protection', '1; mode=block');
     next();
@@ -35,8 +44,24 @@ async function startServer() {
   });
 
   // Mount API Router under /api/v1
-  app.use('/api/v1', apiRouter);
+  const storage=await initializeStorage();
+  const rateLimiter=await createRateLimiter();
+  const proxyHops=Number(process.env.EDUMORA_TRUST_PROXY_HOPS||0);
+  if(Number.isInteger(proxyHops)&&proxyHops>0&&proxyHops<=3)app.set('trust proxy',proxyHops);
+  app.use('/api/v1', (_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();},rateLimiter,storage,apiRouter);
+  app.use('/api/v1', (_req,res)=>res.status(404).json({error:{code:'NOT_FOUND'}}));
+  app.use('/api/v1', (err:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>{
+    console.error('[API] Request failed',err instanceof Error?err.name:'unknown');
+    if(!res.headersSent)res.status(500).json({error:{code:'INTERNAL_ERROR'}});
+  });
 
+  // Optional routing of verified custom domains; TLS must be managed by the proxy.
+  app.get('/',(req,res,next)=>{
+    const platformHost=process.env.EDUMORA_PLATFORM_HOST?.toLowerCase(),host=req.hostname.toLowerCase();
+    if(process.env.EDUMORA_CUSTOM_DOMAIN_ROUTING!=='true'||!platformHost||host===platformHost)return next();
+    if(!/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/.test(host))return res.sendStatus(404);
+    return res.redirect(302,'/api/v1/public/domain/'+encodeURIComponent(host));
+  });
   // Serve static assets from public/ (PWA manifest, icons, service worker)
   app.use(express.static(path.resolve(__dirname, 'public')));
 
@@ -71,3 +96,4 @@ startServer().catch(err => {
   console.error('[Edumora Core] Fatal error starting server:', err);
   process.exit(1);
 });
+
