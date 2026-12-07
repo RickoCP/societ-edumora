@@ -1,3 +1,4 @@
+import {monthlyAiUsage} from './ai-usage.ts';
 import {billingQuote} from './billing-quote.ts';
 import crypto from 'node:crypto';
 import { z } from 'zod';
@@ -56,7 +57,7 @@ export function applyProviderStatus(invoice:SaaSInvoice,status:Record<string,str
   if(!plan||db.schools.filter(s=>s.tenantId===tenant.id).length>plan.maxSchools||db.students.filter(s=>s.tenantId===tenant.id&&s.status==='ACTIVE').length>plan.maxStudents||db.memberships.filter(m=>m.tenantId===tenant.id&&m.status==='ACTIVE').length>plan.maxUsers){invoice.status='REVIEW';return;}
   if(invoice.expectedPeriodEnd&&(invoice.expectedPeriodEnd!==sub.periodEnd||invoice.expectedPlan!==sub.plan)){invoice.status='REVIEW';return;}
   const start=Math.max(Date.now(),sub.plan===invoice.plan&&sub.status==='ACTIVE'?Date.parse(sub.periodEnd):0);
-  invoice.status='PAID';invoice.paidAt=now();sub.plan=invoice.plan;sub.status='ACTIVE';sub.periodEnd=new Date(start+(invoice.durationDays||30)*86400000).toISOString();tenant.tier=invoice.plan;tenant.status='ACTIVE';tenant.updatedAt=now();
+  invoice.status='PAID';invoice.paidAt=now();invoice.appliedPeriodStart=new Date(start).toISOString();invoice.appliedPeriodEnd=new Date(start+(invoice.durationDays||30)*86400000).toISOString();sub.plan=invoice.plan;sub.status='ACTIVE';sub.periodEnd=invoice.appliedPeriodEnd;tenant.tier=invoice.plan;tenant.status='ACTIVE';tenant.updatedAt=now();
  }else if(['refund','partial_refund','chargeback','partial_chargeback'].includes(state)){
   // Finance review: never automatically reactivate from later duplicate settlement.
   invoice.status=state==='refund'?'REFUNDED':'REVIEW';
@@ -68,6 +69,23 @@ export function applyProviderStatus(invoice:SaaSInvoice,status:Record<string,str
  }
 }
 export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
+ router.get('/saas/ai-usage',requireAuth,authOwner,(req,res)=>{
+  const month=typeof req.query.month==='string'?req.query.month:now().slice(0,7);
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month))return deny(res,400,'INVALID_MONTH','Bulan tidak valid.');
+  const a=context(req);return res.json({data:{month,...monthlyAiUsage(a.tenantId,month),tokenBudget:planFor(a.tenantId).aiMonthly*24000,costCurrency:'USD'}});
+ });
+ router.get('/saas/addons',requireAuth,authOwner,(req,res)=>res.json({data:db.tenantAddons.filter(a=>a.tenantId===context(req).tenantId)}));
+ router.post('/saas/platform/addons',requireAuth,authPlatform,(req,res)=>{
+  const p=z.object({tenantId:z.string(),kind:z.enum(['AI_REQUESTS','STUDENTS','SCHOOLS','USERS']),quantity:z.number().int().positive().max(10000),reference:z.string().trim().min(3).max(120),expiresAt:z.iso.datetime({offset:true})}).safeParse(req.body);
+  if(!p.success||Date.parse(p.data.expiresAt)<=Date.now()||Date.parse(p.data.expiresAt)>Date.now()+366*86400000||!db.tenants.some(t=>t.id===p.data.tenantId&&t.status!=='CANCELLED'))return deny(res,400,'INVALID_ADDON','Add-on tidak valid.');
+  if(db.tenantAddons.some(a=>a.tenantId===p.data.tenantId&&a.reference===p.data.reference))return deny(res,409,'DUPLICATE_REFERENCE','Referensi sudah digunakan.');
+  const row={id:id('addon'),...p.data,createdAt:now()};db.tenantAddons.push(row);audit(req,'ADDON_GRANTED',row.id,{tenantId:row.tenantId,kind:row.kind,quantity:row.quantity});return res.status(201).json({data:row});
+ });
+ router.post('/saas/platform/addons/:id/revoke',requireAuth,authPlatform,(req,res)=>{
+  const row=db.tenantAddons.find(a=>a.id===req.params.id);if(!row)return deny(res,404,'NOT_FOUND','Add-on tidak ditemukan.');
+  if(!row.revokedAt){row.revokedAt=now();audit(req,'ADDON_REVOKED',row.id,{tenantId:row.tenantId});}return res.json({data:row});
+ });
+ router.get('/saas/platform/addons',requireAuth,authPlatform,(_req,res)=>res.json({data:db.tenantAddons}));
  router.get('/saas/plans',(_req,res)=>res.json({data:db.plans}));
  router.post('/saas/register',(req,res)=>{
   if(!demoMode()&&process.env.EDUMORA_SELF_SIGNUP!=='true')return deny(res,403,'SIGNUP_DISABLED','Hubungi administrator untuk aktivasi sekolah.');

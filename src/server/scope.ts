@@ -7,7 +7,10 @@ export const demoMode = () => process.env.EDUMORA_DEMO_MODE === 'true' || (proce
 export const deny = (res:Response,status:number,code:string,message:string) => res.status(status).json({error:{code,message}});
 export function planFor(tenantId:string) {
  const tenant=db.tenants.find(t=>t.id===tenantId);
- return db.plans.find(p=>p.code===tenant?.tier) ?? defaultPlans[0];
+ const plan=db.plans.find(p=>p.code===tenant?.tier) ?? defaultPlans[0];
+ const active=db.tenantAddons.filter(a=>a.tenantId===tenantId&&!a.revokedAt&&Date.parse(a.expiresAt)>Date.now());
+ const extra=(kind:string)=>active.filter(a=>a.kind===kind).reduce((n,a)=>n+a.quantity,0);
+ return {...plan,maxSchools:plan.maxSchools+extra('SCHOOLS'),maxStudents:plan.maxStudents+extra('STUDENTS'),maxUsers:plan.maxUsers+extra('USERS'),aiMonthly:plan.aiMonthly+extra('AI_REQUESTS')};
 }
 export function tenantActive(tenantId:string) {
  const tenant=db.tenants.find(t=>t.id===tenantId);

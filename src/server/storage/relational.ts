@@ -62,7 +62,7 @@ export async function createRelationalSchema(client:PoolClient){
  const version=await client.query('SELECT version FROM edumora.schema_version WHERE id=1');
  if(version.rowCount){
   let v=version.rows[0].version;
-  if(v<1||v>5)throw Error('Unsupported relational schema version');
+  if(v<1||v>6)throw Error('Unsupported relational schema version');
   const add=async(name:string)=>{
    const spec=schema[name];const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
    const constraints=['PRIMARY KEY (id)','FOREIGN KEY ("tenantId") REFERENCES edumora.tenants(id) DEFERRABLE INITIALLY DEFERRED'];
@@ -77,6 +77,13 @@ export async function createRelationalSchema(client:PoolClient){
   if(v===2){await add('privacyRequests');await add('domainClaims');await client.query('CREATE UNIQUE INDEX ON edumora."domainClaims"(domain)');v=3;}
   if(v===3){await add('schoolEvents');await add('eventRegistrations');await addEventConstraints(client);v=4;}
   if(v===4){await client.query('ALTER TABLE edumora."saasInvoices" ADD COLUMN IF NOT EXISTS "baseAmount" double precision, ADD COLUMN IF NOT EXISTS "creditAmount" double precision, ADD COLUMN IF NOT EXISTS "expectedPeriodEnd" text, ADD COLUMN IF NOT EXISTS "expectedPlan" text');v=5;}
+  if(v===5){
+   await add('tenantAddons');await add('aiUsageEntries');
+   await client.query('ALTER TABLE edumora."saasInvoices" ADD COLUMN IF NOT EXISTS "appliedPeriodStart" text, ADD COLUMN IF NOT EXISTS "appliedPeriodEnd" text');
+   await client.query('ALTER TABLE edumora."mediaAssets" ADD COLUMN IF NOT EXISTS "deletedAt" text, ADD COLUMN IF NOT EXISTS "purgeAfter" text');
+   v=6;
+  }
+  await client.query('REVOKE INSERT, UPDATE, DELETE ON edumora."tenantAddons" FROM '+role);
   await client.query('UPDATE edumora.schema_version SET version=$1 WHERE id=1',[v]);await configureControlRole(client);return;
  }
  for(const [name,spec] of Object.entries(schema)){
@@ -117,7 +124,8 @@ export async function createRelationalSchema(client:PoolClient){
  }
  await client.query('CREATE UNIQUE INDEX ON edumora."domainClaims"(domain)');
  await addEventConstraints(client);
- await client.query('INSERT INTO edumora.schema_version VALUES (1,5)');
+ await client.query('INSERT INTO edumora.schema_version VALUES (1,6)');
+ await client.query('REVOKE INSERT, UPDATE, DELETE ON edumora."tenantAddons" FROM '+role);
  await configureControlRole(client);
 }
 export async function lookupTenantScope(client:PoolClient,authorization:string|undefined):Promise<string|null>{

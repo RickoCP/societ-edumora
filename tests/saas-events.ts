@@ -15,9 +15,14 @@ try{
  const data={title:'Science Club',description:'School STEM',kind:'EXTRACURRICULAR',startAt:new Date(Date.now()+86400000).toISOString(),endAt:new Date(Date.now()+172800000).toISOString(),capacity:1,requiresGuardianConsent:true};
  await req(path,403,data,parent);
  const ev=await req(path,201,data,admin);
+ const from=new Date(Date.now()-86400000).toISOString().slice(0,10),to=new Date(Date.now()+3*86400000).toISOString().slice(0,10);
+ const calendar=await req(path+'/calendar?from='+from+'&to='+to,200,undefined,parent);assert(calendar.some((x:any)=>x.id===ev.id));
+ const ics=await fetch(base+path+'/calendar?from='+from+'&to='+to+'&format=ics',{headers:{Authorization:'Bearer '+parent}});assert.equal(ics.status,200);assert((await ics.text()).includes('SUMMARY:Science Club'));
+ await req(path+'/'+ev.id+'/schedule',200,{startAt:data.startAt,endAt:data.endAt},admin,'PATCH');
  await req(path+'/'+ev.id+'/register',403,{studentId:'std_001',consent:true},student);
  await req(path+'/'+ev.id+'/register',403,{studentId:'std_001',consent:false},parent);
  const registration=await req(path+'/'+ev.id+'/register',201,{studentId:'std_001',consent:true},parent);
+ await req(path+'/'+ev.id+'/schedule',409,{startAt:data.startAt,endAt:data.endAt},admin,'PATCH');
  await req(path+'/'+ev.id+'/register',409,{studentId:'std_001',consent:true},parent);
  await req(path+'/'+ev.id+'/registrations/'+registration.id,403,{status:'ATTENDED'},parent,'PATCH');
  await req(path+'/'+ev.id+'/registrations/'+registration.id,409,{status:'ATTENDED'},admin,'PATCH');

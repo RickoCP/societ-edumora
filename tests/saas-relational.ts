@@ -11,6 +11,7 @@ import {apiRouter} from '../src/server/api.ts';
 import {initializeStorage} from '../src/server/persistence.ts';
 import {db} from '../src/server/db.ts';
 import {schema} from '../src/server/storage/schema.ts';
+import {directSchoolLists} from '../src/server/storage/repositories.ts';
 import {createRelationalSchema} from '../src/server/storage/relational.ts';
 const pool=new Pool({connectionString:process.env.DATABASE_URL});
 if(process.env.EDUMORA_TEST_LEGACY_MIGRATION==='true'){
@@ -76,12 +77,17 @@ try{
  const eventView=await req('/schools/'+a.schoolId+'/events',200,owner.token);
  assert.equal(eventView.events[0].id,event.id);assert.equal(eventView.eligibleStudents.length,1);
  await req('/schools/'+b.schoolId+'/events',403,owner.token);
+ const direct=await req('/schools/'+a.schoolId+'/classrooms',200,owner.token);assert(direct.some((v:any)=>v.id===c.id));
+ for(const path of Object.keys(directSchoolLists)){const records=await req('/schools/'+a.schoolId+'/'+path,200,owner.token);assert(Array.isArray(records),path);}
+ const grant=await req('/saas/platform/addons',201,admin.token,{tenantId:a.tenantId,kind:'STUDENTS',quantity:10,reference:'test-contract',expiresAt:new Date(Date.now()+86400000).toISOString()});
+ const addons=await req('/saas/addons',200,owner.token);assert(addons.some((v:any)=>v.id===grant.id));
  const student=await pool.query('SELECT "tenantId" FROM edumora.students');assert.equal(student.rows[0].tenantId,a.tenantId);
  const client=await pool.connect();
  try{
   await client.query('BEGIN');await client.query("SELECT set_config('edumora.tenant_id',$1,true)",[a.tenantId]);await client.query('SET LOCAL ROLE edumora_tenant_runtime');
   const r=await client.query('SELECT id FROM edumora.schools');assert.deepEqual(r.rows.map(x=>x.id),[a.schoolId]);
   const u=await client.query('SELECT email FROM edumora.users');assert.deepEqual(u.rows.map(x=>x.email),['alpha@example.org']);
+  await client.query('SAVEPOINT addon_deny');await assert.rejects(client.query('UPDATE edumora."tenantAddons" SET quantity=9999'),/permission denied/);await client.query('ROLLBACK TO SAVEPOINT addon_deny');
   const update=await client.query('UPDATE edumora.schools SET name=$1 WHERE id=$2',['forbidden',b.schoolId]);assert.equal(update.rowCount,0);
   await assert.rejects(client.query('INSERT INTO edumora.students SELECT id||\'x\',$1,"schoolId","userId",nis||\'x\',nisn,"fullName",gender,"classroomId",status,"createdAt","_position" FROM edumora.students LIMIT 1',[b.tenantId]));
   await client.query('ROLLBACK');
@@ -98,8 +104,8 @@ try{
  }finally{await pool.query('DROP DATABASE IF EXISTS '+destName);await rm(temp,{recursive:true,force:true});}
  // Simulate version 1 in this disposable integration database and verify only additive upgrade.
  const migration=await pool.connect();try{
-  await migration.query('BEGIN');await migration.query('DROP TABLE edumora."mediaAssets", edumora."privacyRequests", edumora."domainClaims", edumora."schoolEvents", edumora."eventRegistrations"');await migration.query('UPDATE edumora.schema_version SET version=1');await createRelationalSchema(migration);await migration.query('COMMIT');
-  assert.equal((await pool.query('SELECT version FROM edumora.schema_version')).rows[0].version,5);assert.equal((await pool.query('SELECT count(*)::int AS n FROM edumora.students')).rows[0].n,1);
+  await migration.query('BEGIN');await migration.query('DROP TABLE edumora."mediaAssets", edumora."privacyRequests", edumora."domainClaims", edumora."schoolEvents", edumora."eventRegistrations", edumora."tenantAddons", edumora."aiUsageEntries"');await migration.query('UPDATE edumora.schema_version SET version=1');await createRelationalSchema(migration);await migration.query('COMMIT');
+  assert.equal((await pool.query('SELECT version FROM edumora.schema_version')).rows[0].version,6);assert.equal((await pool.query('SELECT count(*)::int AS n FROM edumora.students')).rows[0].n,1);
  }finally{migration.release();}
  console.log('Operations worker and relational encrypted backup/restore passed.');
  console.log('Relational storage, onboarding, scoped API, and direct RLS checks passed ('+Object.keys(schema).length+' domain tables).');

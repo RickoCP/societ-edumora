@@ -1,4 +1,4 @@
-import {withRepositoryClient} from './storage/repositories.ts';
+import {withRepositoryClient,isDirectSchoolList} from './storage/repositories.ts';
 import { Pool } from 'pg';
 import type { RequestHandler } from 'express';
 import { db,createRequestDatabase,withRequestDatabase } from './db.ts';
@@ -59,7 +59,7 @@ export async function initializeStorage():Promise<RequestHandler>{
  }
  if(relational){
   const runtime=await pool.connect();try{await assertRuntimeLogin(runtime);
-    if(managed){await runtime.query('BEGIN');try{await enterControlScope(runtime);const v=await runtime.query('SELECT version FROM edumora.schema_version WHERE id=1');if(v.rows[0]?.version!==5)throw Error('Database migration required');}finally{await runtime.query('ROLLBACK');}}
+    if(managed){await runtime.query('BEGIN');try{await enterControlScope(runtime);const v=await runtime.query('SELECT version FROM edumora.schema_version WHERE id=1');if(v.rows[0]?.version!==6)throw Error('Database migration required');}finally{await runtime.query('ROLLBACK');}}
   }finally{runtime.release();}
  }
  probe=async()=>{const c=await pool.connect();try{await c.query('BEGIN');if(relational){await enterControlScope(c);await c.query('SELECT version FROM edumora.schema_version WHERE id=1');}else await c.query('SELECT id FROM edumora_state WHERE id=1');}finally{await c.query('ROLLBACK').catch(()=>{});c.release();}};
@@ -69,7 +69,7 @@ export async function initializeStorage():Promise<RequestHandler>{
   let connection;let before:Snapshot={};let selected:ReadonlySet<string>|undefined;
   try{
    connection=await pool.connect();
-   const tenantData=/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices|privacy)(?:\/|$))/.test(req.path);
+   const tenantData=/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices|privacy|addons|ai-usage|billing)(?:\/|$))/.test(req.path);
    await connection.query('BEGIN');
    if(relational)await enterControlScope(connection);
    const candidate=relational&&tenantData?await lookupTenantScope(connection,req.headers.authorization):null;
@@ -84,8 +84,8 @@ export async function initializeStorage():Promise<RequestHandler>{
    if(relational){
     // Dedicated routes declare their required aggregate collections. Other legacy
     // handlers still use compatibility hydration until migrated individually.
-    if(candidate&&req.method==='GET'&&(req.path==='/schools'||/^\/schools\/[^/]+\/knowledge\/documents$/.test(req.path)))selected=new Set(['tenants','plans','subscriptions','users','memberships','persistedSessions','schools','auditLogs']);
-    if(candidate&&/^\/schools\/[^/]+\/events(?:\/|$)/.test(req.path))selected=new Set(['tenants','plans','subscriptions','users','memberships','persistedSessions','schools','students','guardians','studentGuardians','schoolEvents','eventRegistrations','auditLogs']);
+    if(candidate&&req.method==='GET'&&(req.path==='/schools'||isDirectSchoolList(req.path)||/^\/schools\/[^/]+\/knowledge\/documents$/.test(req.path)))selected=new Set(['tenants','plans','subscriptions','tenantAddons','users','memberships','persistedSessions','schools','auditLogs']);
+    if(candidate&&/^\/schools\/[^/]+\/events(?:\/|$)/.test(req.path))selected=new Set(['tenants','plans','subscriptions','tenantAddons','users','memberships','persistedSessions','schools','students','guardians','studentGuardians','schoolEvents','eventRegistrations','auditLogs']);
     before=await readRelational(connection,!!candidate,selected);
    }
    else{

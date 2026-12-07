@@ -1,3 +1,4 @@
+import {purgeExpiredMedia} from '../src/server/media.ts';
 import 'dotenv/config';
 import {Pool} from 'pg';
 import {db} from '../src/server/db.ts';
@@ -18,6 +19,7 @@ async function tick(){
   const before=await readRelational(client);
   for(const [k,v] of Object.entries(before))if(Array.isArray((db as any)[k]))(db as any)[k]=structuredClone(v);
   const now=Date.now();
+  if(process.env.EDUMORA_MEDIA_PURGE==='true'){try{await purgeExpiredMedia(now);}catch{console.error('Media retention attempt failed');}}
   // One job per tick bounds lock duration. Provider must deduplicate the supplied idempotency key.
   if(emailConfigured()){
    const job=db.emailJobs.find(j=>j.status==='QUEUED'&&j.nextAttemptAt<=now);

@@ -4,7 +4,7 @@ import type {SchoolEvent,EventRegistration} from './events.ts';
 import type {PrivacyRequest,DomainClaim} from './governance.ts';
 import type {MediaAsset} from './media.ts';
 import type {IdentityChallenge,MfaProfile,EmailJob} from './identity.ts';
-import { defaultPlans, type Plan, type Subscription, type SaaSInvoice, type SaaSUsage, type SaaSSettings, type PersistedSession, type SupportTicket, type PlanCode } from './saas-model.ts';
+import { defaultPlans, type Plan, type Subscription, type SaaSInvoice, type SaaSUsage, type TenantAddon, type AIUsageEntry, type SaaSSettings, type PersistedSession, type SupportTicket, type PlanCode } from './saas-model.ts';
 
 export interface Tenant {
   id: string;
@@ -951,6 +951,8 @@ export class RelationalDatabase {
   public subscriptions: Subscription[] = [];
   public saasInvoices: SaaSInvoice[] = [];
   public saasUsage: SaaSUsage[] = [];
+  public tenantAddons: TenantAddon[] = [];
+  public aiUsageEntries: AIUsageEntry[] = [];
   public saasSettings: SaaSSettings[] = [];
   public persistedSessions: PersistedSession[] = [];
   public supportTickets: SupportTicket[] = [];
