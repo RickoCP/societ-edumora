@@ -1,10 +1,11 @@
 import crypto from 'crypto';
+import { defaultPlans, type Plan, type Subscription, type SaaSInvoice, type SaaSUsage, type SaaSSettings, type PersistedSession, type SupportTicket, type PlanCode } from './saas-model.ts';
 
 export interface Tenant {
   id: string;
   name: string;
   slug: string;
-  tier: 'BASIC' | 'PRO' | 'ENTERPRISE';
+  tier: PlanCode;
   status: 'ACTIVE' | 'TRIAL' | 'SUSPENDED' | 'CANCELLED';
   createdAt: string;
   updatedAt: string;
@@ -237,7 +238,7 @@ export interface DigitalReportCard {
 
 export interface TenantPlanQuota {
   tenantId: string;
-  tier: 'BASIC' | 'PRO' | 'ENTERPRISE';
+  tier: PlanCode;
   maxSchools: number;
   maxStudents: number;
 }
@@ -932,6 +933,13 @@ export interface IntegrationConnector {
 }
 
 export class RelationalDatabase {
+  public plans: Plan[] = structuredClone(defaultPlans);
+  public subscriptions: Subscription[] = [];
+  public saasInvoices: SaaSInvoice[] = [];
+  public saasUsage: SaaSUsage[] = [];
+  public saasSettings: SaaSSettings[] = [];
+  public persistedSessions: PersistedSession[] = [];
+  public supportTickets: SupportTicket[] = [];
   public tenants: Tenant[] = [];
   public schools: School[] = [];
   public users: User[] = [];
@@ -1016,15 +1024,19 @@ export class RelationalDatabase {
 
   constructor() {
     this.initModules();
-    this.seed();
+    if (process.env.EDUMORA_DEMO_MODE === 'true' || (process.env.NODE_ENV !== 'production' && !process.env.K_SERVICE && !process.env.DATABASE_URL && process.env.EDUMORA_DEMO_MODE !== 'false')) this.seed();
   }
 
-  private hashPassword(password: string): string {
-    return crypto.createHash('sha256').update(password + '_edumora_salt_2026').digest('hex');
+  public hashPassword(password: string): string {
+    const salt = crypto.randomBytes(16).toString('hex');
+    return 'scrypt$'+salt+'$'+crypto.scryptSync(password, salt, 64, {N:32768,r:8,p:3,maxmem:64*1024*1024}).toString('hex');
   }
 
   public verifyPassword(password: string, hash: string): boolean {
-    return this.hashPassword(password) === hash;
+    const [algorithm,salt,digest] = hash.split('$');
+    if (algorithm !== 'scrypt' || !salt || !/^[a-f0-9]{128}$/.test(digest || '')) return false;
+    const computed = crypto.scryptSync(password,salt,64,{N:32768,r:8,p:3,maxmem:64*1024*1024});
+    return crypto.timingSafeEqual(computed,Buffer.from(digest,'hex'));
   }
 
   public addAuditLog(log: Omit<AuditLog, 'id' | 'createdAt'>): AuditLog {
@@ -2936,3 +2948,4 @@ export class RelationalDatabase {
 }
 
 export const db = new RelationalDatabase();
+

@@ -1,7 +1,9 @@
+import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { initializeStorage } from './src/server/persistence.ts';
 import { apiRouter } from './src/server/api.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -35,7 +37,25 @@ async function startServer() {
   });
 
   // Mount API Router under /api/v1
-  app.use('/api/v1', apiRouter);
+  const storage=await initializeStorage();
+  // Bounded local throttling (use gateway/Redis rate limit for multiple replicas).
+  const attempts=new Map<string,{count:number;until:number}>();
+  app.use('/api/v1', (req,res,next)=>{
+    res.setHeader('Cache-Control','no-store');
+    if(req.method==='POST'&&['/auth/login','/saas/register'].includes(req.path)){
+      const key=req.ip||'unknown', time=Date.now();
+      if(attempts.size>=10000) for(const [k,v] of attempts)if(v.until<time)attempts.delete(k);
+      if(attempts.size>=10000&&!attempts.has(key))return res.status(429).json({error:{code:'RATE_LIMIT'}});
+      let entry=attempts.get(key);if(!entry||entry.until<time){entry={count:0,until:time+60000};attempts.set(key,entry);}
+      if(++entry.count>10)return res.status(429).json({error:{code:'RATE_LIMIT',message:'Coba lagi dalam satu menit.'}});
+    }
+    next();
+  }, storage, apiRouter);
+  app.use('/api/v1', (_req,res)=>res.status(404).json({error:{code:'NOT_FOUND'}}));
+  app.use('/api/v1', (err:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>{
+    console.error('[API] Request failed',err instanceof Error?err.name:'unknown');
+    if(!res.headersSent)res.status(500).json({error:{code:'INTERNAL_ERROR'}});
+  });
 
   // Serve static assets from public/ (PWA manifest, icons, service worker)
   app.use(express.static(path.resolve(__dirname, 'public')));
@@ -71,3 +91,4 @@ startServer().catch(err => {
   console.error('[Edumora Core] Fatal error starting server:', err);
   process.exit(1);
 });
+

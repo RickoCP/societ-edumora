@@ -1,7 +1,10 @@
 import { Router, type Request, type Response } from 'express';
 import crypto from 'crypto';
 import { db, type Student, type AttendanceRecord, type Invoice, type AttendanceSession } from './db.ts';
-import { resolveAuthContext, sessionStore, checkPermission } from './auth.ts';
+import { resolveAuthContext, sessionStore, checkPermission, membershipMatches } from './auth.ts';
+
+import { authorize, demoMode, ownsStudent, classAccess, planFor, deny } from './scope.ts';
+import { attachSaaSRoutes } from './saas.ts';
 
 export const apiRouter = Router();
 
@@ -27,6 +30,7 @@ function requireAuth(req: Request, res: Response, next: () => void) {
 
   // Attach to request
   (req as any).auth = authContext;
+  if (!authorize(req,res,authContext)) return;
   next();
 }
 
@@ -34,9 +38,11 @@ function requireAuth(req: Request, res: Response, next: () => void) {
 // 1. AUTH & SESSION ENDPOINTS
 // -------------------------------------------------------------
 
+apiRouter.get('/auth/config', (_req,res)=>res.json({data:{demoMode:demoMode()}}));
+
 apiRouter.post('/auth/login', (req: Request, res: Response) => {
   const { email, password } = req.body;
-  if (!email || !password) {
+  if (typeof email !== 'string' || typeof password !== 'string' || email.length > 254 || password.length > 256 || !email || !password) {
     return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Email dan password wajib diisi.' } });
   }
 
@@ -140,10 +146,7 @@ apiRouter.post('/auth/switch-context', requireAuth, (req: Request, res: Response
   // Verify that the user has a valid membership for the target context
   const validMembership = db.memberships.find(m =>
     m.userId === auth.user.id &&
-    m.tenantId === tenantId &&
-    (schoolId ? m.schoolId === schoolId || m.schoolId === null : true) &&
-    m.role === role &&
-    m.status === 'ACTIVE'
+    membershipMatches(m,tenantId,schoolId,role)
   );
 
   if (!validMembership) {
@@ -152,7 +155,7 @@ apiRouter.post('/auth/switch-context', requireAuth, (req: Request, res: Response
     });
   }
 
-  sessionStore.switchContext(token, tenantId, schoolId, role);
+  if (!sessionStore.switchContext(token, tenantId, schoolId, role)) return deny(res,401,'INVALID_SESSION','Sesi tidak valid.');
 
   const tenant = db.tenants.find(t => t.id === tenantId);
   const school = schoolId ? db.schools.find(s => s.id === schoolId) : null;
@@ -247,9 +250,9 @@ apiRouter.get('/schools/:schoolId/overview', requireAuth, (req: Request, res: Re
     });
   }
 
-  const students = db.students.filter(st => st.schoolId === schoolId && st.status === 'ACTIVE');
+  const students = db.students.filter(st => st.schoolId === schoolId && st.status === 'ACTIVE' && classAccess(auth,st.classroomId));
   const classrooms = db.classrooms.filter(c => c.schoolId === schoolId);
-  const invoices = db.invoices.filter(i => i.schoolId === schoolId);
+  const invoices = ['TEACHER','HOMEROOM_TEACHER'].includes(auth.role)?[]:db.invoices.filter(i => i.schoolId === schoolId);
   const today = new Date().toISOString().split('T')[0];
   const todaySessions = db.attendanceSessions.filter(s => s.schoolId === schoolId && s.date === today);
   const todayRecords = db.attendanceRecords.filter(r => r.schoolId === schoolId && r.sessionId.startsWith('att_sess_'));
@@ -290,7 +293,7 @@ apiRouter.get('/schools/:schoolId/students', requireAuth, (req: Request, res: Re
     });
   }
 
-  let students = db.students.filter(st => st.schoolId === schoolId && st.tenantId === auth.tenantId);
+  let students = db.students.filter(st => st.schoolId === schoolId && st.tenantId === auth.tenantId && classAccess(auth,st.classroomId));
 
   // If Parent role, filter ONLY to linked children
   if (auth.role === 'PARENT_GUARDIAN') {
@@ -339,7 +342,7 @@ apiRouter.post('/schools/:schoolId/students', requireAuth, (req: Request, res: R
     });
   }
 
-  if (!nis || !fullName || !gender || !classroomId) {
+  if (!nis || !fullName || !['L','P'].includes(gender) || !classroomId) {
     return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'NIS, nama lengkap, jenis kelamin, dan kelas wajib diisi.' } });
   }
 
@@ -395,7 +398,7 @@ apiRouter.get('/schools/:schoolId/attendance/sessions', requireAuth, (req: Reque
     return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
   }
 
-  const sessions = db.attendanceSessions.filter(s => s.schoolId === schoolId);
+  const sessions = db.attendanceSessions.filter(s => s.schoolId === schoolId && classAccess(auth,s.classroomId));
   const enriched = sessions.map(sess => {
     const cls = db.classrooms.find(c => c.id === sess.classroomId);
     const records = db.attendanceRecords.filter(r => r.sessionId === sess.id);
@@ -703,7 +706,7 @@ apiRouter.get('/schools/:schoolId/timetables', requireAuth, (req: Request, res: 
   const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
   if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
 
-  const slots = db.timetableSlots.filter(s => s.schoolId === schoolId);
+  const slots = db.timetableSlots.filter(s => s.schoolId === schoolId && classAccess(auth,s.classroomId));
   const enriched = slots.map(slot => {
     const sub = db.subjects.find(s => s.id === slot.subjectId);
     const teacher = db.users.find(u => u.id === slot.teacherId);
@@ -786,7 +789,7 @@ apiRouter.get('/schools/:schoolId/assessments', requireAuth, (req: Request, res:
   const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
   if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
 
-  const assessments = db.assessments.filter(a => a.schoolId === schoolId);
+  const assessments = db.assessments.filter(a => a.schoolId === schoolId && classAccess(auth,a.classroomId));
   const enriched = assessments.map(ass => {
     const sub = db.subjects.find(s => s.id === ass.subjectId);
     const cls = db.classrooms.find(c => c.id === ass.classroomId);
@@ -838,7 +841,7 @@ apiRouter.get('/schools/:schoolId/grades', requireAuth, (req: Request, res: Resp
   const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
   if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
 
-  const grades = db.gradeEntries.filter(g => g.schoolId === schoolId);
+  const grades = db.gradeEntries.filter(g => g.schoolId === schoolId && db.students.some(st=>st.id===g.studentId&&classAccess(auth,st.classroomId)));
   const enriched = grades.map(g => {
     const st = db.students.find(s => s.id === g.studentId);
     const ass = db.assessments.find(a => a.id === g.assessmentId);
@@ -893,7 +896,7 @@ apiRouter.get('/schools/:schoolId/report-cards', requireAuth, (req: Request, res
   const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
   if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
 
-  let cards = db.reportCards.filter(r => r.schoolId === schoolId);
+  let cards = db.reportCards.filter(r => r.schoolId === schoolId && db.students.some(st=>st.id===r.studentId&&classAccess(auth,st.classroomId)) && (!['PARENT_GUARDIAN','STUDENT'].includes(auth.role)||r.status==='PUBLISHED'));
 
   // If Parent role, filter ONLY to linked children
   if (auth.role === 'PARENT_GUARDIAN') {
@@ -990,7 +993,7 @@ apiRouter.get('/schools/:schoolId/lms/modules', requireAuth, (req: Request, res:
   const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
   if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
 
-  const modules = db.courseModules.filter(m => m.schoolId === schoolId);
+  const modules = db.courseModules.filter(m => m.schoolId === schoolId && classAccess(auth,m.classroomId));
   const enriched = modules.map(m => {
     const sub = db.subjects.find(s => s.id === m.subjectId);
     const cls = db.classrooms.find(c => c.id === m.classroomId);
@@ -1032,7 +1035,7 @@ apiRouter.get('/schools/:schoolId/lms/assignments', requireAuth, (req: Request, 
   const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
   if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
 
-  const assignments = db.assignments.filter(a => a.schoolId === schoolId);
+  const assignments = db.assignments.filter(a => a.schoolId === schoolId && classAccess(auth,a.classroomId));
   const enriched = assignments.map(a => {
     const sub = db.subjects.find(s => s.id === a.subjectId);
     const cls = db.classrooms.find(c => c.id === a.classroomId);
@@ -1086,13 +1089,14 @@ apiRouter.get('/schools/:schoolId/cbt/exams', requireAuth, (req: Request, res: R
   const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
   if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
 
-  const exams = db.examPapers.filter(e => e.schoolId === schoolId);
+  const exams = db.examPapers.filter(e => e.schoolId === schoolId && classAccess(auth,e.classroomId));
   const enriched = exams.map(e => {
     const sub = db.subjects.find(s => s.id === e.subjectId);
     const cls = db.classrooms.find(c => c.id === e.classroomId);
     const attempts = db.examAttempts.filter(att => att.examPaperId === e.id);
     return {
       ...e,
+      token: auth.role === 'STUDENT' ? undefined : e.token,
       subjectName: sub?.name,
       classroomName: cls?.name,
       questionsCount: e.questionIds.length,
@@ -1111,7 +1115,7 @@ apiRouter.get('/schools/:schoolId/cbt/exams/:id/questions', requireAuth, (req: R
   if (!exam) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Jadwal ujian tidak ditemukan.' } });
 
   // Token verification
-  if (token && token !== exam.token) {
+  if (!exam.isActive || token !== exam.token) {
     return res.status(401).json({ error: { code: 'INVALID_TOKEN', message: 'Token ujian yang Anda masukkan salah.' } });
   }
 
@@ -1125,22 +1129,24 @@ apiRouter.get('/schools/:schoolId/cbt/exams/:id/questions', requireAuth, (req: R
       // Note: correctOptionIndex is intentionally redacted from client for anti-cheat integrity!
     }));
 
-  return res.json({ data: { exam, questions: examQuestions } });
+  return res.json({ data: { exam: {...exam,token:undefined}, questions: examQuestions } });
 });
 
 apiRouter.post('/schools/:schoolId/cbt/exams/:id/submit', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
   const { schoolId, id } = req.params;
-  const { studentId, answers } = req.body;
+  const { studentId, answers, token: examToken } = req.body;
 
   const exam = db.examPapers.find(e => e.id === id && e.schoolId === schoolId && e.tenantId === auth.tenantId);
   if (!exam) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Ujian tidak ditemukan.' } });
 
-  const targetStudentId = studentId || db.students.find(s => s.userId === auth.user.id)?.id;
+  if(!exam.isActive||examToken!==exam.token)return deny(res,401,'INVALID_EXAM_TOKEN','Token ujian tidak valid.');
+  const targetStudentId = studentId || db.students.find(s => s.userId === auth.user.id && s.schoolId===schoolId)?.id;
   if (!targetStudentId) {
     return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Identitas siswa diperlukan.' } });
   }
 
+  if(!db.students.some(s=>s.id===targetStudentId&&s.schoolId===schoolId&&s.classroomId===exam.classroomId&&s.tenantId===auth.tenantId))return deny(res,403,'FORBIDDEN_EXAM','Identitas siswa tidak sesuai kelas ujian.');
   // Idempotency: Prevent duplicate exam submission
   const existingAttempt = db.examAttempts.find(a => a.examPaperId === id && a.studentId === targetStudentId);
   if (existingAttempt) {
@@ -1203,7 +1209,7 @@ apiRouter.get('/schools/:schoolId/announcements', requireAuth, (req: Request, re
   const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
   if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
 
-  const announcements = db.announcements.filter(a => a.schoolId === schoolId);
+  const announcements = db.announcements.filter(a => a.schoolId === schoolId && (a.targetRole==='ALL'||!['STUDENT','PARENT_GUARDIAN','TEACHER','HOMEROOM_TEACHER'].includes(auth.role)||a.targetRole===(auth.role==='STUDENT'?'STUDENTS':auth.role==='PARENT_GUARDIAN'?'PARENTS':'TEACHERS')));
   return res.json({ data: announcements });
 });
 
@@ -1291,10 +1297,10 @@ apiRouter.get('/schools/:schoolId/website', requireAuth, (req: Request, res: Res
       heroTitle: `Membina Karakter & Kecerdasan di ${school.name}`,
       heroSubtitle: 'Selamat datang di website resmi sekolah kami.',
       aboutText: `${school.name} menyelenggarakan pendidikan unggul dengan kurikulum holistik.`,
-      contactPhone: school.phone || '021-000000',
-      contactEmail: `info@${school.id}.sch.id`,
+      contactPhone: school.phone,
+      contactEmail: '',
       publishedVersion: 1,
-      isPublished: true,
+      isPublished: false,
       updatedAt: new Date().toISOString(),
     };
     db.schoolWebsites.push(site);
@@ -1392,11 +1398,12 @@ apiRouter.post('/schools/:schoolId/admissions/applications', requireAuth, (req: 
   }
 
   const regNum = `PPDB/${new Date().getFullYear()}/${Date.now().toString().slice(-4)}`;
+  if (!db.admissionPeriods.some(p=>p.id===periodId&&p.schoolId===schoolId&&p.tenantId===auth.tenantId)) return deny(res,400,'INVALID_PERIOD','Periode PPDB tidak valid.');
   const newApp = {
     id: `app_${crypto.randomUUID()}`,
     tenantId: auth.tenantId,
     schoolId,
-    periodId: periodId || db.admissionPeriods[0]?.id || 'adm_default',
+    periodId,
     registrationNumber: regNum,
     candidateName,
     candidateNisn: candidateNisn || '',
@@ -1419,6 +1426,7 @@ apiRouter.post('/schools/:schoolId/admissions/applications/:id/status', requireA
   const app = db.admissionApplications.find(a => a.id === id && a.schoolId === schoolId && a.tenantId === auth.tenantId);
   if (!app) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Berkas pendaftaran tidak ditemukan.' } });
 
+  if(!['SUBMITTED','VERIFIED','ACCEPTED','REJECTED'].includes(status)||app.status==='ENROLLED')return deny(res,400,'INVALID_STATUS','Status PPDB tidak valid.');
   app.status = status;
   return res.json({ data: app });
 });
@@ -1691,7 +1699,7 @@ apiRouter.post('/schools/:schoolId/canteen/order', requireAuth, (req: Request, r
   const { schoolId } = req.params;
   const { studentId, items, paymentMethod } = req.body;
 
-  if (!items || !items.length) {
+  if (!Array.isArray(items) || !items.length || items.length>100 || items.some((it:any)=>!Number.isSafeInteger(it.qty)||it.qty<=0) || new Set(items.map((it:any)=>it.itemId)).size!==items.length) {
     return res.status(400).json({ error: { code: 'INVALID_ORDER', message: 'Daftar item pesanan kosong.' } });
   }
 
@@ -2016,7 +2024,7 @@ apiRouter.get('/schools/:schoolId/wellbeing/reports', requireAuth, (req: Request
   return res.json({ data: reports });
 });
 
-apiRouter.post('/schools/:schoolId/wellbeing/report', (req: Request, res: Response) => {
+apiRouter.post('/schools/:schoolId/wellbeing/report', requireAuth, (req: Request, res: Response) => {
   const { schoolId } = req.params;
   const { incidentType, incidentDetails, severity, isAnonymous, complainantName } = req.body;
 
@@ -2183,10 +2191,7 @@ apiRouter.post('/schools/:schoolId/integrations/:connectorId/sync', requireAuth,
 // M22: Student Portal Me
 apiRouter.get('/student-portal/me', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
-  let student = db.students.find(s => s.userId === auth.userId);
-  if (!student) {
-    student = db.students.find(s => s.id === 'std_001');
-  }
+  const student = db.students.find(s => s.userId === auth.user.id && ownsStudent(auth,s.id));
   if (!student) {
     return res.status(404).json({ error: { code: 'STUDENT_NOT_FOUND', message: 'Data siswa tidak ditemukan.' } });
   }
@@ -2196,9 +2201,9 @@ apiRouter.get('/student-portal/me', requireAuth, (req: Request, res: Response) =
   const wallet = db.walletAccounts.find(w => w.studentId === student.id);
   const card = db.smartCards.find(c => c.studentId === student.id);
   const attendance = db.attendanceRecords.filter(r => r.studentId === student.id);
-  const assignments = db.assignments.filter(a => a.schoolId === student.schoolId);
+  const assignments = db.assignments.filter(a => a.schoolId === student.schoolId && a.classroomId === student.classroomId && a.tenantId === auth.tenantId);
   const mySubmissions = db.assignmentSubmissions.filter(s => s.studentId === student.id);
-  const exams = db.examPapers.filter(e => e.schoolId === student.schoolId);
+  const exams = db.examPapers.filter(e => e.schoolId === student.schoolId && e.classroomId === student.classroomId && e.tenantId === auth.tenantId).map(({token,questionIds,...exam})=>exam);
   const reportCards = db.reportCards.filter(rc => rc.studentId === student.id);
 
   return res.json({
@@ -2219,7 +2224,7 @@ apiRouter.get('/student-portal/me', requireAuth, (req: Request, res: Response) =
         return { ...a, submission: sub || null };
       }),
       cbtExams: exams,
-      reportCard: reportCards.find(r => r.status === 'PUBLISHED') || reportCards[0] || null,
+      reportCard: reportCards.find(r => r.status === 'PUBLISHED') || null,
     },
   });
 });
@@ -2227,14 +2232,12 @@ apiRouter.get('/student-portal/me', requireAuth, (req: Request, res: Response) =
 // M21: Parent Portal My Children
 apiRouter.get('/parent-portal/my-children', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
-  let guardian = db.guardians.find(g => g.userId === auth.userId);
-  if (!guardian) {
-    guardian = db.guardians[0];
-  }
+  const guardian = db.guardians.find(g => g.userId === auth.user.id && g.tenantId === auth.tenantId);
+  if (!guardian) return deny(res,404,'GUARDIAN_NOT_FOUND','Data wali tidak ditemukan.');
 
   const links = db.studentGuardians.filter(sg => sg.guardianId === guardian?.id);
   const childIds = links.map(l => l.studentId);
-  const children = db.students.filter(s => childIds.includes(s.id) || s.id === 'std_001');
+  const children = db.students.filter(s => childIds.includes(s.id) && ownsStudent(auth,s.id));
 
   const enriched = children.map(child => {
     const classroom = db.classrooms.find(c => c.id === child.classroomId);
@@ -2242,7 +2245,7 @@ apiRouter.get('/parent-portal/my-children', requireAuth, (req: Request, res: Res
     const wallet = db.walletAccounts.find(w => w.studentId === child.id);
     const card = db.smartCards.find(c => c.studentId === child.id);
     const attendance = db.attendanceRecords.filter(r => r.studentId === child.id);
-    const reportCard = db.reportCards.find(rc => rc.studentId === child.id);
+    const reportCard = db.reportCards.find(rc => rc.studentId === child.id && rc.status === 'PUBLISHED');
 
     return {
       child,
@@ -2263,7 +2266,7 @@ apiRouter.get('/parent-portal/my-children', requireAuth, (req: Request, res: Res
     data: {
       guardian,
       children: enriched,
-      upcomingConferences: db.parentConferences.filter(c => c.parentName.includes('Sarah') || c.status === 'SCHEDULED'),
+      upcomingConferences: [] // Conference ownership requires a guardian ID instead of display name,
     },
   });
 });
@@ -2271,7 +2274,9 @@ apiRouter.get('/parent-portal/my-children', requireAuth, (req: Request, res: Res
 // Parent Pay Invoice
 apiRouter.post('/parent-portal/invoices/:id/pay', requireAuth, (req: Request, res: Response) => {
   const { id } = req.params;
-  const invoice = db.invoices.find(i => i.id === id);
+  const auth = (req as any).auth;
+  if (!demoMode()) return deny(res,503,'PAYMENT_NOT_CONFIGURED','Pembayaran sekolah belum diaktifkan.');
+  const invoice = db.invoices.find(i => i.id === id && i.tenantId === auth.tenantId && ownsStudent(auth,i.studentId));
   if (!invoice) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Faktur tidak ditemukan.' } });
   }
@@ -2282,8 +2287,8 @@ apiRouter.post('/parent-portal/invoices/:id/pay', requireAuth, (req: Request, re
   db.addAuditLog({
     tenantId: invoice.tenantId,
     schoolId: invoice.schoolId,
-    userId: 'usr_parent_sarah',
-    userName: 'Sarah Marlina',
+    userId: auth.user.id,
+    userName: auth.user.name,
     action: 'PAY_INVOICE_ONLINE',
     resource: 'invoices',
     resourceId: invoice.id,
@@ -2326,12 +2331,14 @@ apiRouter.post('/schools/:schoolId/parent-conferences/:id/book', requireAuth, (r
 apiRouter.post('/parent-portal/wallet/:walletId/daily-limit', requireAuth, (req: Request, res: Response) => {
   const { walletId } = req.params;
   const { limit } = req.body;
-  const wallet = db.walletAccounts.find(w => w.id === walletId);
+  const auth = (req as any).auth;
+  const wallet = db.walletAccounts.find(w => w.id === walletId && w.tenantId === auth.tenantId && ownsStudent(auth,w.studentId));
   if (!wallet) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Dompet siswa tidak ditemukan.' } });
   }
 
-  wallet.dailySpendingLimit = Number(limit) || 25000;
+  if (!Number.isSafeInteger(limit)||limit<0||limit>10000000) return deny(res,400,'INVALID_LIMIT','Batas transaksi tidak valid.');
+  wallet.dailySpendingLimit = limit;
   return res.json({
     data: {
       wallet,
@@ -2345,14 +2352,21 @@ apiRouter.post('/parent-portal/wallet/:walletId/daily-limit', requireAuth, (req:
 // =============================================================
 
 apiRouter.post('/ai/generate-pedagogical-advice', requireAuth, async (req: Request, res: Response) => {
+  const auth=(req as any).auth;
   const { prompt, subject, gradeLevel, studentNeeds } = req.body;
+  if ([prompt,subject,gradeLevel,studentNeeds].some(v=>v!==undefined && String(v).length>4000)) return deny(res,400,'INVALID_INPUT','Input AI terlalu panjang.');
+  const month=new Date().toISOString().slice(0,7);
+  let usage=db.saasUsage.find(x=>x.tenantId===auth.tenantId&&x.month===month);
+  if(!usage){usage={tenantId:auth.tenantId,month,ai:0};db.saasUsage.push(usage);}
+  if(usage.ai>=planFor(auth.tenantId).aiMonthly) return deny(res,429,'AI_QUOTA_EXCEEDED','Kuota AI habis.');
+  usage.ai++;
 
   let adviceContent = '';
 
   if (process.env.GEMINI_API_KEY) {
     try {
       const { GoogleGenAI } = await import('@google/genai');
-      const ai = new GoogleGenAI();
+      const ai = new GoogleGenAI({apiKey:process.env.GEMINI_API_KEY});
       const systemInstruction = `Anda adalah Edumora Pedagogical AI Engine untuk Kurikulum Merdeka Indonesia.
 Berikan panduan diferensiasi pembelajaran, indikator Capaian Pembelajaran (CP/TP), rubrik asesmen, dan rencana perlakuan remedial atau pengayaan yang praktis, aplikatif, dan ramah guru.`;
 
@@ -2397,3 +2411,6 @@ Berikan panduan diferensiasi pembelajaran, indikator Capaian Pembelajaran (CP/TP
   });
 });
 
+
+
+attachSaaSRoutes(apiRouter,requireAuth);

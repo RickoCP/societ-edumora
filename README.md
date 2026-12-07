@@ -111,3 +111,8 @@ The test runner executes 30+ automated test suites covering:
 3. Financial idempotency & ledger consistency
 4. Academic invariant enforcement (duplicate NIS prevention, timetable collision detection)
 5. Session context binding & tamper-proofing
+
+
+## SaaS staging transformation
+See [SaaS transformation status and deployment guardrails](docs/SAAS_TRANSFORMATION.md).
+The SaaS branch adds a control plane, authentication and scope guards, onboarding, plan quotas and billing. PostgreSQL JSONB compatibility storage is for private staging only; the final relational/RLS migration and end-to-end production verification are release blockers. Do not enable live payment or real student data yet.

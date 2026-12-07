@@ -1,0 +1,39 @@
+name: SaaS verification
+on:
+  pull_request:
+  push:
+    branches: [main, 'feat/edumora-saas']
+permissions:
+  contents: read
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: edumora
+          POSTGRES_PASSWORD: ci-testing-only
+          POSTGRES_DB: edumora
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U edumora" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+        env:
+          EDUMORA_DEMO_MODE: 'true'
+      - run: npm run build
+      - run: node tests/saas-postgres.ts
+        env:
+          DATABASE_URL: postgresql://edumora:ci-testing-only@localhost:5432/edumora
+          EDUMORA_ALLOW_TRANSITIONAL_STORAGE: 'true'
+          EDUMORA_DEMO_MODE: 'false'
+          EDUMORA_ADMIN_EMAIL: ci-admin@example.org
+          EDUMORA_ADMIN_PASSWORD: ci-testing-strong-password

@@ -1,0 +1,38 @@
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: edumora
+      POSTGRES_USER: edumora
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong staging database password}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U edumora -d edumora"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - edumora_db:/var/lib/postgresql/data
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server","--appendonly","yes"]
+    volumes: [edumora_redis:/data]
+  app:
+    build: .
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?Set the staging connection string using host db}
+      EDUMORA_ALLOW_TRANSITIONAL_STORAGE: "true"
+      EDUMORA_DEMO_MODE: "false"
+      EDUMORA_SELF_SIGNUP: "false"
+      EDUMORA_ADMIN_EMAIL: ${EDUMORA_ADMIN_EMAIL:?Set admin email}
+      EDUMORA_ADMIN_PASSWORD: ${EDUMORA_ADMIN_PASSWORD:?Set strong admin password}
+      MIDTRANS_ENV: sandbox
+      MIDTRANS_SERVER_KEY: ${MIDTRANS_SERVER_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  edumora_db:
+  edumora_redis:
