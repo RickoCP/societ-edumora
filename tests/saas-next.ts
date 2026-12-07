@@ -17,6 +17,21 @@ try{
  const admin=await login('kepala.sd@yayasannusantara.org'),parent=await login('ortu.sarah@gmail.com'),teacher=await login('guru.budi@yayasannusantara.org'),student=await login('kenji@siswa.yayasannusantara.org');
  const a=resolveAuthContext(admin)!,school=a.schoolId!,tenant=db.tenants.find(t=>t.id===a.tenantId)!;
  const path='/schools/'+school;
+ // Teacher must not override the referenced classroom with an assigned classroom in the payload.
+ const assigned=(await req(path+'/classrooms',200,undefined,teacher))[0];assert(assigned);
+ const original=db.classrooms.find(c=>c.id===assigned.id)!;
+ const unassigned={...original,id:'handover-unassigned',homeroomTeacherId:null,name:'Unassigned'};db.classrooms.push(unassigned);
+ const fixtureStudent={...db.students.find(s=>s.schoolId===school)!,id:'handover-student',classroomId:unassigned.id,userId:null,nis:'handover-synthetic'};db.students.push(fixtureStudent);
+ const session={...db.attendanceSessions.find(s=>s.schoolId===school)!,id:'handover-session',classroomId:unassigned.id,isClosed:false};db.attendanceSessions.push(session);
+ const assessment={...db.assessments.find(s=>s.schoolId===school)!,id:'handover-assessment',classroomId:unassigned.id,maxScore:100};db.assessments.push(assessment);
+ await req(path+'/attendance/records',403,{classroomId:assigned.id,sessionId:session.id,studentId:fixtureStudent.id,status:'HADIR'},teacher);
+ await req(path+'/grades',403,{classroomId:assigned.id,assessmentId:assessment.id,studentId:fixtureStudent.id,score:80},teacher);
+ fixtureStudent.status='TRANSFERRED';await req(path+'/attendance/records',400,{sessionId:session.id,studentId:fixtureStudent.id,status:'HADIR'},admin);
+ const invCount=db.invoices.length;
+ for(const amountDue of [-100,0,1.5,'1000',null])await req(path+'/invoices',400,{studentId:'std_001',title:'Synthetic charge',amountDue},admin);
+ await req(path+'/invoices',400,{studentId:'std_001',amountDue:1000,dueDate:'2026-02-30'},admin);
+ assert.equal(db.invoices.length,invCount);
+ const invoiceFixture=await req(path+'/invoices',201,{studentId:'std_001',title:'Synthetic charge',amountDue:1000},admin);assert.equal(invoiceFixture.amountDue,1000);
  // Analytics never invents metrics, denies other roles and honors source-module gates.
  const empty=schoolAnalytics(a.tenantId,school,'1900-01-01','1900-01-02',['M07','M08','M11']);assert.equal(empty.attendanceRate,null);assert.equal(empty.averageGpa,null);assert.equal(empty.feeCollectionRate,null);
  const analytics=await req(path+'/analytics/snapshot',200,undefined,admin);assert.equal(analytics.source,'RECORDED_DATA');assert.equal(analytics.tenantId,a.tenantId);

@@ -62,14 +62,14 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
   if(segment==='cbt'&&path.endsWith('/submit')&&auth.role!=='STUDENT'){deny(res,403,'FORBIDDEN_ROLE','Hanya siswa yang dapat mengirim ujian.');return false;}
   if(teacher&&segment==='cbt'&&req.params.id&&!classAccess(auth,db.examPapers.find(e=>e.id===req.params.id)?.classroomId||'')){deny(res,403,'FORBIDDEN_CLASS','Kelas tidak ditugaskan.');return false;}
   if(teacher&&teacherWrite&&!path.endsWith('/attendance/offline-batch')){
-   const classroomId=req.body?.classroomId || db.attendanceSessions.find(x=>x.id===req.body?.sessionId)?.classroomId || db.assessments.find(x=>x.id===req.body?.assessmentId)?.classroomId;
-   if(!classroomId||!classAccess(auth,classroomId)){deny(res,403,'FORBIDDEN_CLASS','Kelas tidak ditugaskan.');return false;}
+   const classroomIds=[req.body?.classroomId,db.attendanceSessions.find(x=>x.id===req.body?.sessionId)?.classroomId,db.assessments.find(x=>x.id===req.body?.assessmentId)?.classroomId].filter(Boolean);
+   if(!classroomIds.length||new Set(classroomIds).size!==1||classroomIds.some(id=>!classAccess(auth,id))){deny(res,403,'FORBIDDEN_CLASS','Kelas tidak ditugaskan.');return false;}
   }
   if(segment==='attendance'&&req.method==='POST'&&path.endsWith('/sessions')&&(!req.body?.classroomId||!['DAILY_MORNING','SUBJECT'].includes(req.body?.sessionType||'DAILY_MORNING'))){deny(res,400,'INVALID_ATTENDANCE','Kelas atau tipe sesi tidak valid.');return false;}
   if(segment==='attendance'&&req.method==='POST'&&path.endsWith('/records')&&(!req.body?.studentId||!req.body?.sessionId||!['HADIR','TERLAMBAT','SAKIT','IZIN','ALFA'].includes(req.body?.status)||!['MANUAL','QR_SCAN','RFID','BIOMETRIC'].includes(req.body?.method||'MANUAL'))){deny(res,400,'INVALID_ATTENDANCE','Data presensi tidak valid.');return false;}
   if(segment==='attendance'&&req.body?.studentId&&req.body?.sessionId){
    const student=db.students.find(x=>x.id===req.body.studentId),session=db.attendanceSessions.find(x=>x.id===req.body.sessionId);
-   if(!student||!session||student.classroomId!==session.classroomId||session.isClosed){deny(res,400,'INVALID_ATTENDANCE','Siswa atau sesi tidak valid.');return false;}
+   if(!student||student.status!=='ACTIVE'||!session||student.classroomId!==session.classroomId||session.isClosed){deny(res,400,'INVALID_ATTENDANCE','Siswa atau sesi tidak valid.');return false;}
   }
   if(segment==='grades'&&req.method==='POST'){
    const student=db.students.find(x=>x.id===req.body?.studentId),assessment=db.assessments.find(x=>x.id===req.body?.assessmentId);

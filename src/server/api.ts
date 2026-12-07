@@ -558,7 +558,9 @@ apiRouter.get('/schools/:schoolId/invoices', requireAuth, (req: Request, res: Re
 apiRouter.post('/schools/:schoolId/invoices', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
   const { schoolId } = req.params;
-  const { studentId, title, amountDue, dueDate } = req.body;
+  const parsed=z.object({studentId:z.string().min(1).max(150),title:z.string().trim().min(1).max(200).default('Biaya SPP Sekolah'),amountDue:z.number().int().positive().max(1000000000),dueDate:z.iso.date().optional()}).safeParse(req.body);
+  if(!parsed.success)return deny(res,400,'INVALID_INVOICE','Siswa, nominal rupiah positif, judul, dan tanggal jatuh tempo harus valid.');
+  const {studentId,title,amountDue,dueDate}=parsed.data;
 
   // Tenant Isolation Guard
   const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
@@ -570,15 +572,16 @@ apiRouter.post('/schools/:schoolId/invoices', requireAuth, (req: Request, res: R
     return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Hanya petugas keuangan yang dapat menerbitkan tagihan.' } });
   }
 
-  const invoiceNumber = `INV/${new Date().getFullYear()}/${Date.now().toString().slice(-6)}`;
+  if(!db.students.some(s=>s.id===studentId&&s.tenantId===auth.tenantId&&s.schoolId===schoolId&&s.status==='ACTIVE'))return deny(res,400,'INVALID_STUDENT','Siswa aktif diperlukan.');
+  const invoiceNumber = `INV/${new Date().getFullYear()}/${crypto.randomUUID()}`;
   const newInvoice: Invoice = {
     id: `inv_${crypto.randomUUID()}`,
     tenantId: auth.tenantId,
     schoolId,
     studentId,
     invoiceNumber,
-    title: title || 'Biaya SPP Sekolah',
-    amountDue: Number(amountDue) || 500000,
+    title,
+    amountDue,
     amountPaid: 0,
     status: 'UNPAID',
     dueDate: dueDate || new Date(Date.now() + 14 * 24 * 3600 * 1000).toISOString().split('T')[0],

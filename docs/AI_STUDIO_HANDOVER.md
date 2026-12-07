@@ -1,8 +1,8 @@
 # Edumora SaaS — handover ke Google AI Studio
 
 Repository: RickoCP/societ-edumora
-Branch: feat/edumora-saas
-Pull request: #1 (draft; main tidak diubah dalam sesi ini).
+Target handover: main (setelah PR #1 SaaS digabung).
+Status: baseline development/preview, bukan persetujuan release produksi.
 
 ## Baseline yang harus dipertahankan
 
@@ -14,7 +14,7 @@ Pull request: #1 (draft; main tidak diubah dalam sesi ini).
 
 ## Langkah awal AI Studio
 
-1. Impor branch feat/edumora-saas (bukan main lama); baca README, BACKLOG_SAAS, SAAS_MODULE_AUDIT dan SAAS_RELATIONAL_OPERATIONS.
+1. Impor commit terbaru dari main setelah PR #1 digabung; pastikan schema v8; baca README, BACKLOG_SAAS, SAAS_MODULE_AUDIT dan SAAS_RELATIONAL_OPERATIONS.
 2. Untuk demo isolated tanpa data riil gunakan EDUMORA_DEMO_MODE=true; kosongkan DATABASE_URL bila postgres belum tersedia, jangan mengaktifkan pembayaran riil, jangan gunakan akun demo di production.
 3. Untuk staging gunakan EDUMORA_DEMO_MODE=false dan relational PostgreSQL. Jalankan migration dengan role owner terpisah, lalu runtime non-owner dengan EDUMORA_SCHEMA_MANAGED=true. Periksa .env.example, compose.staging.yml dan compose.multi-instance.yml. Jangan masukkan secret ke git/FE.
 4. Jalankan npm ci, npm run lint, npm test, npm run build, semua tes tests/saas-*.ts sesuai mode yang ditentukan, dan npx playwright test. Tes PostgreSQL harus menggunakan database disposable tersendiri.
@@ -39,7 +39,7 @@ Pull request: #1 (draft; main tidak diubah dalam sesi ini).
 
 ## Prompt untuk AI Studio (salin)
 
-Lanjutkan Edumora dari branch feat/edumora-saas dan draft PR #1. Baca seluruh docs dan kode aktual dahulu. Pertahankan 50 modul, PostgreSQL schema v8, RLS multi-tenant, RBAC, subscription dan semua tes yang ada. Buat preview demo dengan data synthetic dan EDUMORA_DEMO_MODE=true. Jangan menonaktifkan security check, membuat pembayaran palsu tampak riil, atau menaruh secrets di frontend. Kerjakan backlog di tabel secara berurutan dengan acceptance criteria dan tes masing-masing. Gunakan konfigurasi provider sandbox untuk integrasi, beri label jelas untuk setiap simulasi. Jalankan typecheck, test, build, PostgreSQL integration dan browser E2E. Catat apa yang diverifikasi dan apa yang masih membutuhkan layanan/keputusan bisnis. Tidak ada data siswa riil atau uang riil sebelum staging, keamanan, privacy dan persetujuan release tervalidasi.
+Lanjutkan Edumora dari commit terbaru branch main setelah PR #1 digabung. Baca seluruh docs dan kode aktual dahulu. Pertahankan 50 modul, PostgreSQL schema v8, RLS multi-tenant, RBAC, subscription dan semua tes yang ada. Buat preview demo dengan data synthetic dan EDUMORA_DEMO_MODE=true. Jangan menonaktifkan security check, membuat pembayaran palsu tampak riil, atau menaruh secrets di frontend. Kerjakan backlog di tabel secara berurutan dengan acceptance criteria dan tes masing-masing. Gunakan konfigurasi provider sandbox untuk integrasi, beri label jelas untuk setiap simulasi. Jalankan typecheck, test, build, PostgreSQL integration dan browser E2E; jangan klaim lulus bila layanan tidak tersedia. Catat apa yang diverifikasi dan apa yang masih membutuhkan layanan/keputusan bisnis. Tidak ada data siswa riil atau uang riil sebelum staging, keamanan, privacy dan persetujuan release tervalidasi.
 
 ## Baseline tambahan P0–P3
 
@@ -48,3 +48,9 @@ Checkout add-on berbasis harga server, pembatasan akses kelas guru, validasi pre
 ## Tambahan v8
 
 Analitik aktual tanpa angka KPI palsu, CSV agregat presensi, 55 GET routes PostgreSQL, 40 request serentak dua tenant, konflik/re-consent event, tiket berbayar DEMO dengan reservasi 15 menit, recovery arsip offline terenkripsi, OIDC browser dan guard deployment dedicated cell. Pertahankan fail-closed pembayaran, jangan mengaktifkan data riil sebelum menjalankan acceptance gate. Jalankan juga tests/saas-next.ts dan suite browser (4 skenario).
+
+## Handover development vs production release
+
+Merge main untuk AI Studio adalah integrasi development, bukan persetujuan produksi. CI SaaS sebelumnya gagal tanpa langkah/log job; status harus diperiksa dan tidak boleh dipaksa lulus dengan menghapus test. Preview: gunakan data synthetic, set EDUMORA_DEMO_MODE=true, jangan isi DATABASE_URL sample, MIDTRANS_ENV=sandbox, jangan isi kredensial pembayaran, SSO, atau integrasi yang belum tersedia. Gunakan npm run dev untuk preview development; npm run build && npm start untuk production-like preview terisolasi. Runtime wajib Node.js 24+. Jangan auto-deploy production, jangan gunakan demo dengan data nyata. Baca .env.example sebagai daftar variabel, bukan secrets yang siap disalin.
+
+Terakhir: guard presensi/nilai menguji kelas referensi server dan kelas payload harus konsisten, presensi hanya siswa aktif, invoice sekolah mewajibkan nominal IDR integer positif dan validasi tanggal.

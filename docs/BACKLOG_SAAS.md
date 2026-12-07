@@ -21,7 +21,7 @@ Statuses describe the implementation branch, not a production certification. Kee
 | P2 | AI/RAG and connectors | role-scoped lexical retrieval and bounded requests/output implemented; measured/estimated usage ledger, token budget estimate and owner display implemented; versioned embeddings and scoped pgvector ranking with lexical fallback implemented; real extension/provider, pricing/usage, Dapodik and actual WhatsApp/push gateway verification pending |
 | P3 | Enterprise | Pinned-key enterprise SSO token exchange, encrypted disabled-account tenant rehearsal and scoped offline attendance sync implemented; browser Authorization Code + PKCE with pinned key, optional encrypted 72-hour attendance archive, live aggregate analytics/CSV, and dedicated isolated-cell boot guard implemented; live IdP/JWKS rotation, shared control-plane dedicated DB routing/migration, mobile distribution and additional business E2E pending |
 
-Release gate: no real student data or money until production access, integration and privacy controls are verified. Keep draft PR until CI and staging sign-off.
+Release gate: no real student data or money until production access, integration and privacy controls are verified. Development integration into main for AI Studio is not production sign-off. Do not deploy production until CI and staging sign-off.
 
 ## P0–P3 implementation notes
 
@@ -38,3 +38,5 @@ Release gate: no real student data or money until production access, integration
 - PostgreSQL 17 aggregate test exercises 55 GET routes and bounded two-tenant concurrent reads; CI is configured to test real pgvector with synthetic vectors. Local host did not contain pgvector.
 - Remaining engineering: per-action and business workflow E2E for all 50 modules; migrate remaining writes off compatibility snapshots, shared-control-plane dedicated database routing and verified cutover, dedicated/mobile native packaging, real provider contracts, and expanded reports. Do not label these complete.
 - Offline archive uses a user-supplied passphrase, not a device-wide encrypted store; browser/XSS trust, protected devices, retention policy and real data privacy approval remain required.
+
+- Handover regression: teacher cannot spoof an assigned classroom when referencing attendance session or assessment in another classroom; school invoice rejects invalid or missing amounts/invalid dates, and attendance rejects inactive students.

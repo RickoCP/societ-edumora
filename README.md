@@ -115,4 +115,4 @@ The test runner executes 30+ automated test suites covering:
 
 ## SaaS staging transformation
 See [SaaS transformation status and deployment guardrails](docs/SAAS_TRANSFORMATION.md).
-The SaaS branch adds a control plane, authentication and scope guards, onboarding, plan quotas and billing. PostgreSQL JSONB compatibility storage is for private staging only; the final relational/RLS migration and end-to-end production verification are release blockers. Do not enable live payment or real student data yet.
+The SaaS baseline includes the control plane, tenant isolation, onboarding, identity, billing, quota/entitlement, and PostgreSQL relational schema v8 (94 domain tables) with RLS and managed runtime credentials. The JSONB adapter is legacy compatibility only. See [current release backlog](docs/BACKLOG_SAAS.md), [relational staging operations](docs/SAAS_RELATIONAL_OPERATIONS.md), [50-module audit](docs/SAAS_MODULE_AUDIT.md), and [AI Studio handover](docs/AI_STUDIO_HANDOVER.md). Development/preview integration is not production approval. Do not enable live payments or real student data until staging and security release gates are verified.

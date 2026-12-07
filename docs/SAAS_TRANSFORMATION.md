@@ -1,4 +1,6 @@
-# Edumora SaaS transformation — staging implementation
+# Edumora SaaS transformation — historical compatibility milestone
+
+> Historical baseline only. The current implementation is relational PostgreSQL schema v8 with RLS; use [BACKLOG_SAAS.md](BACKLOG_SAAS.md), [SAAS_RELATIONAL_OPERATIONS.md](SAAS_RELATIONAL_OPERATIONS.md), and [AI_STUDIO_HANDOVER.md](AI_STUDIO_HANDOVER.md) for current release guidance. The earlier JSONB status and historical backlog below are superseded.
 Base: main fa741081. All 50 module entries and existing views are retained.
 This is **not approved for production student data**. The PostgreSQL adapter is an explicitly opted-in JSONB compatibility bridge, not the final relational migration or database-enforced tenant isolation.
 
