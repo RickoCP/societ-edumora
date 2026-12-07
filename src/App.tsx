@@ -643,7 +643,6 @@ export default function App() {
       });
       const data = await res.json();
       if (res.ok) {
-        setToken(data.data.token);
         setSaasOpen(['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN'].includes(data.data.activeContext.role));
         setSchoolOptions([]);
         const schoolResponse=await fetch('/api/v1/schools',{headers:{Authorization:'Bearer '+data.data.token}});
@@ -651,6 +650,7 @@ export default function App() {
         setUser(data.data.user);
         setActiveContext(data.data.activeContext);
         setAvailableMemberships(data.data.availableMemberships || []);
+        setToken(data.data.token);
         
         const newRole = data.data.activeContext?.role || 'SCHOOL_PRINCIPAL';
         const allowedItems = ALL_NAV_ITEMS.filter(item => {
@@ -1135,7 +1135,7 @@ export default function App() {
   };
   const logout=async()=>{schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);loadSchoolData('',null);}};
   if(!token)return <TenantLogin onLogin={loginDefaultUser} demo={demo}/>;
-  if(saasOpen)return <SaaSPanel token={token} role={activeContext?.role||''} onClose={()=>setSaasOpen(false)} onLogout={logout}/>;
+  if(saasOpen&&activeContext)return <SaaSPanel key={activeContext.tenantId+':'+activeContext.role} token={token} role={activeContext?.role||''} onClose={()=>setSaasOpen(false)} onLogout={logout}/>;
   return (
     <div className="min-h-screen bg-[#fdfbf7] dark:bg-[#0b0f17] text-stone-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
       <div className="fixed bottom-20 lg:bottom-3 right-3 z-50 flex flex-wrap gap-1 rounded-lg bg-white dark:bg-slate-900 shadow-lg border p-1.5 text-xs">

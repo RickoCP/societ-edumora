@@ -3,6 +3,7 @@ const day=86400000;
 // Conservative rule: credit only when the entitlement period can be traced to
 // one settled invoice, rather than guessing across stacked or legacy periods.
 export function billingQuote(plan:Plan,cycle:'MONTHLY'|'ANNUAL',sub:Subscription,invoices:SaaSInvoice[],now=Date.now()){
+ if(['SUSPENDED','CANCELLED'].includes(sub.status))throw Error('MANUAL_PLAN_CHANGE');
  const durationDays=cycle==='ANNUAL'?365:30,baseAmount=cycle==='ANNUAL'?(plan.annualPrice||plan.price*12):plan.price;
  let creditAmount=0;const end=Date.parse(sub.periodEnd);
  const changing=plan.code!==sub.plan&&sub.status==='ACTIVE'&&end>now;

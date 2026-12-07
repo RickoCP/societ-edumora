@@ -51,7 +51,7 @@ export function applyProviderStatus(invoice:SaaSInvoice,status:Record<string,str
  if(state==='settlement'||state==='capture'&&status.fraud_status==='accept'){
   if(invoice.status==='PAID'||invoice.status==='REFUNDED'||invoice.status==='REVIEW')return;
   const tenant=db.tenants.find(t=>t.id===invoice.tenantId);const sub=db.subscriptions.find(s=>s.tenantId===invoice.tenantId);
-  if(!tenant||!sub||sub.status==='CANCELLED'||tenant.status==='CANCELLED'){invoice.status='REVIEW';return;}
+  if(!tenant||!sub||['CANCELLED','SUSPENDED'].includes(sub.status)||['CANCELLED','SUSPENDED'].includes(tenant.status)){invoice.status='REVIEW';return;}
   const plan=db.plans.find(p=>p.code===invoice.plan);
   if(!plan||db.schools.filter(s=>s.tenantId===tenant.id).length>plan.maxSchools||db.students.filter(s=>s.tenantId===tenant.id&&s.status==='ACTIVE').length>plan.maxStudents||db.memberships.filter(m=>m.tenantId===tenant.id&&m.status==='ACTIVE').length>plan.maxUsers){invoice.status='REVIEW';return;}
   if(invoice.expectedPeriodEnd&&(invoice.expectedPeriodEnd!==sub.periodEnd||invoice.expectedPlan!==sub.plan)){invoice.status='REVIEW';return;}

@@ -4,8 +4,8 @@ Statuses describe the implementation branch, not a production certification. Kee
 
 | Priority | Item | Status / release condition |
 |---|---|---|
-| P0 | Tenant provisioning, role/plan/quotas, tenant-aware access | Implemented foundation; non-owner control-plane role and separate managed runtime login verified; verify every object-level action |
-| P0 | PostgreSQL typed schema, legacy migration, RLS and per-tenant concurrency | Implemented; staging integration tests; events route uses aggregate-specific hydration; replace remaining legacy hydration with direct scoped repositories before scale rollout |
+| P0 | Tenant provisioning, role/plan/quotas, tenant-aware access | Implemented foundation; non-owner control-plane role and separate managed runtime login verified; 99 school endpoint/method cross-tenant and anonymous denial checks pass; verify remaining per-object actions |
+| P0 | PostgreSQL typed schema, legacy migration, RLS and per-tenant concurrency | Implemented; staging integration tests; schools and knowledge lists use direct SQL; events route uses aggregate-specific hydration; replace remaining legacy hydration with direct scoped repositories before scale rollout |
 | P0 | Account setup, verification, invitation, recovery, MFA | Implemented; email sandbox and real recovery procedure required |
 | P0 | Subscription, billing, refunds, chargebacks, reconciliation | Implemented foundation; proration quote/upgrade guard implemented for traceable periods; stacked/legacy periods require review; Midtrans sandbox, add-ons and settlement reconciliation pending |
 | P0 | Secure production configuration | Fail-closed controls in code; managed runtime separation verified; config preflight added; verify secrets, TLS, Redis, object storage and scanner |
@@ -16,7 +16,7 @@ Statuses describe the implementation branch, not a production certification. Kee
 | P1 | Backup and DR | Encrypted restore and retention script implemented; off-site encrypted S3 upload/download script implemented; real bucket and regular recovery drills pending |
 | P1 | M25 school events | Registration/consent/capacity foundation implemented; attendance and owned registration cancellation implemented; paid tickets and detailed calendars pending |
 | P2 | Deployment multi-instance | Staging compose overlay and nginx supplied; actual multi-instance deployment/load test pending |
-| P2 | Full module audit | Static inventory supplied; route-by-route authorization audit, 50-module UI E2E and penetration testing pending |
+| P2 | Full module audit | Static inventory, 198 route-level denial assertions and three browser smoke tests pass; complete 50-module per-action E2E and penetration testing pending |
 | P2 | School finance / wallet / canteen | Sandbox gateway and regulated payment partner required; no real-money release |
 | P2 | AI/RAG and connectors | role-scoped lexical retrieval and bounded requests/output implemented; vector retrieval, token-cost ledger, provider sandbox and Dapodik/WhatsApp/push pending |
 | P3 | Enterprise | Dedicated DB, SSO, offline/mobile distribution and advanced analytics pending |

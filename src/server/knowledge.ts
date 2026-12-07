@@ -1,3 +1,4 @@
+import {listKnowledge} from './storage/repositories.ts';
 import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
 import type {Router,RequestHandler} from 'express';
@@ -18,9 +19,9 @@ export function retrieveKnowledge(a:AuthContext,query:string,schoolId?:string){
  }).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||a.d.id.localeCompare(b.d.id)).slice(0,4).map(({d})=>({id:d.id,title:d.title,excerpt:d.content.slice(0,2000)}));
 }
 export function attachKnowledgeRoutes(router:Router,auth:RequestHandler){
- router.get('/schools/:schoolId/knowledge/documents',auth,(req,res)=>{
+ router.get('/schools/:schoolId/knowledge/documents',auth,async(req,res,next)=>{
   const a=(req as any).auth as AuthContext;
-  return res.json({data:db.knowledgeDocuments.filter(d=>d.schoolId===req.params.schoolId&&canReadKnowledge(a,d))});
+  try{return res.json({data:await listKnowledge(a,req.params.schoolId)});}catch(e){next(e);}
  });
  router.post('/schools/:schoolId/knowledge/documents',auth,(req,res)=>{
   const a=(req as any).auth as AuthContext;if(!management(a))return deny(res,403,'FORBIDDEN','Admin sekolah diperlukan.');

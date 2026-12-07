@@ -68,6 +68,10 @@ try{
  const c=await req('/saas/setup/classroom',201,owner.token,{academicYearId:y.id,name:'1A',gradeLevel:1});
  await req('/saas/setup/import-students',201,owner.token,{classroomId:c.id,rows:[{nis:'101',fullName:'Student Alpha',gender:'L'}],preview:false});
  await pool.query('UPDATE edumora.tenants SET tier=$1 WHERE id=$2',['FOUNDATION',a.tenantId]);
+ const doc=await req('/schools/'+a.schoolId+'/knowledge/documents',201,owner.token,{title:'Test curriculum',category:'CURRICULUM_GUIDE',content:'Synthetic training material for school integration testing.',accessRole:'MANAGEMENT_ONLY'});
+ const documents=await req('/schools/'+a.schoolId+'/knowledge/documents',200,owner.token);
+ assert.deepEqual(documents.map((d:any)=>d.id),[doc.id]);
+ await req('/schools/'+b.schoolId+'/knowledge/documents',403,owner.token);
  const event=await req('/schools/'+a.schoolId+'/events',201,owner.token,{title:'School Science Day',description:'Science',kind:'EVENT',startAt:new Date(Date.now()+86400000).toISOString(),endAt:new Date(Date.now()+172800000).toISOString(),capacity:10,requiresGuardianConsent:false});
  const eventView=await req('/schools/'+a.schoolId+'/events',200,owner.token);
  assert.equal(eventView.events[0].id,event.id);assert.equal(eventView.eligibleStudents.length,1);

@@ -1,3 +1,4 @@
+import {listSchools} from './storage/repositories.ts';
 import { Router, type Request, type Response } from 'express';
 import crypto from 'crypto';
 import {z} from 'zod';
@@ -226,18 +227,8 @@ apiRouter.get('/platform/tenants', requireAuth, (req: Request, res: Response) =>
 // 3. SCHOOLS & OVERVIEW (M02, M04)
 // -------------------------------------------------------------
 
-apiRouter.get('/schools', requireAuth, (req: Request, res: Response) => {
-  const auth = (req as any).auth;
-  // Strictly filter by active tenant! Cross-tenant isolation guaranteed
-  const schools = db.schools.filter(s => s.tenantId === auth.tenantId);
-
-  // If user is restricted to a specific school, filter further
-  if (auth.schoolId) {
-    const singleSchool = schools.filter(s => s.id === auth.schoolId);
-    return res.json({ data: singleSchool });
-  }
-
-  return res.json({ data: schools });
+apiRouter.get('/schools',requireAuth,async(req,res,next)=>{
+ try{res.json({data:await listSchools((req as any).auth)});}catch(e){next(e);}
 });
 
 apiRouter.get('/schools/:schoolId/overview', requireAuth, (req: Request, res: Response) => {

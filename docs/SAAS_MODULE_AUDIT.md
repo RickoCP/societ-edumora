@@ -341,3 +341,8 @@ This inventory is generated from actual route declarations and the backend entit
 - Review every route for field validation, object-level RBAC, tenant/school scope, plan and quota.
 - Run browser E2E for each role and module, actual provider sandbox checks and load tests.
 - Do not equate seeded assertions, module registry status or route counts with completed modules.
+
+## Additional verified coverage
+- Dynamic router inventory checked 99 school endpoint/method combinations against unauthenticated and foreign-tenant requests (198 assertions).
+- M47 Knowledge Hub: GET and POST /schools/:schoolId/knowledge/documents; lexical retrieval with tenant/school/role scoping and explicit provider vs demo labeling.
+- Browser smoke suite covers owner subscription quote/privacy, school activity creation, and mobile platform login. Full module and per-object audit remains pending.

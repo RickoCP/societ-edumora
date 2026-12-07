@@ -41,3 +41,8 @@ The upgrade credit is computed server-side against a single settled invoice with
 
 ## Runbooks
 Use /api/ready for DB readiness; /api/metrics requires separate bearer token. Metrics do not contain identifiers or URLs. Use a dedicated private backup bucket: backup-retention.ts uploads encrypted files before pruning (failure skips prune); offsite-backup.ts download requires a new local file and checks SHA-256. Actual S3 restore drills, external metrics collection and alerts remain deployment tasks. For verified host routing set EDUMORA_CUSTOM_DOMAIN_ROUTING=true and EDUMORA_PLATFORM_HOST on the trusted reverse proxy; provision TLS separately and restrict forwarded headers. node scripts/preflight.ts reports missing config only; it does not contact providers.
+
+## Automated regression suite
+Run node tests/saas-route-security.ts to exercise every declared school endpoint/method for bearer authentication and foreign tenant denial (99 combinations / 198 assertions at time of writing). This does not prove all object-level permissions. Schools and knowledge lists are direct parameterized SQL repositories inside the same RLS transaction. Other routes remain in compatibility hydration.
+
+Run npm run build, npx playwright install chromium, then npx playwright test. The browser suite uses synthetic/demo data only, including self-registration, quote and privacy workflow, school events, and mobile platform login. Do not point the runner at production.

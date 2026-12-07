@@ -1,3 +1,4 @@
+import {withRepositoryClient} from './storage/repositories.ts';
 import { Pool } from 'pg';
 import type { RequestHandler } from 'express';
 import { db,createRequestDatabase,withRequestDatabase } from './db.ts';
@@ -83,6 +84,7 @@ export async function initializeStorage():Promise<RequestHandler>{
    if(relational){
     // Dedicated routes declare their required aggregate collections. Other legacy
     // handlers still use compatibility hydration until migrated individually.
+    if(candidate&&req.method==='GET'&&(req.path==='/schools'||/^\/schools\/[^/]+\/knowledge\/documents$/.test(req.path)))selected=new Set(['tenants','plans','subscriptions','users','memberships','persistedSessions','schools','auditLogs']);
     if(candidate&&/^\/schools\/[^/]+\/events(?:\/|$)/.test(req.path))selected=new Set(['tenants','plans','subscriptions','users','memberships','persistedSessions','schools','students','guardians','studentGuardians','schoolEvents','eventRegistrations','auditLogs']);
     before=await readRelational(connection,!!candidate,selected);
    }
@@ -114,6 +116,6 @@ export async function initializeStorage():Promise<RequestHandler>{
     }finally{dbClient.release();}
    })();return res;
   }) as typeof res.end;
-  withRequestDatabase(requestDb,()=>next());
+  withRequestDatabase(requestDb,()=>relational?withRepositoryClient(dbClient,()=>next()):next());
  };
 }
