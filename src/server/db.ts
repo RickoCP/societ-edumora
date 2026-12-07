@@ -1,5 +1,7 @@
 import crypto from 'crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
+import type {SchoolEvent,EventRegistration} from './events.ts';
+import type {PrivacyRequest,DomainClaim} from './governance.ts';
 import type {MediaAsset} from './media.ts';
 import type {IdentityChallenge,MfaProfile,EmailJob} from './identity.ts';
 import { defaultPlans, type Plan, type Subscription, type SaaSInvoice, type SaaSUsage, type SaaSSettings, type PersistedSession, type SupportTicket, type PlanCode } from './saas-model.ts';
@@ -937,6 +939,10 @@ export interface IntegrationConnector {
 }
 
 export class RelationalDatabase {
+  public schoolEvents: SchoolEvent[] = [];
+  public eventRegistrations: EventRegistration[] = [];
+  public privacyRequests: PrivacyRequest[] = [];
+  public domainClaims: DomainClaim[] = [];
   public mediaAssets: MediaAsset[] = [];
   public identityChallenges: IdentityChallenge[] = [];
   public mfaProfiles: MfaProfile[] = [];

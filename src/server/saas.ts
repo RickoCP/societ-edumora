@@ -72,7 +72,7 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   if(!demoMode()&&!emailConfigured())return deny(res,503,'EMAIL_NOT_CONFIGURED','Email verifikasi belum aktif.');
   const parsed=registration.safeParse(req.body); if(!parsed.success)return deny(res,400,'INVALID_INPUT','Data pendaftaran tidak valid.');
   const result=provision(parsed.data);if(!result)return deny(res,409,'ALREADY_EXISTS','Email atau slug tidak tersedia.');
-  if(!demoMode())issueVerification(parsed.data.email.toLowerCase());
+  if(!demoMode()){db.users.find(u=>u.email===parsed.data.email.toLowerCase())!.emailVerifiedAt='';issueVerification(parsed.data.email.toLowerCase());}
   return res.status(201).json({data:result});
  });
  router.post('/saas/platform/provision',requireAuth,authPlatform,(req,res)=>{

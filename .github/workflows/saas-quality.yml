@@ -52,3 +52,9 @@ jobs:
       - run: node tests/saas-public-site.ts && node tests/saas-media.ts
         env:
           EDUMORA_DEMO_MODE: 'true'
+      - run: node tests/saas-governance.ts
+        env:
+          EDUMORA_DEMO_MODE: 'true'
+      - run: node tests/saas-events.ts
+        env:
+          EDUMORA_DEMO_MODE: 'true'

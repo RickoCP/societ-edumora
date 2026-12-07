@@ -1,0 +1,46 @@
+import {randomUUID,randomBytes} from 'node:crypto';
+import {resolveTxt} from 'node:dns/promises';
+import {z} from 'zod';
+import type {Router,RequestHandler,Request} from 'express';
+import type {AuthContext} from './auth.ts';
+import {db} from './db.ts';
+import {deny,tenantActive,planFor} from './scope.ts';
+export interface PrivacyRequest {id:string;tenantId:string;userId:string;kind:'ACCESS'|'RECTIFY'|'DELETE'|'WITHDRAW_CONSENT';description:string;status:'OPEN'|'IN_REVIEW'|'RESOLVED'|'DECLINED';decision?:string;createdAt:string;updatedAt:string}
+export interface DomainClaim {id:string;tenantId:string;schoolId:string;domain:string;challenge:string;status:'PENDING'|'VERIFIED';createdAt:string;verifiedAt?:string}
+const ctx=(r:Request)=>(r as any).auth as AuthContext;
+const now=()=>new Date().toISOString();
+const domainInput=z.string().trim().toLowerCase().max(253).regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/).refine(x=>!x.endsWith('.local')&&!x.endsWith('.localhost')&&!x.endsWith('.test'));
+export function attachGovernanceRoutes(router:Router,requireAuth:RequestHandler){
+ router.get('/saas/privacy',requireAuth,(req,res)=>{const a=ctx(req);return res.json({data:db.privacyRequests.filter(r=>r.tenantId===a.tenantId&&(a.role==='YAYASAN_ADMIN'||r.userId===a.user.id))});});
+ router.post('/saas/privacy',requireAuth,(req,res)=>{
+  const a=ctx(req);const p=z.object({kind:z.enum(['ACCESS','RECTIFY','DELETE','WITHDRAW_CONSENT']),description:z.string().trim().min(5).max(2000)}).safeParse(req.body);if(!p.success)return deny(res,400,'INVALID_INPUT','Permintaan hak data tidak valid.');
+  if(db.privacyRequests.filter(r=>r.tenantId===a.tenantId&&r.userId===a.user.id&&['OPEN','IN_REVIEW'].includes(r.status)).length>=5)return deny(res,409,'REQUEST_LIMIT','Permintaan aktif mencapai batas.');
+  const row={id:randomUUID(),tenantId:a.tenantId,userId:a.user.id,...p.data,status:'OPEN' as const,createdAt:now(),updatedAt:now()};db.privacyRequests.push(row);return res.status(201).json({data:row});
+ });
+ router.patch('/saas/privacy/:id',requireAuth,(req,res)=>{
+  const a=ctx(req);if(a.role!=='YAYASAN_ADMIN')return deny(res,403,'FORBIDDEN','Admin yayasan diperlukan.');
+  const r=db.privacyRequests.find(x=>x.id===req.params.id&&x.tenantId===a.tenantId);if(!r)return deny(res,404,'NOT_FOUND','Permintaan tidak ditemukan.');
+  const p=z.object({status:z.enum(['IN_REVIEW','RESOLVED','DECLINED']),decision:z.string().trim().min(5).max(2000)}).safeParse(req.body);if(!p.success||!['OPEN','IN_REVIEW'].includes(r.status))return deny(res,400,'INVALID_STATE','Status atau keputusan tidak valid.');
+  // Deletion is a reviewed workflow, not an irreversible automatic action.
+  Object.assign(r,p.data,{updatedAt:now()});db.addAuditLog({tenantId:a.tenantId,schoolId:a.schoolId,userId:a.user.id,userName:a.user.name,action:'PRIVACY_REQUEST_REVIEW',resource:'privacy',resourceId:r.id,details:{status:r.status}});return res.json({data:r});
+ });
+ router.get('/saas/domains',requireAuth,(req,res)=>{const a=ctx(req);if(a.role!=='YAYASAN_ADMIN')return deny(res,403,'FORBIDDEN','Admin yayasan diperlukan.');return res.json({data:db.domainClaims.filter(d=>d.tenantId===a.tenantId)});});
+ router.post('/saas/domains',requireAuth,(req,res)=>{
+  const a=ctx(req);if(a.role!=='YAYASAN_ADMIN'||!tenantActive(a.tenantId)||!planFor(a.tenantId).modules.includes('M24'))return deny(res,403,'FORBIDDEN','Paket atau akses tidak tersedia.');
+  const p=z.object({schoolId:z.string(),domain:domainInput}).safeParse(req.body);if(!p.success)return deny(res,400,'INVALID_DOMAIN','Nama domain tidak valid.');
+  if(!db.schools.some(s=>s.id===p.data.schoolId&&s.tenantId===a.tenantId))return deny(res,403,'FORBIDDEN_SCHOOL','Sekolah tidak ditemukan.');
+  if(db.domainClaims.some(d=>d.domain===p.data.domain))return deny(res,409,'DOMAIN_UNAVAILABLE','Domain sudah diklaim.');
+  if(db.domainClaims.filter(d=>d.tenantId===a.tenantId&&d.schoolId===p.data.schoolId).length>=3)return deny(res,409,'DOMAIN_LIMIT','Batas klaim domain tercapai.');
+  const row={id:randomUUID(),tenantId:a.tenantId,...p.data,challenge:'edumora-verification='+randomBytes(24).toString('hex'),status:'PENDING' as const,createdAt:now()};db.domainClaims.push(row);return res.status(201).json({data:{...row,txtName:'_edumora.'+row.domain}});
+ });
+ router.post('/saas/domains/:id/verify',requireAuth,async(req,res)=>{
+  const a=ctx(req);if(a.role!=='YAYASAN_ADMIN'||!tenantActive(a.tenantId))return deny(res,403,'FORBIDDEN','Admin aktif diperlukan.');
+  const row=db.domainClaims.find(d=>d.id===req.params.id&&d.tenantId===a.tenantId);if(!row)return deny(res,404,'NOT_FOUND','Klaim tidak ditemukan.');
+  try{
+   const records=await Promise.race([resolveTxt('_edumora.'+row.domain),new Promise<string[][]>((_,reject)=>setTimeout(()=>reject(Error('DNS timeout')),5000))]);
+   if(!records.some(r=>r.join('')===row.challenge))return deny(res,409,'DNS_NOT_VERIFIED','Record TXT belum cocok.');
+   row.status='VERIFIED';row.verifiedAt=now();const website=db.schoolWebsites.find(s=>s.schoolId===row.schoolId&&s.tenantId===a.tenantId);if(website)website.domain=row.domain;
+   return res.json({data:{...row,routingReady:false}});
+  }catch{return deny(res,409,'DNS_NOT_VERIFIED','Record TXT belum dapat diverifikasi.');}
+ });
+}

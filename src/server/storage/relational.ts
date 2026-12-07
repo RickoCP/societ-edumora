@@ -9,6 +9,11 @@ const role='edumora_tenant_runtime';
 const privateTables=new Set(['identityChallenges','mfaProfiles','emailJobs']);
 const scoped=(name:string)=>'tenantId' in schema[name].fields||['tenants','studentGuardians','users'].includes(name);
 const key=(name:string,row:any)=>JSON.stringify(schema[name].key.map(k=>row[k]));
+async function addEventConstraints(client:PoolClient){
+ await client.query('ALTER TABLE edumora."schoolEvents" ADD UNIQUE ("tenantId","schoolId",id)');
+ await client.query('ALTER TABLE edumora."eventRegistrations" ADD FOREIGN KEY ("tenantId","schoolId","eventId") REFERENCES edumora."schoolEvents"("tenantId","schoolId",id) DEFERRABLE INITIALLY DEFERRED, ADD FOREIGN KEY ("tenantId","schoolId","studentId") REFERENCES edumora.students("tenantId","schoolId",id) DEFERRABLE INITIALLY DEFERRED, ADD FOREIGN KEY ("tenantId","guardianId") REFERENCES edumora.guardians("tenantId",id) DEFERRABLE INITIALLY DEFERRED');
+ await client.query(`CREATE UNIQUE INDEX ON edumora."eventRegistrations" ("eventId","studentId") WHERE status<>'CANCELLED'`);
+}
 const condition=(name:string)=>name==='tenants'?'"id" = current_setting(\'edumora.tenant_id\',true)':name==='studentGuardians'?'"studentId" IN (SELECT id FROM edumora.students WHERE "tenantId" = current_setting(\'edumora.tenant_id\',true)) AND "guardianId" IN (SELECT id FROM edumora.guardians WHERE "tenantId" = current_setting(\'edumora.tenant_id\',true))':name==='users'?'"id" IN (SELECT "userId" FROM edumora.memberships WHERE "tenantId" = current_setting(\'edumora.tenant_id\',true))':'"tenantId" = current_setting(\'edumora.tenant_id\',true)';
 export async function createRelationalSchema(client:PoolClient){
  await client.query('CREATE SCHEMA IF NOT EXISTS edumora');
@@ -20,15 +25,22 @@ export async function createRelationalSchema(client:PoolClient){
  await client.query('CREATE TABLE IF NOT EXISTS edumora.schema_version (id integer PRIMARY KEY CHECK(id=1),version integer NOT NULL)');
  const version=await client.query('SELECT version FROM edumora.schema_version WHERE id=1');
  if(version.rowCount){
-  if(version.rows[0].version===2)return;
-  if(version.rows[0].version!==1)throw Error('Unsupported relational schema version');
-  const spec=schema.mediaAssets;const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
-  await client.query('CREATE TABLE '+table('mediaAssets')+' ('+[...defs,'"_position" integer NOT NULL','PRIMARY KEY (id)','FOREIGN KEY ("tenantId") REFERENCES edumora.tenants(id) DEFERRABLE INITIALLY DEFERRED','FOREIGN KEY ("tenantId","schoolId") REFERENCES edumora.schools("tenantId",id) DEFERRABLE INITIALLY DEFERRED'].join(',')+')');
-  await client.query('CREATE INDEX ON '+table('mediaAssets')+' ("tenantId","schoolId")');
-  await client.query('ALTER TABLE '+table('mediaAssets')+' ENABLE ROW LEVEL SECURITY');
-  await client.query('CREATE POLICY tenant_isolation ON '+table('mediaAssets')+' TO '+role+' USING ('+condition('mediaAssets')+') WITH CHECK ('+condition('mediaAssets')+')');
-  await client.query('GRANT SELECT, INSERT, UPDATE, DELETE ON '+table('mediaAssets')+' TO '+role);
-  await client.query('UPDATE edumora.schema_version SET version=2 WHERE id=1');return;
+  let v=version.rows[0].version;
+  if(v<1||v>4)throw Error('Unsupported relational schema version');
+  const add=async(name:string)=>{
+   const spec=schema[name];const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
+   const constraints=['PRIMARY KEY (id)','FOREIGN KEY ("tenantId") REFERENCES edumora.tenants(id) DEFERRABLE INITIALLY DEFERRED'];
+   if('schoolId' in spec.fields)constraints.push('FOREIGN KEY ("tenantId","schoolId") REFERENCES edumora.schools("tenantId",id) DEFERRABLE INITIALLY DEFERRED');
+   await client.query('CREATE TABLE '+table(name)+' ('+[...defs,'"_position" integer NOT NULL',...constraints].join(',')+')');
+   await client.query('CREATE INDEX ON '+table(name)+' ("tenantId")');
+   await client.query('ALTER TABLE '+table(name)+' ENABLE ROW LEVEL SECURITY');
+   await client.query('CREATE POLICY tenant_isolation ON '+table(name)+' TO '+role+' USING ('+condition(name)+') WITH CHECK ('+condition(name)+')');
+   await client.query('GRANT SELECT, INSERT, UPDATE, DELETE ON '+table(name)+' TO '+role);
+  };
+  if(v===1){await add('mediaAssets');v=2;}
+  if(v===2){await add('privacyRequests');await add('domainClaims');await client.query('CREATE UNIQUE INDEX ON edumora."domainClaims"(domain)');v=3;}
+  if(v===3){await add('schoolEvents');await add('eventRegistrations');await addEventConstraints(client);v=4;}
+  await client.query('UPDATE edumora.schema_version SET version=$1 WHERE id=1',[v]);return;
  }
  for(const [name,spec] of Object.entries(schema)){
   const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
@@ -66,7 +78,9 @@ export async function createRelationalSchema(client:PoolClient){
    await client.query('GRANT SELECT'+(name==='users'?'':',INSERT,UPDATE,DELETE')+' ON '+table(name)+' TO '+role);
   }else await client.query('GRANT SELECT ON '+table(name)+' TO '+role);
  }
- await client.query('INSERT INTO edumora.schema_version VALUES (1,2)');
+ await client.query('CREATE UNIQUE INDEX ON edumora."domainClaims"(domain)');
+ await addEventConstraints(client);
+ await client.query('INSERT INTO edumora.schema_version VALUES (1,4)');
 }
 export async function lookupTenantScope(client:PoolClient,authorization:string|undefined):Promise<string|null>{
  if(!authorization?.startsWith('Bearer '))return null;

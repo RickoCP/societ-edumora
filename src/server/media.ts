@@ -47,7 +47,7 @@ export function attachMediaRoutes(router:Router,requireAuth:RequestHandler){
   const {bucket}=config();if(!bucket)return deny(res,503,'MEDIA_NOT_CONFIGURED','Storage belum dikonfigurasi.');
   const client=s3();try{
    const result=await client.send(new GetObjectCommand({Bucket:bucket,Key:row.objectKey}),{abortSignal:AbortSignal.timeout(10000)});
-   if(!result.Body||Number(result.ContentLength)>max)throw Error('Invalid object');
+   if(!result.Body||Number(result.ContentLength)!==row.size||row.size>max)throw Error('Invalid object');
    const buffer=Buffer.from(await result.Body.transformToByteArray());if(buffer.length!==row.size||createHash('sha256').update(buffer).digest('hex')!==row.sha256)throw Error('Integrity mismatch');
    res.setHeader('Content-Disposition','attachment; filename*=UTF-8\'\''+encodeURIComponent(row.name));res.setHeader('Content-Type',row.contentType);res.setHeader('X-Content-Type-Options','nosniff');return res.send(buffer);
   }catch{return deny(res,503,'MEDIA_UNAVAILABLE','File tidak dapat dibaca.');}finally{client.destroy();}

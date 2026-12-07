@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import EventsPanel from './components/EventsPanel.tsx';
 import MediaPanel from './components/MediaPanel.tsx';
 import {
   Building2,
@@ -295,7 +296,8 @@ export type TabId =
   | 'ppdb'
   | 'portals'
   | 'modules'
-  | 'audit';
+  | 'audit'
+  | 'events';
 
 export interface NavItemDef {
   id: TabId;
@@ -308,6 +310,7 @@ export interface NavItemDef {
 }
 
 export const ALL_NAV_ITEMS: NavItemDef[] = [
+  {id:'events',label:'Kegiatan & Ekstrakurikuler',category:'AKADEMIK & SISWA',icon:Calendar,allowedRoles:['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','STUDENT','PARENT_GUARDIAN'],badge:'M25'},
   {
     id: 'overview',
     label: 'Dashboard',
@@ -612,7 +615,7 @@ export default function App() {
     fetchModules();
   }, []);
 
-  const tabEntitlements:Partial<Record<TabId,string[]>>={overview:['M04'],portals:['M21','M22','M29'],students:['M05'],timetables:['M06'],attendance:['M07'],lms:['M09'],cbt:['M10'],grading:['M08'],canteen_wallet:['M12','M13','M14'],finance:['M11'],hr_payroll:['M16'],library:['M17','M18'],counseling_safety:['M19','M27','M35','M36','M37'],facilities:['M26','M42','M44','M45'],ppdb:['M15'],website:['M24'],audit:['M46']};
+  const tabEntitlements:Partial<Record<TabId,string[]>>={overview:['M04'],portals:['M21','M22','M29'],students:['M05'],timetables:['M06'],attendance:['M07'],lms:['M09'],cbt:['M10'],grading:['M08'],canteen_wallet:['M12','M13','M14'],finance:['M11'],hr_payroll:['M16'],library:['M17','M18'],counseling_safety:['M19','M27','M35','M36','M37'],facilities:['M26','M42','M44','M45'],ppdb:['M15'],website:['M24'],audit:['M46'],events:['M25']};
   const entitled=(tab:TabId)=>activeContext?.role==='PLATFORM_SUPER_ADMIN'||!tabEntitlements[tab]||!!planModules?.some(m=>tabEntitlements[tab]?.includes(m));
   useEffect(()=>{
     if(!token||saasOpen){setPlanModules(null);return;}
@@ -2101,6 +2104,7 @@ export default function App() {
               </div>
             )}
 
+            {entitled(currentTab)&&currentTab==='events'&&activeContext?.schoolId&&<EventsPanel token={token} schoolId={activeContext.schoolId} role={activeContext.role}/>}
             {/* VIEW: PPDB ADMISI & KONVERSI (M15) */}
             {entitled(currentTab) && currentTab === 'ppdb' && (
               <div className="space-y-6">

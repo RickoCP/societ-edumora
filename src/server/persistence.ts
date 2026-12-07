@@ -54,7 +54,7 @@ export async function initializeStorage():Promise<RequestHandler>{
   let connection;let before:Snapshot={};
   try{
    connection=await pool.connect();
-   const tenantData=/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices)(?:\/|$))/.test(req.path);
+   const tenantData=/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices|privacy)(?:\/|$))/.test(req.path);
    const candidate=relational&&tenantData?await lookupTenantScope(connection,req.headers.authorization):null;
    await connection.query('BEGIN');
    await connection.query("SET LOCAL lock_timeout = '15s'");

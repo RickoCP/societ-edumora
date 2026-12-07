@@ -5,6 +5,8 @@ import { db, type Student, type AttendanceRecord, type Invoice, type AttendanceS
 import { resolveAuthContext, sessionStore, checkPermission, membershipMatches } from './auth.ts';
 
 import { authorize, demoMode, ownsStudent, classAccess, planFor, deny } from './scope.ts';
+import {attachEventRoutes} from './events.ts';
+import {attachGovernanceRoutes} from './governance.ts';
 import {attachMediaRoutes} from './media.ts';
 import {attachPublicSite} from './public-site.ts';
 import {attachIdentityRoutes,checkMfa} from './identity.ts';
@@ -55,7 +57,7 @@ apiRouter.post('/auth/login', (req: Request, res: Response) => {
     return res.status(401).json({ error: { code: 'INVALID_CREDENTIALS', message: 'Email atau kata sandi tidak cocok.' } });
   }
 
-  if(!demoMode()&&(process.env.EDUMORA_REQUIRE_VERIFIED_EMAIL==='true'||db.identityChallenges.some(c=>c.kind==='VERIFY'&&c.email===user.email))&&!user.emailVerifiedAt)return deny(res,403,'EMAIL_UNVERIFIED','Verifikasi email diperlukan.');
+  if(!demoMode()&&(process.env.EDUMORA_REQUIRE_VERIFIED_EMAIL==='true'||user.emailVerifiedAt==='')&&!user.emailVerifiedAt)return deny(res,403,'EMAIL_UNVERIFIED','Verifikasi email diperlukan.');
   if(!checkMfa(user.id,req.body?.mfaCode))return deny(res,401,'MFA_REQUIRED','Kode autentikator atau pemulihan diperlukan.');
   const memberships = db.memberships.filter(m => m.userId === user.id && m.status === 'ACTIVE');
   if (memberships.length === 0) {
@@ -2433,3 +2435,7 @@ attachIdentityRoutes(apiRouter,requireAuth);
 attachPublicSite(apiRouter,requireAuth);
 
 attachMediaRoutes(apiRouter,requireAuth);
+
+attachGovernanceRoutes(apiRouter,requireAuth);
+
+attachEventRoutes(apiRouter,requireAuth);
