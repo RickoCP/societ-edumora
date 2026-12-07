@@ -62,7 +62,7 @@ jobs:
       - run: node tests/saas-knowledge.ts && node tests/saas-billing-quote.ts && node tests/saas-monitoring.ts
         env:
           EDUMORA_DEMO_MODE: 'true'
-      - run: node tests/saas-route-security.ts && node tests/saas-addons-media-usage.ts && node tests/saas-p03.ts && node tests/saas-next.ts && node tests/saas-crud-audit.ts
+      - run: node tests/saas-route-security.ts && node tests/saas-addons-media-usage.ts && node tests/saas-p03.ts && node tests/saas-next.ts && node tests/saas-crud-audit.ts && node tests/saas-env-profiles.ts
         env:
           EDUMORA_DEMO_MODE: 'true'
       - run: npx playwright install --with-deps chromium

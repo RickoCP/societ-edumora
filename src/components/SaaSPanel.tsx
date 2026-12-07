@@ -17,6 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import EnterpriseLogin from './EnterpriseLogin.tsx';
+import IntegrationManagementPanel, { type IntegrationsSnapshot } from './IntegrationManagementPanel.tsx';
 
 type Plan = {
   code: string;
@@ -464,11 +465,7 @@ export default function SaaSPanel({
   const [aiUsage, setAiUsage] = useState<any>(null);
   const [privacy, setPrivacy] = useState<any[]>([]);
   const [domains, setDomains] = useState<any[]>([]);
-  const [integrations, setIntegrations] = useState<{
-    demoMode: boolean;
-    storageMode: string;
-    adapters: IntegrationAdapter[];
-  } | null>(null);
+  const [integrations, setIntegrations] = useState<IntegrationsSnapshot | null>(null);
   const [securitySecret, setSecuritySecret] = useState('');
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [identityStatus, setIdentityStatus] = useState('');
@@ -871,61 +868,12 @@ export default function SaaSPanel({
         )}
 
         {canSeeIntegrations && integrations && (
-          <section className={card + ' space-y-3'}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Plug className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-                <h2 className="font-semibold">Status Integrasi & Adapter Eksternal</h2>
-              </div>
-              <span className="font-mono text-xs text-stone-500 dark:text-slate-400">
-                {integrations.demoMode ? 'Mode Demo Terisolasi' : 'Mode Produksi'} · Storage:{' '}
-                {integrations.storageMode}
-              </span>
-            </div>
-            <p className="text-xs text-stone-600 dark:text-slate-400">
-              Integrasi tanpa kredensial tidak disimulasikan sebagai transaksi produksi nyata.
-              Kredensial diatur melalui environment server sesuai <code>.env.example</code>.
-            </p>
-            <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-              {(integrations.adapters || []).map(ad => {
-                const badge =
-                  ADAPTER_STATUS_STYLE[ad.state] || ADAPTER_STATUS_STYLE.NOT_CONFIGURED;
-                const reqEnv = Array.isArray(ad.requiredEnv) ? ad.requiredEnv : [];
-                const missEnv = Array.isArray(ad.missingEnv) ? ad.missingEnv : [];
-                const configuredCount = Math.max(0, reqEnv.length - missEnv.length);
-                return (
-                  <article
-                    key={ad.id}
-                    className="flex flex-col justify-between rounded-xl border border-stone-200 bg-[#fbf8f1]/70 p-3.5 dark:border-slate-800 dark:bg-slate-900/60"
-                  >
-                    <div className="space-y-1.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="text-sm font-semibold text-stone-900 dark:text-white">
-                          {ad.name}
-                        </h3>
-                        <span
-                          className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${badge.cls}`}
-                        >
-                          {badge.label}
-                        </span>
-                      </div>
-                      <p className="font-mono text-[11px] text-stone-500 dark:text-slate-400">
-                        {ad.mode} · {ad.category}
-                      </p>
-                      <p className="text-xs leading-relaxed text-stone-600 dark:text-slate-300">
-                        {ad.notes}
-                      </p>
-                    </div>
-                    {reqEnv.length > 0 && (
-                      <p className="mt-2.5 border-t border-stone-200 pt-2 font-mono text-[10px] text-stone-500 dark:border-slate-800 dark:text-slate-400">
-                        Env: {configuredCount}/{reqEnv.length} terpasang
-                      </p>
-                    )}
-                  </article>
-                );
-              })}
-            </div>
-          </section>
+          <IntegrationManagementPanel
+            token={token}
+            role={role}
+            snapshot={integrations}
+            onSnapshotChange={setIntegrations}
+          />
         )}
 
         {owner && onboarding.length > 0 && (

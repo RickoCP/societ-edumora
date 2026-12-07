@@ -47,9 +47,16 @@ export default function MediaPanel({
           </h2>
         </div>
         {data && (
-          <span className="font-mono text-xs tabular-nums text-stone-600 dark:text-slate-300">
-            {usedMb} / {quotaMb} MB ({pct}%)
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {data.storageAdapter === 'DEMO_STORAGE' && (
+              <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200">
+                Demo Storage Sementara
+              </span>
+            )}
+            <span className="font-mono text-xs tabular-nums text-stone-600 dark:text-slate-300">
+              {usedMb} / {quotaMb} MB ({pct}%)
+            </span>
+          </div>
         )}
       </div>
 

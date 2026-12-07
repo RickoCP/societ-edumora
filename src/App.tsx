@@ -1481,6 +1481,16 @@ export default function App() {
 
               {/* Right: Actions, Theme Engine & PWA */}
               <div className="flex items-center gap-1.5 lg:gap-2.5 shrink-0">
+                {demo && (
+                  <span
+                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-bold tracking-wide text-amber-900 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200"
+                    title="Mode Demo aktif — menggunakan data sintetis terisolasi"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+                    <span className="hidden sm:inline">Mode Demo · Data Sintetis</span>
+                    <span className="sm:hidden">Demo</span>
+                  </span>
+                )}
                 {/* PWA Install Button (Header badge) */}
                 <PWAInstallPrompt variant="header-button" />
 

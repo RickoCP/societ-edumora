@@ -1,9 +1,10 @@
 import {createClient} from 'redis';
 import {createHash} from 'node:crypto';
 import type {RequestHandler} from 'express';
+import { normalizeEnvValue } from './env.ts';
 const script="local n=redis.call('INCR', KEYS[1]); if n==1 then redis.call('PEXPIRE', KEYS[1],ARGV[1]); end; return n";
 export async function createRateLimiter():Promise<RequestHandler>{
- const url=process.env.REDIS_URL;
+ const url=normalizeEnvValue(process.env.REDIS_URL);
  const client=url?createClient({url,disableOfflineQueue:true,socket:{connectTimeout:4000,reconnectStrategy:(n)=>Math.min(1000*n,10000)}}):null;
  if(client){client.on('error',()=>console.warn('[rate-limit] Redis unavailable'));void client.connect().catch(()=>{});}
  const local=new Map<string,{count:number;until:number}>();

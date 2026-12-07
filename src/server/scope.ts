@@ -4,7 +4,14 @@ import { defaultPlans } from './saas-model.ts';
 import { dapodikConfig } from './integrations-status.ts';
 import type { Request, Response } from 'express';
 
-export const demoMode = () => process.env.EDUMORA_DEMO_MODE === 'true' || (process.env.NODE_ENV !== 'production' && !process.env.K_SERVICE && !process.env.DATABASE_URL && process.env.EDUMORA_DEMO_MODE !== 'false');
+import { normalizeEnvValue } from './env.ts';
+
+export const demoMode = () => {
+ const profile = normalizeEnvValue(process.env.EDUMORA_ENV_PROFILE)?.toLowerCase();
+ if (profile === 'production' || profile === 'staging') return false;
+ if (profile === 'preview') return normalizeEnvValue(process.env.EDUMORA_DEMO_MODE)?.toLowerCase() !== 'false';
+ return process.env.EDUMORA_DEMO_MODE === 'true' || (process.env.NODE_ENV !== 'production' && !process.env.K_SERVICE && !normalizeEnvValue(process.env.DATABASE_URL) && process.env.EDUMORA_DEMO_MODE !== 'false');
+};
 export const deny = (res:Response,status:number,code:string,message:string) => res.status(status).json({error:{code,message}});
 export function planFor(tenantId:string) {
  const tenant=db.tenants.find(t=>t.id===tenantId);

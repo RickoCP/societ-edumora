@@ -9,62 +9,117 @@
 
 ---
 
-## 1. Quick Start
+## 1. Quick Start & Environment Profiles
 
-### Prerequisites
-- Node.js >= 20.x
-- npm >= 10.x / pnpm >= 9.x
-- Docker & Docker Compose (optional for local PostgreSQL + Redis container)
+Edumora supports **three isolated environment profiles** validated centrally via Zod in `src/server/env.ts` without removing or weakening any SaaS infrastructure:
 
-### Local Development
+| Profile | Template File | Purpose | Core Requirement |
+|---|---|---|---|
+| **Preview / Demo** | `.env.example` / `.env.preview.example` | Google AI Studio Preview & product demonstrations | Only `EDUMORA_DEMO_MODE=true` (optional `GEMINI_API_KEY`) |
+| **Staging / UAT** | `.env.staging.example` | Integration testing, migrations, sandbox payment & tenant isolation | PostgreSQL 17 (`EDUMORA_STORAGE_MODE=relational`), Midtrans **sandbox** only |
+| **Production** | `.env.production.example` | Live multi-tenant customer deployments | Strict fail-closed validation, PostgreSQL 17 RLS, `EDUMORA_IDENTITY_KEY`, zero mock/demo fallbacks |
+
+### A. Running in Google AI Studio Preview (Demo Mode)
+No external database, Redis, S3, ClamAV, Midtrans, SSO, or Dapodik credentials are required:
+```bash
+EDUMORA_DEMO_MODE=true
+# Optional: GEMINI_API_KEY is injected automatically via AI Studio Secrets when available
+```
+- Uses isolated synthetic data (8 demo roles: Super Admin, Admin Yayasan, Kepala Sekolah, Staf TU, Wali Kelas, Orang Tua, Siswa SD, Tenant B Mandiri).
+- Displays a clear **Mode Demo · Data Sintetis** badge in the header and login screen.
+- Never enter real student records or live payment data in preview mode.
+
+### B. Local Development
 ```bash
 # 1. Install dependencies
 npm install
 
-# 2. Copy environment template
+# 2. Copy preview environment template (or .env.staging.example for local Postgres/Redis)
 cp .env.example .env
 
-# 3. Start development server (Full-stack Express + Vite on port 3000)
+# 3. Start full-stack Express + Vite dev server on port 3000
 npm run dev
 
-# 4. Run automated tests (Unit, Integration, RBAC, Multi-tenant isolation)
-npm run test
-
-# 5. Typecheck & Lint
+# 4. Run automated verification
 npm run lint
+EDUMORA_DEMO_MODE=true npm test
+node tests/saas-env-profiles.ts
 ```
+Access the application at `http://localhost:3000`.
 
-Access the application in your browser at `http://localhost:3000`.
+### C. Staging Deployment (Integration Testing & UAT)
+```bash
+cp .env.staging.example .env
+# Fill PostgreSQL, Redis, Midtrans Sandbox, S3 staging bucket, ClamAV, etc.
+docker compose -f compose.staging.yml up -d
+npx tsx scripts/migrate.ts
+npx tsx scripts/preflight.ts
+npm run build && npm start
+```
+- `MIDTRANS_ENV=production` is **strictly blocked** on the `staging` profile (`PROD_PAYMENT_IN_STAGING`).
+- External integrations without credentials fail closed (`503`) rather than pretending to succeed.
+
+### D. Production Deployment
+```bash
+cp .env.production.example .env
+# Populate real secrets via Secret Manager / Cloud Run / Kubernetes Secrets
+npx tsx scripts/migrate.ts
+npx tsx scripts/preflight.ts --strict
+npm run build && npm start
+```
+- `EDUMORA_DEMO_MODE=true` and `EDUMORA_ALLOW_TRANSITIONAL_STORAGE=true` are **strictly rejected**.
+- Database startup failure throws immediately and **never** falls back to in-memory storage.
+- Mock/demo adapters are completely disabled across payment, storage, antivirus, Dapodik, AI, and notifications.
 
 ---
 
-## 2. Architecture Summary
+## 2. Environment Variable Matrix (Required vs Optional)
 
-Edumora is engineered as an **Event-Driven Modular Monolith** in a strict TypeScript codebase:
-- **Server Runtime:** Express 4.x with strict schema validation (`zod`), REST OpenAPI contracts, contextual session management, and transactional outbox.
-- **Client Runtime:** React 19 + Vite + Tailwind CSS v4 design system, role-aware routing, and optimistic mutation pipelines.
-- **Data & Multi-Tenancy:** Schema-enforced relational domain with composite tenant guards (`tenant_id`, `school_id`), row-level access validation, and append-only audit trail.
-- **Security:** Scoped RBAC + ABAC (`resource:action:scope`), timing-safe hashing, CSRF & header defenses, strictly isolated test suites for tenant leakage prevention.
-
-```text
-[ Client Browser / PWA ] ── HTTPS ──> [ Express Server API :3000 ]
-                                              │
-                      ┌───────────────────────┼───────────────────────┐
-                      ▼                       ▼                       ▼
-              [ Auth & Session ]      [ RBAC / Tenant ]      [ Domain Services ]
-              (Context verify)        (Scope validation)     (50 Bounded Contexts)
-                      │                       │                       │
-                      └───────────────────────┼───────────────────────┘
-                                              ▼
-                                 [ Transactional Data Store ]
-                                   (Tenants, Schools, Invariants)
-```
+| Domain | Environment Variables | Preview / Demo | Staging | Production |
+|---|---|---|---|---|
+| **Runtime Profile** | `EDUMORA_ENV_PROFILE`, `EDUMORA_DEMO_MODE`, `PORT` | `EDUMORA_DEMO_MODE=true` | `EDUMORA_ENV_PROFILE=staging`, `EDUMORA_DEMO_MODE=false` | `EDUMORA_ENV_PROFILE=production`, `EDUMORA_DEMO_MODE=false` |
+| **PostgreSQL (Schema v8, 94 tables, RLS)** | `DATABASE_URL`, `EDUMORA_STORAGE_MODE`, `EDUMORA_RUNTIME_DB_ROLE`, `EDUMORA_SCHEMA_MANAGED` | Optional (in-memory demo) | **Required** (`relational`) | **Required** (`relational`, managed role) |
+| **Redis (Distributed Rate Limit & Coordination)** | `REDIS_URL` | Optional (local limiter) | Recommended | Recommended (multi-instance) |
+| **Midtrans Billing** | `MIDTRANS_ENV`, `MIDTRANS_SERVER_KEY` | Optional (`MOCK_DEMO`) | Optional (`sandbox` only) | Optional (`production`, fail-closed `503` if unset) |
+| **S3 Storage & ClamAV** | `EDUMORA_S3_BUCKET`, `EDUMORA_S3_REGION`, `EDUMORA_S3_ENDPOINT`, `CLAMAV_HOST`, `CLAMAV_PORT` | Optional (`DEMO_STORAGE` + EICAR check) | Paired (`CLAMAV_HOST` required with S3) | Paired & Private bucket (`503` if unset) |
+| **Identity & MFA** | `EDUMORA_IDENTITY_KEY` (64-hex), `EDUMORA_EMAIL_WEBHOOK_URL`, `EDUMORA_EMAIL_WEBHOOK_SECRET` | Optional | Recommended | **`EDUMORA_IDENTITY_KEY` Required** |
+| **Enterprise SSO / OIDC** | `EDUMORA_SSO_ISSUER`, `CLIENT_ID`, `PUBLIC_KEY`, `AUTHORIZATION_URL`, `TOKEN_URL`, `REDIRECT_URI` | Optional | Optional (all-or-none HTTPS) | Optional (all-or-none HTTPS + PKCE) |
+| **Dapodik Kemendikbud** | `EDUMORA_DAPODIK_API_URL`, `EDUMORA_DAPODIK_TOKEN` | Optional (`DEMO_SIMULATED`) | Optional (public HTTPS, min 16 char token) | Optional (public HTTPS, SSRF-guarded) |
+| **Gemini AI & pgvector** | `GEMINI_API_KEY`, `EDUMORA_AI_MODEL`, `EDUMORA_VECTOR_ENABLED`, `EDUMORA_EMBEDDING_MODEL` | Optional (`GEMINI_API_KEY` activates real Gemini) | Optional (paired with `EDUMORA_AI_MODEL`) | Optional (paired with `EDUMORA_AI_MODEL`) |
+| **Notifications (Email / WA / Push)** | `EDUMORA_{EMAIL,WHATSAPP,PUSH}_DELIVERY_URL`, `_SECRET` | Optional (demo outbox) | Optional (public HTTPS + HMAC secret) | Optional (public HTTPS + HMAC secret) |
+| **Backup & DR** | `EDUMORA_BACKUP_KEY` (64-hex, distinct), `EDUMORA_BACKUP_S3_BUCKET`, `EDUMORA_BACKUP_DIRECTORY` | Optional | Recommended | Recommended (isolated bucket from media) |
+| **Monitoring & Domains** | `EDUMORA_METRICS_TOKEN` (>=32 chars), `EDUMORA_PLATFORM_HOST`, `EDUMORA_CUSTOM_DOMAIN_ROUTING` | Optional | Recommended | Recommended (`/api/metrics` Bearer protected) |
 
 ---
 
-## 3. The 50 Master Modules Structure
+## 3. Super Admin Integration Management
 
-All 50 master modules defined in `EDUMORA_MASTER_DEVELOPMENT_SPEC.md` are actively tracked in `docs/FEATURE_REGISTRY.md`:
+Super Admins (`PLATFORM_SUPER_ADMIN`) have a dedicated **Manajemen Integrasi & Infrastruktur SaaS** panel inside **Platform Control Center** monitoring all **14 integrations**:
+`PostgreSQL`, `Redis`, `Midtrans`, `S3 Object Storage`, `ClamAV`, `SSO / OIDC`, `Dapodik Kemendikbud`, `Gemini AI`, `pgvector`, `Email`, `WhatsApp`, `Push Notification`, `Backup & Disaster Recovery`, and `Monitoring & Metrics`.
+
+- **Health Statuses:** `Connected`, `Demo Mode`, `Not Configured`, `Degraded`, `Error`.
+- **Actions:** Per-integration **Test Connection** (`POST /api/v1/saas/integrations/:id/test`) and global **Health Check** (`POST /api/v1/saas/integrations/health-check`).
+- **Diagnostics:** Last successful connection, last synchronization, latency (ms), bounded sanitized error history, step-by-step configuration guide, and integration audit log.
+- **Secret Protection:** Only environment variable *names* and sanitized statuses are exposed; credential values are never returned in API responses, error messages, logs, or frontend bundles.
+
+---
+
+## 4. Security & Secret Management Guidelines
+
+1. **Never commit real credentials** to `.env*` files or version control. Inject secrets via Google AI Studio Secrets (preview), Cloud Run Secret Manager, Vault, or Kubernetes Secrets.
+2. **Placeholders are treated as unconfigured:** values like `MY_*`, `YOUR_*`, `CHANGE_ME`, `REPLACE_ME`, or empty strings are normalized to `undefined` by `src/server/env.ts`.
+3. **Separate cryptographic keys and buckets:** `EDUMORA_BACKUP_KEY` must differ from `EDUMORA_IDENTITY_KEY`, and `EDUMORA_BACKUP_S3_BUCKET` must be isolated from `EDUMORA_S3_BUCKET`.
+4. **SSRF & Transport hardening:** all external webhook, SSO, notification, and Dapodik endpoints enforce public HTTPS URLs (blocking private IP ranges and localhost).
+
+---
+
+## 5. Architecture & 50 Master Modules
+
+Edumora is engineered as an **Event-Driven Modular Monolith** in strict TypeScript:
+- **Server Runtime:** Node.js + Express with strict `zod` validation, PostgreSQL 17 Schema v8 (94 domain tables) with Row-Level Security, per-tenant advisory locks, Redis distributed rate limiting, and append-only audit trail.
+- **Client Runtime:** React 19 + Vite + Tailwind CSS v4, responsive mobile-first layouts, PWA with encrypted 72-hour offline attendance vault.
+
+All 50 master modules (`M01`–`M50`) are tracked in `docs/FEATURE_REGISTRY.md` and `docs/SAAS_MODULE_AUDIT.md`:
 
 | Category | Modules |
 |---|---|
@@ -79,40 +134,13 @@ All 50 master modules defined in `EDUMORA_MASTER_DEVELOPMENT_SPEC.md` are active
 
 ---
 
-## 4. Documentation Index
+## 6. Documentation Index & Verification
 
-- [PRD & Requirements](docs/PRD.md)
-- [Feature Registry & Status](docs/FEATURE_REGISTRY.md)
-- [Architecture & Bounded Contexts](docs/ARCHITECTURE.md)
-- [Entity Relationship Diagram (ERD)](docs/ERD.md)
-- [API Specification](docs/API_SPEC.md)
-- [RBAC & Permission Matrix](docs/RBAC_MATRIX.md)
-- [Tenant Isolation & Threat Model](docs/TENANT_ISOLATION.md)
-- [Security & Data Governance](docs/SECURITY_PRIVACY.md)
-- [Design System & Tokens](docs/DESIGN_SYSTEM.md)
-- [Implementation Plan](docs/IMPLEMENTATION_PLAN.md)
-- [Test Strategy & Verification](docs/TEST_STRATEGY.md)
-- [Operations & Runbook](docs/OPERATIONS_RUNBOOK.md)
-- [Architecture Decision Records (ADR)](docs/DECISIONS.md)
-- [Changelog](docs/CHANGELOG.md)
-- [Progress Report](docs/PROGRESS_REPORT.md)
+- [Release Backlog & Status Matrix](docs/BACKLOG_SAAS.md)
+- [50-Module Audit](docs/SAAS_MODULE_AUDIT.md)
+- [Relational Staging Operations](docs/SAAS_RELATIONAL_OPERATIONS.md)
+- [SaaS Transformation & Guardrails](docs/SAAS_TRANSFORMATION.md)
+- [AI Studio Handover](docs/AI_STUDIO_HANDOVER.md)
+- [Architecture](docs/ARCHITECTURE.md) · [ERD](docs/ERD.md) · [API Spec](docs/API_SPEC.md) · [RBAC Matrix](docs/RBAC_MATRIX.md) · [Tenant Isolation](docs/TENANT_ISOLATION.md)
 
----
-
-## 5. Automated Verification
-
-Run our end-to-end multi-tenant isolation, RBAC security, and domain test suite:
-```bash
-npm run test
-```
-The test runner executes 30+ automated test suites covering:
-1. Cross-tenant leakage prevention (Tenant A vs Tenant B)
-2. Scoped RBAC permissions (Principal, Teacher, Parent, Student, Super Admin)
-3. Financial idempotency & ledger consistency
-4. Academic invariant enforcement (duplicate NIS prevention, timetable collision detection)
-5. Session context binding & tamper-proofing
-
-
-## SaaS staging transformation
-See [SaaS transformation status and deployment guardrails](docs/SAAS_TRANSFORMATION.md).
-The SaaS baseline includes the control plane, tenant isolation, onboarding, identity, billing, quota/entitlement, and PostgreSQL relational schema v8 (94 domain tables) with RLS and managed runtime credentials. The JSONB adapter is legacy compatibility only. See [current release backlog](docs/BACKLOG_SAAS.md), [relational staging operations](docs/SAAS_RELATIONAL_OPERATIONS.md), [50-module audit](docs/SAAS_MODULE_AUDIT.md), and [AI Studio handover](docs/AI_STUDIO_HANDOVER.md). Development/preview integration is not production approval. Do not enable live payments or real student data until staging and security release gates are verified.
+> Development/preview mode is not production approval. Do not enable live payments or real student data until staging PostgreSQL + pgvector, external provider credentials, DNS/TLS, backup restore drills, and security release gates are verified.

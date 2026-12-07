@@ -6,6 +6,7 @@ import type { RequestHandler } from 'express';
 import { db,createRequestDatabase,withRequestDatabase } from './db.ts';
 import { demoMode } from './scope.ts';
 import {createRelationalSchema,readRelational,writeRelational,enterTenantScope,lookupTenantScope,hasRelational,enterControlScope,assertRuntimeLogin} from './storage/relational.ts';
+import { validateEnvironment, normalizeEnvValue } from './env.ts';
 type Snapshot=Record<string,unknown[]>;
 function snapshot(source=db):Snapshot {
  return Object.fromEntries(Object.entries(source).filter(([,v])=>Array.isArray(v))) as Snapshot;
@@ -13,20 +14,29 @@ function snapshot(source=db):Snapshot {
 function restore(value:Snapshot) {
  for(const [key,initial] of Object.entries(db))if(Array.isArray(initial)&&Array.isArray(value[key])) (db as any)[key]=value[key];
 }
-const production=()=>process.env.NODE_ENV==='production'||process.env.K_SERVICE!==undefined;
+const production=()=>validateEnvironment().profile==='production'||process.env.NODE_ENV==='production'||process.env.K_SERVICE!==undefined;
 let probe:()=>Promise<void>=async()=>{if(production()&&!demoMode())throw Error("Storage not ready");};
 export async function storageReady(){try{await probe();return true;}catch{return false;}}
 export async function initializeStorage():Promise<RequestHandler>{
- const url=process.env.DATABASE_URL;
- if(dedicatedTenant()&&(!url||process.env.EDUMORA_STORAGE_MODE!=='relational'||demoMode()))throw Error('Dedicated tenant requires relational non-demo database');
+ const env=validateEnvironment();
+ if(env.profile==='production'&&!env.ok){
+  const summary=env.errors.map(e=>`${e.key} (${e.code})`).join(', ');
+  throw new Error(`Environment validation failed for production: ${summary}`);
+ }
+ if(env.profile==='staging'&&normalizeEnvValue(process.env.EDUMORA_ENV_PROFILE)?.toLowerCase()==='staging'&&!env.ok){
+  const summary=env.errors.map(e=>`${e.key} (${e.code})`).join(', ');
+  throw new Error(`Environment validation failed for staging: ${summary}`);
+ }
+ const url=env.config.DATABASE_URL;
+ if(dedicatedTenant()&&(!url||env.config.EDUMORA_STORAGE_MODE!=='relational'||demoMode()))throw Error('Dedicated tenant requires relational non-demo database');
  if(!url){
-  if(production()&&!demoMode())throw new Error('DATABASE_URL required outside demo mode');
+  if(env.profile==='production'||(production()&&!demoMode()))throw new Error('DATABASE_URL required outside demo mode');
   return (_req,_res,next)=>next();
  }
- const relational=process.env.EDUMORA_STORAGE_MODE==='relational';
- if(!relational&&process.env.EDUMORA_ALLOW_TRANSITIONAL_STORAGE!=='true')throw new Error('Enable relational staging or explicitly opt into compatibility storage');
+ const relational=env.config.EDUMORA_STORAGE_MODE==='relational';
+ if(!relational&&(env.profile==='production'||process.env.EDUMORA_ALLOW_TRANSITIONAL_STORAGE!=='true'))throw new Error('Enable relational staging or explicitly opt into compatibility storage');
  const pool=new Pool({connectionString:url,max:5,connectionTimeoutMillis:5000});
- const migrationPool=process.env.EDUMORA_MIGRATION_DATABASE_URL?new Pool({connectionString:process.env.EDUMORA_MIGRATION_DATABASE_URL,max:1,connectionTimeoutMillis:5000}):pool;
+ const migrationPool=env.config.EDUMORA_MIGRATION_DATABASE_URL?new Pool({connectionString:env.config.EDUMORA_MIGRATION_DATABASE_URL,max:1,connectionTimeoutMillis:5000}):pool;
  const managed=process.env.EDUMORA_SCHEMA_MANAGED==='true';
  if(managed&&(!relational||!process.env.EDUMORA_RUNTIME_DB_ROLE||process.env.EDUMORA_MIGRATION_DATABASE_URL))throw Error('Managed schema requires only a dedicated runtime login');
  if(!managed&&process.env.EDUMORA_RUNTIME_DB_ROLE&&!process.env.EDUMORA_MIGRATION_DATABASE_URL)throw Error("Separate migration connection required");

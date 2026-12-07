@@ -20,6 +20,7 @@ import {attachPublicSite} from './public-site.ts';
 import {attachIdentityRoutes,checkMfa} from './identity.ts';
 import { attachSaaSRoutes } from './saas.ts';
 import { dapodikConfig, syncDapodikSchool } from './integrations-status.ts';
+import { getEnvironment, normalizeEnvValue } from './env.ts';
 
 export const apiRouter = Router();
 
@@ -53,7 +54,10 @@ function requireAuth(req: Request, res: Response, next: () => void) {
 // 1. AUTH & SESSION ENDPOINTS
 // -------------------------------------------------------------
 
-apiRouter.get('/auth/config', (_req,res)=>res.json({data:{demoMode:demoMode()}}));
+apiRouter.get('/auth/config', (_req,res)=>{
+  const env=getEnvironment();
+  return res.json({data:{demoMode:demoMode(),profile:env.profile,capabilities:env.capabilities}});
+});
 
 apiRouter.post('/auth/login', (req: Request, res: Response) => {
   const { email, password } = req.body;
@@ -2739,7 +2743,8 @@ apiRouter.post('/ai/generate-pedagogical-advice', requireAuth, async (req: Reque
   if(!input.success)return deny(res,400,'INVALID_INPUT','Input AI tidak valid.');
   const {prompt,subject,gradeLevel,studentNeeds,schoolId}=input.data;
   if(schoolId&&!db.schools.some(s=>s.id===schoolId&&s.tenantId===auth.tenantId&&(!auth.schoolId||auth.schoolId===schoolId)))return deny(res,403,'FORBIDDEN_SCHOOL','Akses sekolah ditolak.');
-  if(!demoMode()&&(!process.env.GEMINI_API_KEY||!process.env.EDUMORA_AI_MODEL))return deny(res,503,'AI_NOT_CONFIGURED','AI belum dikonfigurasi.');
+  const geminiApiKey = normalizeEnvValue(process.env.GEMINI_API_KEY);
+  if(!demoMode()&&(!geminiApiKey||!normalizeEnvValue(process.env.EDUMORA_AI_MODEL)))return deny(res,503,'AI_NOT_CONFIGURED','AI belum dikonfigurasi.');
   let sources=planFor(auth.tenantId).modules.includes('M47')?retrieveKnowledge(auth,[prompt,subject,studentNeeds].filter(Boolean).join(' '),schoolId||auth.schoolId||undefined):[];
 
   const month=new Date().toISOString().slice(0,7);
@@ -2747,7 +2752,7 @@ apiRouter.post('/ai/generate-pedagogical-advice', requireAuth, async (req: Reque
   let usage=db.saasUsage.find(x=>x.tenantId===auth.tenantId&&x.month===month);
   if(!usage){usage={tenantId:auth.tenantId,month,ai:0};db.saasUsage.push(usage);}
   if(usage.ai>=planFor(auth.tenantId).aiMonthly) return deny(res,429,'AI_QUOTA_EXCEEDED','Kuota AI habis.');
-  const model=process.env.EDUMORA_AI_MODEL||'gemini-4-hydrogen';
+  const model=normalizeEnvValue(process.env.EDUMORA_AI_MODEL)||'gemini-4-hydrogen';
   const reserve=usageReservation(JSON.stringify({prompt,subject,gradeLevel,studentNeeds,sources})+'system instruction padding'.repeat(20))+(vectorConfigured()?24000:0);
   const monthlyBudget=planFor(auth.tenantId).aiMonthly*24000;
   if(monthlyAiUsage(auth.tenantId,month).budgetedTokens+reserve>monthlyBudget)return deny(res,429,'AI_TOKEN_BUDGET_EXCEEDED','Batas anggaran token AI tercapai.');
@@ -2765,10 +2770,10 @@ apiRouter.post('/ai/generate-pedagogical-advice', requireAuth, async (req: Reque
   let adviceContent = '';
   let sourceMode='DEMO_TEMPLATE';
 
-  if (process.env.GEMINI_API_KEY) {
+  if (geminiApiKey) {
     try {
       const { GoogleGenAI } = await import('@google/genai');
-      const ai = new GoogleGenAI({apiKey:process.env.GEMINI_API_KEY,httpOptions:{timeout:12000,headers:{'User-Agent':'aistudio-build'}}});
+      const ai = new GoogleGenAI({apiKey:geminiApiKey,httpOptions:{timeout:12000,headers:{'User-Agent':'aistudio-build'}}});
       const systemInstruction = `Anda adalah Edumora Pedagogical AI Engine untuk Kurikulum Merdeka Indonesia.
 Berikan panduan diferensiasi pembelajaran, indikator Capaian Pembelajaran (CP/TP), rubrik asesmen, dan rencana perlakuan remedial atau pengayaan yang praktis, aplikatif, dan ramah guru.`;
 
@@ -2806,7 +2811,7 @@ Berikan panduan diferensiasi pembelajaran, indikator Capaian Pembelajaran (CP/TP
    - **Mahir (76-100):** Mandiri menyelesaikan persoalan cerita realitas dan menjelaskan rasionalisasinya.`;
   }
 
-  const aiRecord=recordAiUsage(auth.tenantId,sourceMode==='AI'?model:'demo-template',sourceMode==='AI'?'SUCCESS':process.env.GEMINI_API_KEY?'FAILED':'DEMO',reserve,providerUsage);
+  const aiRecord=recordAiUsage(auth.tenantId,sourceMode==='AI'?model:'demo-template',sourceMode==='AI'?'SUCCESS':geminiApiKey?'FAILED':'DEMO',reserve,providerUsage);
   return res.json({
     data: {
       usage:{tokens:aiRecord.usageKnown?aiRecord.totalTokens:null,budgetedTokens:aiRecord.totalTokens},

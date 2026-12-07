@@ -8,7 +8,7 @@ import { db, type School } from './db.ts';
 import type { AuthContext } from './auth.ts';
 import { demoMode, deny, planFor, tenantActive } from './scope.ts';
 import {emailConfigured,issueVerification} from './identity.ts';
-import {getIntegrationsStatus} from './integrations-status.ts';
+import {getIntegrationsStatus,testIntegrationConnection,runAllIntegrationHealthChecks} from './integrations-status.ts';
 import type { SaaSInvoice, PlanCode, TenantAddon } from './saas-model.ts';
 
 const id = (prefix:string)=>prefix+'_'+crypto.randomUUID();
@@ -99,6 +99,23 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   const role=context(req).role;
   if(!['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(role))return deny(res,403,'FORBIDDEN','Akses administrator diperlukan.');
   return res.json({data:getIntegrationsStatus()});
+ });
+ router.post('/saas/integrations/health-check',requireAuth,authPlatform,async(req,res)=>{
+  const a=context(req);
+  const result=await runAllIntegrationHealthChecks({tenantId:a.tenantId,userId:a.user.id,userName:a.user.name});
+  return res.json({data:result});
+ });
+ router.post('/saas/integrations/:id/test',requireAuth,authPlatform,async(req,res)=>{
+  const a=context(req);
+  const integrationId=String(req.params.id||'').trim().toLowerCase();
+  if(!/^[a-z0-9_]{2,32}$/.test(integrationId))return deny(res,400,'INVALID_INTEGRATION','ID integrasi tidak valid.');
+  try{
+   const result=await testIntegrationConnection(integrationId,{tenantId:a.tenantId,userId:a.user.id,userName:a.user.name});
+   return res.json({data:{result,snapshot:getIntegrationsStatus()}});
+  }catch(err){
+   if(err instanceof Error&&err.message==='UNKNOWN_INTEGRATION')return deny(res,404,'UNKNOWN_INTEGRATION','Integrasi tidak ditemukan.');
+   return deny(res,500,'INTEGRATION_TEST_FAILED','Gagal menguji koneksi integrasi.');
+  }
  });
  router.get('/saas/addon-catalog',requireAuth,authOwner,(_req,res)=>res.json({data:addonCatalog()}));
  router.post('/saas/addon-orders',requireAuth,authOwner,active,async(req,res)=>{
