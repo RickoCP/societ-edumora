@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import {AsyncLocalStorage} from 'node:async_hooks';
+import type {MediaAsset} from './media.ts';
 import type {IdentityChallenge,MfaProfile,EmailJob} from './identity.ts';
 import { defaultPlans, type Plan, type Subscription, type SaaSInvoice, type SaaSUsage, type SaaSSettings, type PersistedSession, type SupportTicket, type PlanCode } from './saas-model.ts';
 
@@ -935,6 +937,7 @@ export interface IntegrationConnector {
 }
 
 export class RelationalDatabase {
+  public mediaAssets: MediaAsset[] = [];
   public identityChallenges: IdentityChallenge[] = [];
   public mfaProfiles: MfaProfile[] = [];
   public emailJobs: EmailJob[] = [];
@@ -2952,5 +2955,19 @@ export class RelationalDatabase {
   }
 }
 
-export const db = new RelationalDatabase();
+const baseDatabase = new RelationalDatabase();
+const requestDatabase = new AsyncLocalStorage<RelationalDatabase>();
+// The legacy domain APIs keep their familiar db interface, but each persisted request
+// receives a private object. No request can overwrite another tenant's hydrated arrays.
+export const db = new Proxy(baseDatabase,{
+ get(target,key,receiver){return Reflect.get(requestDatabase.getStore()||target,key,receiver);},
+ set(target,key,value){return Reflect.set(requestDatabase.getStore()||target,key,value);},
+});
+export function createRequestDatabase(rows:Record<string,unknown[]>):RelationalDatabase{
+ const instance=Object.create(RelationalDatabase.prototype) as RelationalDatabase;
+ for(const [name,value] of Object.entries(baseDatabase))if(Array.isArray(value))(instance as any)[name]=structuredClone(rows[name]||[]);
+ return instance;
+}
+export function withRequestDatabase<T>(instance:RelationalDatabase,run:()=>T):T{return requestDatabase.run(instance,run);}
+
 

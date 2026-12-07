@@ -1,9 +1,12 @@
 import { Router, type Request, type Response } from 'express';
 import crypto from 'crypto';
+import {z} from 'zod';
 import { db, type Student, type AttendanceRecord, type Invoice, type AttendanceSession } from './db.ts';
 import { resolveAuthContext, sessionStore, checkPermission, membershipMatches } from './auth.ts';
 
 import { authorize, demoMode, ownsStudent, classAccess, planFor, deny } from './scope.ts';
+import {attachMediaRoutes} from './media.ts';
+import {attachPublicSite} from './public-site.ts';
 import {attachIdentityRoutes,checkMfa} from './identity.ts';
 import { attachSaaSRoutes } from './saas.ts';
 
@@ -1294,7 +1297,7 @@ apiRouter.get('/schools/:schoolId/website', requireAuth, (req: Request, res: Res
       id: `web_${crypto.randomUUID()}`,
       tenantId: auth.tenantId,
       schoolId,
-      domain: `${school.npsn}.edumora.sch.id`,
+      domain: '',
       theme: 'MODERN',
       siteTitle: `${school.name} — Website Resmi`,
       heroTitle: `Membina Karakter & Kecerdasan di ${school.name}`,
@@ -1309,13 +1312,15 @@ apiRouter.get('/schools/:schoolId/website', requireAuth, (req: Request, res: Res
     db.schoolWebsites.push(site);
   }
 
-  return res.json({ data: site });
+  return res.json({ data: {...site,publicUrl:'/api/v1/public/sites/'+encodeURIComponent(db.tenants.find(t=>t.id===auth.tenantId)!.slug)+'/'+encodeURIComponent(schoolId)} });
 });
 
 apiRouter.post('/schools/:schoolId/website', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
   const { schoolId } = req.params;
-  const { theme, siteTitle, heroTitle, heroSubtitle, aboutText, isPublished } = req.body;
+  const parsed=z.object({theme:z.enum(['MODERN','FORMAL','MINIMALIST']).optional(),siteTitle:z.string().max(120).optional(),heroTitle:z.string().max(200).optional(),heroSubtitle:z.string().max(500).optional(),aboutText:z.string().max(10000).optional(),isPublished:z.boolean().optional(),contactPhone:z.string().max(24).optional(),contactEmail:z.union([z.literal(''),z.string().email()]).optional()}).safeParse(req.body);
+  if(!parsed.success)return deny(res,400,'INVALID_INPUT','Konfigurasi website tidak valid.');
+  const {theme,siteTitle,heroTitle,heroSubtitle,aboutText,isPublished,contactPhone,contactEmail}=parsed.data;
 
   const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
   if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
@@ -1326,14 +1331,14 @@ apiRouter.post('/schools/:schoolId/website', requireAuth, (req: Request, res: Re
       id: `web_${crypto.randomUUID()}`,
       tenantId: auth.tenantId,
       schoolId,
-      domain: `${school.npsn}.edumora.sch.id`,
+      domain: '',
       theme: theme || 'MODERN',
       siteTitle: siteTitle || school.name,
       heroTitle: heroTitle || 'Pendidikan Bermutu',
       heroSubtitle: heroSubtitle || '',
       aboutText: aboutText || '',
       contactPhone: school.phone,
-      contactEmail: 'info@sekolah.sch.id',
+      contactEmail: contactEmail || '',
       publishedVersion: 1,
       isPublished: Boolean(isPublished),
       updatedAt: new Date().toISOString(),
@@ -1345,6 +1350,8 @@ apiRouter.post('/schools/:schoolId/website', requireAuth, (req: Request, res: Re
     site.heroTitle = heroTitle || site.heroTitle;
     site.heroSubtitle = heroSubtitle || site.heroSubtitle;
     site.aboutText = aboutText || site.aboutText;
+    if(contactEmail!==undefined)site.contactEmail=contactEmail;
+    if(contactPhone!==undefined)site.contactPhone=contactPhone;
     site.isPublished = isPublished !== undefined ? Boolean(isPublished) : site.isPublished;
     site.publishedVersion += 1;
     site.updatedAt = new Date().toISOString();
@@ -1361,7 +1368,7 @@ apiRouter.post('/schools/:schoolId/website', requireAuth, (req: Request, res: Re
     details: { version: site.publishedVersion, theme: site.theme },
   });
 
-  return res.json({ data: site });
+  return res.json({ data: {...site,publicUrl:'/api/v1/public/sites/'+encodeURIComponent(db.tenants.find(t=>t.id===auth.tenantId)!.slug)+'/'+encodeURIComponent(schoolId)} });
 });
 
 // -------------------------------------------------------------
@@ -1429,7 +1436,7 @@ apiRouter.post('/schools/:schoolId/admissions/applications/:id/status', requireA
   const app = db.admissionApplications.find(a => a.id === id && a.schoolId === schoolId && a.tenantId === auth.tenantId);
   if (!app) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Berkas pendaftaran tidak ditemukan.' } });
 
-  if(!['SUBMITTED','VERIFIED','ACCEPTED','REJECTED'].includes(status)||app.status==='ENROLLED')return deny(res,400,'INVALID_STATUS','Status PPDB tidak valid.');
+  if(!({SUBMITTED:['VERIFIED','REJECTED'],VERIFIED:['ACCEPTED','REJECTED'],ACCEPTED:['REJECTED'],REJECTED:[],ENROLLED:[]} as Record<string,string[]>)[app.status]?.includes(status))return deny(res,400,'INVALID_STATUS','Status PPDB tidak valid.');
   app.status = status;
   return res.json({ data: app });
 });
@@ -1438,13 +1445,14 @@ apiRouter.post('/schools/:schoolId/admissions/applications/:id/status', requireA
 apiRouter.post('/schools/:schoolId/admissions/applications/:id/enroll', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
   const { schoolId, id } = req.params;
-  const { nis, classroomId } = req.body;
+  const { nis, classroomId, gender } = req.body;
+  if(!['L','P'].includes(gender)||!db.classrooms.some(c=>c.id===classroomId&&c.schoolId===schoolId&&c.tenantId===auth.tenantId))return deny(res,400,'INVALID_STUDENT','Kelas dan jenis kelamin diperlukan.');
 
   const app = db.admissionApplications.find(a => a.id === id && a.schoolId === schoolId && a.tenantId === auth.tenantId);
   if (!app) return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Pendaftaran tidak ditemukan.' } });
 
-  if (app.status === 'ENROLLED') {
-    return res.status(400).json({ error: { code: 'ALREADY_ENROLLED', message: 'Calon siswa sudah dikonversi ke buku induk SIS.' } });
+  if (app.status !== 'ACCEPTED') {
+    return res.status(400).json({ error: { code: 'APPLICANT_NOT_ACCEPTED', message: 'Calon siswa harus berstatus diterima sebelum konversi.' } });
   }
 
   const assignedNIS = nis || `2027${Date.now().toString().slice(-5)}`;
@@ -1463,8 +1471,8 @@ apiRouter.post('/schools/:schoolId/admissions/applications/:id/enroll', requireA
     nis: assignedNIS,
     nisn: app.candidateNisn,
     fullName: app.candidateName,
-    gender: 'L' as const,
-    classroomId: classroomId || 'cls_5a',
+    gender: gender as 'L'|'P',
+    classroomId,
     status: 'ACTIVE' as const,
     createdAt: new Date().toISOString(),
   };
@@ -2421,3 +2429,7 @@ Berikan panduan diferensiasi pembelajaran, indikator Capaian Pembelajaran (CP/TP
 attachSaaSRoutes(apiRouter,requireAuth);
 
 attachIdentityRoutes(apiRouter,requireAuth);
+
+attachPublicSite(apiRouter,requireAuth);
+
+attachMediaRoutes(apiRouter,requireAuth);

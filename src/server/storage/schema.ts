@@ -1,6 +1,7 @@
 // Schema catalog derived from domain interfaces. Keep migrations explicit when changing this catalog.
 export type TableSpec={key:string[];fields:Record<string,[string,boolean]>};
 export const schema:Record<string,TableSpec> = {
+  "mediaAssets": {"key":["id"],"fields":{"id":["text",false],"tenantId":["text",false],"schoolId":["text",false],"objectKey":["text",false],"name":["text",false],"contentType":["text",false],"size":["double precision",false],"sha256":["text",false],"createdBy":["text",false],"createdAt":["text",false]}},
   "identityChallenges": {"key":["id"],"fields":{"id":["text",false],"kind":["text",false],"email":["text",false],"tokenHash":["text",false],"expiresAt":["double precision",false],"tenantId":["text",true],"schoolId":["text",true],"role":["text",true],"usedAt":["double precision",true]}},
   "mfaProfiles": {"key":["id"],"fields":{"id":["text",false],"secret":["text",false],"enabled":["boolean",false],"lastCounter":["double precision",false],"recoveryHashes":["jsonb",false]}},
   "emailJobs": {"key":["id"],"fields":{"id":["text",false],"recipient":["text",false],"template":["text",false],"encryptedPayload":["text",false],"status":["text",false],"attempts":["double precision",false],"nextAttemptAt":["double precision",false],"createdAt":["text",false]}},

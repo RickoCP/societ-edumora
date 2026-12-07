@@ -19,7 +19,17 @@ export async function createRelationalSchema(client:PoolClient){
  await client.query('GRANT USAGE ON SCHEMA edumora TO edumora_tenant_runtime');
  await client.query('CREATE TABLE IF NOT EXISTS edumora.schema_version (id integer PRIMARY KEY CHECK(id=1),version integer NOT NULL)');
  const version=await client.query('SELECT version FROM edumora.schema_version WHERE id=1');
- if(version.rowCount){if(version.rows[0].version!==1)throw Error('Unsupported relational schema version');return;}
+ if(version.rowCount){
+  if(version.rows[0].version===2)return;
+  if(version.rows[0].version!==1)throw Error('Unsupported relational schema version');
+  const spec=schema.mediaAssets;const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
+  await client.query('CREATE TABLE '+table('mediaAssets')+' ('+[...defs,'"_position" integer NOT NULL','PRIMARY KEY (id)','FOREIGN KEY ("tenantId") REFERENCES edumora.tenants(id) DEFERRABLE INITIALLY DEFERRED','FOREIGN KEY ("tenantId","schoolId") REFERENCES edumora.schools("tenantId",id) DEFERRABLE INITIALLY DEFERRED'].join(',')+')');
+  await client.query('CREATE INDEX ON '+table('mediaAssets')+' ("tenantId","schoolId")');
+  await client.query('ALTER TABLE '+table('mediaAssets')+' ENABLE ROW LEVEL SECURITY');
+  await client.query('CREATE POLICY tenant_isolation ON '+table('mediaAssets')+' TO '+role+' USING ('+condition('mediaAssets')+') WITH CHECK ('+condition('mediaAssets')+')');
+  await client.query('GRANT SELECT, INSERT, UPDATE, DELETE ON '+table('mediaAssets')+' TO '+role);
+  await client.query('UPDATE edumora.schema_version SET version=2 WHERE id=1');return;
+ }
  for(const [name,spec] of Object.entries(schema)){
   const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
   await client.query('CREATE TABLE '+table(name)+' ('+ [...defs,'"_position" integer NOT NULL','PRIMARY KEY ('+spec.key.map(ident).join(',')+')'].join(',')+')');
@@ -56,16 +66,19 @@ export async function createRelationalSchema(client:PoolClient){
    await client.query('GRANT SELECT'+(name==='users'?'':',INSERT,UPDATE,DELETE')+' ON '+table(name)+' TO '+role);
   }else await client.query('GRANT SELECT ON '+table(name)+' TO '+role);
  }
- await client.query('INSERT INTO edumora.schema_version VALUES (1,1)');
+ await client.query('INSERT INTO edumora.schema_version VALUES (1,2)');
 }
-export async function enterTenantScope(client:PoolClient,authorization:string|undefined){
- if(!authorization?.startsWith('Bearer '))return false;
+export async function lookupTenantScope(client:PoolClient,authorization:string|undefined):Promise<string|null>{
+ if(!authorization?.startsWith('Bearer '))return null;
  const hash=createHash('sha256').update(authorization.slice(7)).digest('hex');
  const result=await client.query('SELECT "tenantId",role FROM edumora."persistedSessions" WHERE "tokenHash"=$1 AND "expiresAt">$2',[hash,Date.now()]);
  const session=result.rows[0];
- if(!session||session.role==='PLATFORM_SUPER_ADMIN')return false;
- await client.query("SELECT set_config('edumora.tenant_id',$1,true)",[session.tenantId]);
- await client.query('SET LOCAL ROLE '+role);return true;
+ if(!session||session.role==='PLATFORM_SUPER_ADMIN')return null;
+ return session.tenantId;
+}
+export async function enterTenantScope(client:PoolClient,tenantId:string){
+ await client.query("SELECT set_config('edumora.tenant_id',$1,true)",[tenantId]);
+ await client.query('SET LOCAL ROLE '+role);
 }
 export async function readRelational(client:PoolClient,tenantScope=false):Promise<Snapshot>{
  // Read each entity table; database policy limits its rows when tenant role is active.

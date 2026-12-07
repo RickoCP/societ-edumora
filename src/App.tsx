@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import MediaPanel from './components/MediaPanel.tsx';
 import {
   Building2,
   Users,
@@ -229,6 +230,7 @@ interface AnnouncementItem {
 }
 
 interface SchoolWebsiteItem {
+  publicUrl?:string;
   id: string;
   domain: string;
   theme: 'MODERN' | 'FORMAL' | 'MINIMALIST';
@@ -527,6 +529,7 @@ export default function App() {
   const [exams, setExams] = useState<ExamPaperItem[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [schoolWebsite, setSchoolWebsite] = useState<SchoolWebsiteItem | null>(null);
+  const [ppdbClassroom,setPpdbClassroom]=useState(''),[ppdbGender,setPpdbGender]=useState('');
   const [ppdbApplications, setPpdbApplications] = useState<PPDBApplicationItem[]>([]);
 
   // Phase 5, 6, 7 Collections
@@ -1015,9 +1018,12 @@ export default function App() {
     }
   };
 
-  // Action: PPDB Accept & Convert directly to SIS Student
+  const updatePPDBStatus=async(appId:string,status:string)=>{
+    if(!activeContext?.schoolId)return;const r=await fetch(`/api/v1/schools/${activeContext.schoolId}/admissions/applications/${appId}/status`,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({status})});if(r.ok)loadSchoolData(token,activeContext.schoolId);else notify('Gagal memperbarui status','error');
+  };
+  // Action: PPDB conversion after acceptance
   const handleConvertPPDBToStudent = async (appId: string) => {
-    if (!token || !activeContext?.schoolId) return;
+    if (!token || !activeContext?.schoolId||!ppdbClassroom||!ppdbGender) {notify('Pilih kelas dan jenis kelamin','error');return;}
 
     try {
       const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/admissions/applications/${appId}/enroll`, {
@@ -1026,7 +1032,7 @@ export default function App() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ classroomId: 'cls_5a' }),
+        body: JSON.stringify({ classroomId: ppdbClassroom,gender:ppdbGender }),
       });
       const data = await res.json();
       if (res.ok) {
@@ -2107,6 +2113,8 @@ export default function App() {
                   </p>
                 </div>
 
+                <form className="bg-white rounded-lg p-3 border grid sm:grid-cols-2 gap-2" onSubmit={async e=>{e.preventDefault();if(!activeContext?.schoolId)return;const f=Object.fromEntries(new FormData(e.currentTarget));const r=await fetch(`/api/v1/schools/${activeContext.schoolId}/admissions/periods`,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...f,quota:Number(f.quota),isOpen:true})});notify(r.ok?'Periode PPDB dibuka':'Gagal membuka periode',r.ok?'success':'error');}}><h2 className="font-semibold sm:col-span-2">Buka periode PPDB</h2><input name="title" required placeholder="Nama periode" className="border p-2 rounded"/><input name="academicYear" required placeholder="2026/2027" className="border p-2 rounded"/><label>Mulai<input name="startDate" type="date" required className="border p-2 rounded block w-full"/></label><label>Selesai<input name="endDate" type="date" required className="border p-2 rounded block w-full"/></label><input name="quota" type="number" min="1" required placeholder="Kuota" className="border p-2 rounded"/><button className="bg-indigo-700 text-white rounded p-2">Buka pendaftaran</button></form>
+                <div className="flex flex-wrap gap-2"><label>Kelas konversi<select value={ppdbClassroom} onChange={e=>setPpdbClassroom(e.target.value)} className="border p-2 rounded"><option value="">Pilih kelas</option>{classroomOptions.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Jenis kelamin calon siswa<select value={ppdbGender} onChange={e=>setPpdbGender(e.target.value)} className="border p-2 rounded"><option value="">Pilih</option><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></label></div>
                 <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-xs">
                   <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
                     <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
@@ -2141,15 +2149,16 @@ export default function App() {
                             </span>
                           </td>
                           <td className="py-3 px-4 text-right">
-                            {app.status !== 'ENROLLED' ? (
+                            {app.status === 'ACCEPTED' ? (
                               <button
                                 onClick={() => handleConvertPPDBToStudent(app.id)}
                                 className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-semibold shadow-xs transition-colors"
                               >
-                                Terima &amp; Konversi ke SIS
+                                Konversi ke SIS
                               </button>
-                            ) : (
+                            ) : app.status==='ENROLLED'? (
                               <span className="text-[11px] text-emerald-600 font-medium">Siswa Aktif</span>
+                            ) : ( <div className="flex gap-1 justify-end">{app.status==='SUBMITTED'&&<button className="border rounded p-1" onClick={()=>updatePPDBStatus(app.id,'VERIFIED')}>Verifikasi</button>}{app.status==='VERIFIED'&&<button className="border rounded p-1" onClick={()=>updatePPDBStatus(app.id,'ACCEPTED')}>Terima</button>}{app.status!=='REJECTED'&&<button className="border rounded p-1" onClick={()=>updatePPDBStatus(app.id,'REJECTED')}>Tolak</button>}</div>
                             )}
                           </td>
                         </tr>
@@ -2168,7 +2177,7 @@ export default function App() {
                     School Website Builder &amp; CMS (M24)
                   </h1>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Website publik independen per sekolah dengan subdomain resmi, tema modern, dan auto-sync data publik.
+                    Website publik independen per sekolah melalui URL Edumora. Domain kustom membutuhkan konfigurasi DNS/TLS.
                   </p>
                 </div>
 
@@ -2180,13 +2189,13 @@ export default function App() {
                     </h2>
 
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Domain Sekolah</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">URL Website Sekolah</label>
                       <input
                         type="text"
                         disabled
-                        value={schoolWebsite?.domain || ''}
+                        value={schoolWebsite?.publicUrl || ''}
                         className="w-full text-xs p-2.5 bg-slate-100 border border-slate-200 rounded-lg font-mono text-slate-600"
-                      />
+                      />{schoolWebsite?.isPublished&&schoolWebsite.publicUrl&&<a className="text-xs text-indigo-700 underline" href={schoolWebsite.publicUrl} target="_blank" rel="noreferrer">Buka website publik</a>}
                     </div>
 
                     <div>
@@ -2844,6 +2853,7 @@ export default function App() {
               />
             )}
 
+            {currentTab==='facilities'&&planModules?.includes('M45')&&activeContext?.schoolId&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<MediaPanel token={token} schoolId={activeContext.schoolId}/>}
             {/* VIEW: FACILITIES, LOGISTICS & BUDGET (M26, M42, M43, M44, M45) */}
             {entitled(currentTab) && currentTab === 'facilities' && (
               <FacilitiesBudgetView

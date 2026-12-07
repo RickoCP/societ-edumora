@@ -15,7 +15,7 @@ export async function createRateLimiter():Promise<RequestHandler>{
   let entry=local.get(key);if(!entry||entry.until<now){entry={count:0,until:now+60000};local.set(key,entry);}return ++entry.count;
  };
  return async(req,res,next)=>{
-  if(req.method!=='POST'||!/^\/(auth\/(login|request-verification|request-reset|reset-password|verify-email|accept-invite|mfa\/enable|mfa\/setup)|saas\/register)$/.test(req.path))return next();
+  if(req.method!=='POST'||(!/^\/(auth\/(login|request-verification|request-reset|reset-password|verify-email|accept-invite|mfa\/enable|mfa\/setup)|saas\/register)$/.test(req.path)&&!/^\/public\/sites\/[^/]+\/[^/]+\/admissions$/.test(req.path)))return next();
   try{
    const ip=await count(digest('ip:'+req.ip));const email=typeof req.body?.email==='string'?req.body.email.toLowerCase().slice(0,254):'';
    const account=email?await count(digest('email:'+email)):0;

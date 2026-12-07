@@ -49,3 +49,6 @@ jobs:
           EDUMORA_DEMO_MODE: 'false'
           EDUMORA_ADMIN_EMAIL: ci-admin@example.org
           EDUMORA_ADMIN_PASSWORD: ci-testing-strong-password
+      - run: node tests/saas-public-site.ts && node tests/saas-media.ts
+        env:
+          EDUMORA_DEMO_MODE: 'true'

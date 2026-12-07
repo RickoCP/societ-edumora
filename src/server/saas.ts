@@ -153,7 +153,10 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   db.students.push(...imported);audit(req,'STUDENTS_IMPORTED',classroom.id,{count:imported.length});return res.status(201).json({data:{count:imported.length}});
  });
  router.get('/saas/export',requireAuth,authOwner,(req,res)=>{
-  const a=context(req);const data=Object.fromEntries(Object.entries(db).filter(([key,val])=>Array.isArray(val)&&!['users','persistedSessions','plans','integrationConnectors','auditLogs','identityChallenges','mfaProfiles','emailJobs'].includes(key)).map(([key,val])=>[key,(val as any[]).filter(x=>x.tenantId===a.tenantId)]));
+  const a=context(req);const data=Object.fromEntries(Object.entries(db).filter(([key,val])=>Array.isArray(val)&&!['users','persistedSessions','plans','integrationConnectors','auditLogs','identityChallenges','mfaProfiles','emailJobs','mediaAssets'].includes(key)).map(([key,val])=>[key,(val as any[]).filter(x=>x.tenantId===a.tenantId)]));
+  data.mediaAssets=db.mediaAssets.filter(f=>f.tenantId===a.tenantId).map(({objectKey,...row})=>row);
+  data.studentGuardians=db.studentGuardians.filter(l=>db.students.some(s=>s.id===l.studentId&&s.tenantId===a.tenantId)&&db.guardians.some(g=>g.id===l.guardianId&&g.tenantId===a.tenantId));
+  data.users=db.users.filter(u=>db.memberships.some(m=>m.userId===u.id&&m.tenantId===a.tenantId)).map(({id,email,name,phone,isActive,createdAt})=>({id,email,name,phone,isActive,createdAt}));
   audit(req,'TENANT_EXPORT',a.tenantId);res.setHeader('Content-Disposition','attachment; filename="edumora-tenant-export.json"');return res.json({data,exportedAt:now()});
  });
  router.patch('/saas/settings',requireAuth,authOwner,active,(req,res)=>{

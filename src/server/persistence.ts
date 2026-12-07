@@ -1,11 +1,11 @@
 import { Pool } from 'pg';
 import type { RequestHandler } from 'express';
-import { db } from './db.ts';
+import { db,createRequestDatabase,withRequestDatabase } from './db.ts';
 import { demoMode } from './scope.ts';
-import {createRelationalSchema,readRelational,writeRelational,enterTenantScope,hasRelational} from './storage/relational.ts';
+import {createRelationalSchema,readRelational,writeRelational,enterTenantScope,lookupTenantScope,hasRelational} from './storage/relational.ts';
 type Snapshot=Record<string,unknown[]>;
-function snapshot():Snapshot {
- return Object.fromEntries(Object.entries(db).filter(([,v])=>Array.isArray(v))) as Snapshot;
+function snapshot(source=db):Snapshot {
+ return Object.fromEntries(Object.entries(source).filter(([,v])=>Array.isArray(v))) as Snapshot;
 }
 function restore(value:Snapshot) {
  for(const [key,initial] of Object.entries(db))if(Array.isArray(initial)&&Array.isArray(value[key])) (db as any)[key]=value[key];
@@ -48,37 +48,45 @@ export async function initializeStorage():Promise<RequestHandler>{
   }
   await client.query('COMMIT');
  }catch(err){await client.query('ROLLBACK');throw err;}finally{client.release();}
- // Transitional adapter serializes requests across instances and persists before response.
- // Replace with domain repositories and RLS before production; do not expose database to tenants.
+ // Control-plane mutations take an exclusive global lock. Tenant-data requests take
+ // a shared global lock, then a tenant-exclusive lock, so different tenants can run concurrently.
  return async (req,res,next)=>{
   let connection;let before:Snapshot={};
   try{
    connection=await pool.connect();
+   const tenantData=/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices)(?:\/|$))/.test(req.path);
+   const candidate=relational&&tenantData?await lookupTenantScope(connection,req.headers.authorization):null;
    await connection.query('BEGIN');
    await connection.query("SET LOCAL lock_timeout = '15s'");
-   // Legacy handlers still share mutable arrays: serialize across processes during transition.
-   await connection.query('SELECT pg_advisory_xact_lock(82733001)');
-   if(relational){
-    const path=req.path;
-    // Identity, provisioning and provider callbacks use privileged control-plane transactions.
-    const tenantData=/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices)(?:\/|$))/.test(path);
-    const tenantScope=tenantData&&await enterTenantScope(connection,req.headers.authorization);
-    before=await readRelational(connection,tenantScope);restore(structuredClone(before));
-   }else{
-    const row=await connection.query('SELECT payload FROM edumora_state WHERE id=1 FOR UPDATE');restore(row.rows[0].payload);
+   if(candidate){
+    await connection.query('SELECT pg_advisory_xact_lock_shared(82733001)');
+    const confirmed=await lookupTenantScope(connection,req.headers.authorization);
+    if(confirmed!==candidate){await connection.query('ROLLBACK');connection.release();return res.status(401).json({error:{code:'INVALID_SESSION'}});}
+    await connection.query('SELECT pg_advisory_xact_lock(hashtextextended($1,81372))',[candidate]);
+    await enterTenantScope(connection,candidate);
+   }else await connection.query('SELECT pg_advisory_xact_lock(82733001)');
+   if(relational)before=await readRelational(connection,!!candidate);
+   else{
+    const row=await connection.query('SELECT payload FROM edumora_state WHERE id=1 FOR UPDATE');before=row.rows[0].payload;
    }
   }catch{
    if(connection){await connection.query('ROLLBACK').catch(()=>{});connection.release();}
-   res.status(503).json({error:{code:'STORAGE_UNAVAILABLE',message:'Storage unavailable'}});
-   return;
+   res.status(503).json({error:{code:'STORAGE_UNAVAILABLE',message:'Storage unavailable'}});return;
   }
+  if(res.destroyed){await connection.query('ROLLBACK').catch(()=>{});connection.release();return;}
+  const requestDb=createRequestDatabase(before);
   const dbClient=connection;const originalEnd=res.end.bind(res);let ended=false;
+  // A disconnected client never leaves a database transaction idle or commits a half mutation.
+  res.once('close',()=>{
+   if(ended)return;ended=true;
+   void dbClient.query('ROLLBACK').catch(()=>{}).finally(()=>dbClient.release());
+  });
   res.end=(function(...args:any[]){
    if(ended)return res;ended=true;
    void (async()=>{
     try{
      if(res.statusCode>=500){await dbClient.query('ROLLBACK');}
-     else{if(relational)await writeRelational(dbClient,before,snapshot());else await dbClient.query('UPDATE edumora_state SET payload=$1,updated_at=now() WHERE id=1',[JSON.stringify(snapshot())]);await dbClient.query('COMMIT');}
+     else{if(relational)await writeRelational(dbClient,before,snapshot(requestDb));else await dbClient.query('UPDATE edumora_state SET payload=$1,updated_at=now() WHERE id=1',[JSON.stringify(snapshot(requestDb))]);await dbClient.query('COMMIT');}
      (originalEnd as any)(...args);
     }catch{
      await dbClient.query('ROLLBACK').catch(()=>{});
@@ -86,6 +94,6 @@ export async function initializeStorage():Promise<RequestHandler>{
     }finally{dbClient.release();}
    })();return res;
   }) as typeof res.end;
-  next();
+  withRequestDatabase(requestDb,()=>next());
  };
 }

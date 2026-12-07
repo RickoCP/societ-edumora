@@ -21,6 +21,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  clamav:
+    image: clamav/clamav:stable
+    volumes: [edumora_clamav:/var/lib/clamav]
+    restart: unless-stopped
   app:
     build: .
     ports: ["127.0.0.1:3000:3000"]
@@ -29,6 +33,12 @@ services:
       DATABASE_URL: ${DATABASE_URL:?Set the staging connection string using host db}
       EDUMORA_STORAGE_MODE: relational
       REDIS_URL: redis://redis:6379
+      CLAMAV_HOST: clamav
+      EDUMORA_S3_BUCKET: ${EDUMORA_S3_BUCKET:-}
+      EDUMORA_S3_REGION: ${EDUMORA_S3_REGION:-us-east-1}
+      EDUMORA_S3_ENDPOINT: ${EDUMORA_S3_ENDPOINT:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
       EDUMORA_IDENTITY_KEY: ${EDUMORA_IDENTITY_KEY:?Set 32 byte hex identity key}
       EDUMORA_EMAIL_WEBHOOK_URL: ${EDUMORA_EMAIL_WEBHOOK_URL:-}
       EDUMORA_EMAIL_WEBHOOK_SECRET: ${EDUMORA_EMAIL_WEBHOOK_SECRET:-}
@@ -55,3 +65,4 @@ services:
 volumes:
   edumora_db:
   edumora_redis:
+  edumora_clamav:

@@ -11,6 +11,7 @@ import {apiRouter} from '../src/server/api.ts';
 import {initializeStorage} from '../src/server/persistence.ts';
 import {db} from '../src/server/db.ts';
 import {schema} from '../src/server/storage/schema.ts';
+import {createRelationalSchema} from '../src/server/storage/relational.ts';
 const pool=new Pool({connectionString:process.env.DATABASE_URL});
 if(process.env.EDUMORA_TEST_LEGACY_MIGRATION==='true'){
  const payload=Object.fromEntries(Object.entries(db).filter(([,v])=>Array.isArray(v)));
@@ -20,7 +21,15 @@ if(process.env.EDUMORA_TEST_LEGACY_MIGRATION==='true'){
  payload.memberships.push({id:'platform-admin-membership',tenantId:'platform',userId:'platform-admin',schoolId:null,role:'PLATFORM_SUPER_ADMIN',status:'ACTIVE',createdAt:now});
  await pool.query('CREATE TABLE edumora_state(id integer PRIMARY KEY,payload jsonb NOT NULL,updated_at timestamptz DEFAULT now())');await pool.query('INSERT INTO edumora_state(id,payload) VALUES(1,$1)',[JSON.stringify(payload)]);
 }
-const app=express();app.use(express.json());app.use('/api/v1',await initializeStorage(),apiRouter);
+const app=express();app.use(express.json());app.use('/api/v1',await initializeStorage());
+let entered=0;let release:()=>void;const barrier=new Promise<void>(r=>release=r);
+app.get('/api/v1/schools/:id/__test-concurrency',async(req,res)=>{
+ const before=db.schools.map(s=>s.id);
+ if(++entered===2)release();
+ await Promise.race([barrier,new Promise(r=>setTimeout(r,1000))]);
+ res.json({data:{before,after:db.schools.map(s=>s.id),parallel:entered===2}});
+});
+app.use('/api/v1',apiRouter);
 const server=app.listen(0,'127.0.0.1');await once(server,'listening');
 const base='http://127.0.0.1:'+(server.address() as any).port+'/api/v1';
 async function req(path:string,status:number,token?:string,body?:unknown){
@@ -32,6 +41,9 @@ try{
  const tenant=async(n:string)=>req('/saas/platform/provision',201,admin.token,{tenantName:'Test '+n,slug:'test-'+n,name:'Test User',email:n+'@example.org',password:'strong-password-example',school:{name:'School '+n,npsn:'12345678',level:'SD'}});
  const a=await tenant('alpha'),b=await tenant('bravo');
  const owner=await req('/auth/login',200,undefined,{email:'alpha@example.org',password:'strong-password-example'});
+ const other=await req('/auth/login',200,undefined,{email:'bravo@example.org',password:'strong-password-example'});
+ const parallel=await Promise.all([req('/schools/'+a.schoolId+'/__test-concurrency',200,owner.token),req('/schools/'+b.schoolId+'/__test-concurrency',200,other.token)]);
+ assert(parallel.every(p=>p.parallel));assert.deepEqual(parallel[0].before,[a.schoolId]);assert.deepEqual(parallel[0].after,[a.schoolId]);assert.deepEqual(parallel[1].before,[b.schoolId]);assert.deepEqual(parallel[1].after,[b.schoolId]);
  const schools=await req('/schools',200,owner.token);assert.equal(schools.length,1);assert.equal(schools[0].id,a.schoolId);
  await req('/schools/'+b.schoolId+'/students',403,owner.token);
  const y=await req('/saas/setup/year',201,owner.token,{schoolId:a.schoolId,name:'2026/2027',semester:'GANJIL',startDate:'2026-07-01',endDate:'2026-12-31'});
@@ -57,6 +69,11 @@ try{
   const restore=spawnSync(process.execPath,['scripts/staging-backup.ts','restore',file],{env:{...env,DATABASE_URL:destUrl.toString()},encoding:'utf8'});assert.equal(restore.status,0,restore.stderr);
   const dest=new Pool({connectionString:destUrl.toString()});try{assert.equal((await dest.query('SELECT count(*)::int AS n FROM edumora.students')).rows[0].n,1);assert.equal((await dest.query('SELECT count(*)::int AS n FROM edumora."persistedSessions"')).rows[0].n,0);}finally{await dest.end();}
  }finally{await pool.query('DROP DATABASE IF EXISTS '+destName);await rm(temp,{recursive:true,force:true});}
+ // Simulate version 1 in this disposable integration database and verify only additive upgrade.
+ const migration=await pool.connect();try{
+  await migration.query('BEGIN');await migration.query('DROP TABLE edumora."mediaAssets"');await migration.query('UPDATE edumora.schema_version SET version=1');await createRelationalSchema(migration);await migration.query('COMMIT');
+  assert.equal((await pool.query('SELECT version FROM edumora.schema_version')).rows[0].version,2);assert.equal((await pool.query('SELECT count(*)::int AS n FROM edumora.students')).rows[0].n,1);
+ }finally{migration.release();}
  console.log('Operations worker and relational encrypted backup/restore passed.');
  console.log('Relational storage, onboarding, scoped API, and direct RLS checks passed ('+Object.keys(schema).length+' domain tables).');
 }catch(e){console.error(e);process.exitCode=1;}finally{server.close();await pool.end();process.exit(process.exitCode||0);}
