@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Lock, ShieldAlert, HeartPulse, AlertTriangle, CheckCircle2, UserCheck, Plus, RefreshCw, EyeOff } from 'lucide-react';
+import { CounselingSafetyHeroEngraving } from './GoldEngravings.tsx';
 
 interface CounselingSafetyViewProps {
   token: string;
@@ -62,67 +63,113 @@ export default function CounselingSafetyView({
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-mono font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
-              FASE 5 & 6 · SAFETY & WELLBEING
-            </span>
-            <span className="text-xs font-bold text-slate-500">M19, M27, M35, M36, M37</span>
+      {/* 1. Academic Institution Masthead Banner */}
+      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-6 sm:p-8 relative overflow-hidden shadow-academic-lg">
+        <div className="absolute top-0 right-1/4 w-80 h-80 bg-[#B48228]/10 rounded-full blur-3xl pointer-events-none" />
+
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+          <div className="space-y-1.5 max-w-xl">
+            <div className="flex items-center gap-2">
+              <span className="w-1.5 h-6 bg-[#B48228] rounded-full inline-block" />
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-white tracking-tight">
+                Bimbingan Konseling &amp; Keselamatan
+              </h1>
+            </div>
+            <p className="text-xs sm:text-sm font-serif italic text-[#E5DFD5] pl-3.5">
+              Kerahasiaan mutlak hak privasi anak (UU PDP 27/2022), pos pengaduan ramah anak &amp; UKS.
+            </p>
+            <div className="flex items-center gap-2 pt-2 pl-3.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-[#B48228]/20 text-[#DFBF73] border border-[#B48228]/40">
+                Terenkripsi End-to-End
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-white/10 text-stone-200 border border-white/20">
+                M19, M27, M35, M36, M37
+              </span>
+            </div>
           </div>
-          <h2 className="text-lg font-bold text-slate-900 mt-1">Bimbingan Konseling (BK), Keselamatan Siswa &amp; UKS</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Perlindungan privasi data sensitif (UU PDP No. 27/2022), pos pengaduan ramah anak, dan kesiapsiagaan darurat.
-          </p>
+
+          <div className="w-full sm:w-80 h-28 lg:h-32 shrink-0 flex items-center justify-center">
+            <CounselingSafetyHeroEngraving className="w-full h-full max-h-32 object-contain" />
+          </div>
         </div>
-        <div className="flex items-center gap-2">
+      </div>
+
+      {/* 2. Section Header & Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          <h2 className="text-xl sm:text-2xl font-serif font-bold text-[#19183F] dark:text-[#FBF8F1] tracking-tight shrink-0">
+            Layanan Kesejahteraan Siswa
+          </h2>
+          <div className="h-[1px] bg-[#B48228]/40 flex-1 hidden sm:block" />
+        </div>
+
+        <div className="flex items-center gap-2.5">
           <button
             onClick={() => setShowBullyingModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-lg transition-colors border border-rose-200"
+            className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-rose-800 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 border border-rose-200 dark:border-rose-800 rounded-xl transition-colors cursor-pointer shadow-xs"
           >
-            <ShieldAlert className="w-3.5 h-3.5" />
+            <ShieldAlert className="w-3.5 h-3.5 text-rose-600" />
             <span>Lapor Perundungan (Anonim)</span>
           </button>
           <button
             onClick={onRefresh}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors border border-slate-200"
+            className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#19183F] dark:text-[#E2E1F0] bg-white dark:bg-[#15142E] hover:bg-stone-50 border border-[#EADBCE] dark:border-[#2D2B59] rounded-xl shadow-xs transition-colors cursor-pointer"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5 text-[#B48228]" />
             <span>Sinkron</span>
           </button>
         </div>
       </div>
 
-      {/* Internal Navigation Sub-tabs */}
-      <div className="flex items-center gap-3 overflow-x-auto pb-1 text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200 scrollbar-none">
+      {/* 3. Sub-navigation tabs with Gold Academic styling */}
+      <div className="flex flex-wrap items-center gap-2.5 pb-1">
         <button
           onClick={() => setActiveSection('bk')}
-          className={`pb-2 whitespace-nowrap transition-colors ${activeSection === 'bk' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'hover:text-slate-800'}`}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeSection === 'bk'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
         >
           Bimbingan Konseling (M19)
         </button>
         <button
           onClick={() => setActiveSection('bullying')}
-          className={`pb-2 whitespace-nowrap transition-colors ${activeSection === 'bullying' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'hover:text-slate-800'}`}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeSection === 'bullying'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
         >
           Pos Anti-Bullying (M36) ({bullyingReports.length})
         </button>
         <button
           onClick={() => setActiveSection('emergency')}
-          className={`pb-2 whitespace-nowrap transition-colors ${activeSection === 'emergency' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'hover:text-slate-800'}`}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeSection === 'emergency'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
         >
           Kesiapsiagaan Darurat (M35)
         </button>
         <button
           onClick={() => setActiveSection('inclusive')}
-          className={`pb-2 whitespace-nowrap transition-colors ${activeSection === 'inclusive' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'hover:text-slate-800'}`}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeSection === 'inclusive'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
         >
           Pendidikan Inklusi / IEP (M37) ({inclusivePlans.length})
         </button>
         <button
           onClick={() => setActiveSection('uks')}
-          className={`pb-2 whitespace-nowrap transition-colors ${activeSection === 'uks' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'hover:text-slate-800'}`}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeSection === 'uks'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
         >
           Klinik UKS &amp; Alergi (M27)
         </button>

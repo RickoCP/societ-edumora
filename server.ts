@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import path from 'path';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 import {observeRequests,prometheusMetrics} from './src/server/monitoring.ts';
 import { initializeStorage,storageReady } from './src/server/persistence.ts';
@@ -65,10 +66,21 @@ async function startServer() {
   // Serve static assets from public/ (PWA manifest, icons, service worker)
   app.use(express.static(path.resolve(__dirname, 'public')));
 
-  // Development vs Production serving (Cloud Run injects K_SERVICE)
-  const isProduction = process.env.NODE_ENV === 'production' || process.env.K_SERVICE !== undefined;
+  const distPath = path.resolve(__dirname, 'dist');
+  const distIndexPath = path.resolve(distPath, 'index.html');
+  const hasDist = fs.existsSync(distIndexPath);
 
-  if (!isProduction) {
+  // Serve static dist only when NODE_ENV is production AND dist/index.html actually exists
+  const isProduction = process.env.NODE_ENV === 'production' && hasDist;
+
+  if (isProduction) {
+    // Serve static files from dist directory in production
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(distIndexPath);
+    });
+  } else {
+    // Development mode or fallback: mount Vite middleware
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: {
@@ -79,12 +91,6 @@ async function startServer() {
       appType: 'spa',
     });
     app.use(vite.middlewares);
-  } else {
-    // Serve static files from dist directory in production
-    app.use(express.static(path.resolve(__dirname, 'dist')));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
-    });
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {

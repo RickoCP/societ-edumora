@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Landmark, Bus, FileCheck, CheckCircle2, AlertTriangle, Plus, RefreshCw, Layers, DollarSign } from 'lucide-react';
+import { Landmark, Bus, FileCheck, CheckCircle2, AlertTriangle, Plus, RefreshCw, Layers, DollarSign, Trash2 } from 'lucide-react';
+import { FacilitiesBudgetHeroEngraving } from './GoldEngravings.tsx';
 
 interface FacilitiesBudgetViewProps {
   token: string;
@@ -39,6 +40,25 @@ export default function FacilitiesBudgetView({
   });
   const [clashError, setClashError] = useState<string | null>(null);
 
+  const handleCancelReservation = async (reservationId: string, facilityName: string) => {
+    if (!confirm(`Batalkan reservasi fasilitas ${facilityName}?`)) return;
+    if (!token) return;
+    try {
+      const res = await fetch(`/api/v1/schools/${schoolId}/facilities/reserve/${reservationId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        notify('Reservasi berhasil dibatalkan', 'success');
+        onRefresh();
+      } else {
+        notify('Gagal membatalkan reservasi', 'error');
+      }
+    } catch {
+      notify('Koneksi server gagal', 'error');
+    }
+  };
+
   const handleReserve = async (e: React.FormEvent) => {
     e.preventDefault();
     setClashError(null);
@@ -69,69 +89,115 @@ export default function FacilitiesBudgetView({
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-white rounded-xl border border-slate-200 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-mono font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded">
-              FASE 5 & 6 · LOGISTICS & GOVERNANCE
-            </span>
-            <span className="text-xs font-bold text-slate-500">M26, M42, M43, M44, M45</span>
+      {/* 1. Academic Institution Masthead Banner */}
+      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-6 sm:p-8 relative overflow-hidden shadow-academic-lg">
+        <div className="absolute top-0 right-1/4 w-80 h-80 bg-[#B48228]/10 rounded-full blur-3xl pointer-events-none" />
+
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+          <div className="space-y-1.5 max-w-xl">
+            <div className="flex items-center gap-2">
+              <span className="w-1.5 h-6 bg-[#B48228] rounded-full inline-block" />
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-white tracking-tight">
+                Sarana, Logistik &amp; RAPBS
+              </h1>
+            </div>
+            <p className="text-xs sm:text-sm font-serif italic text-[#E5DFD5] pl-3.5">
+              Reservasi fasilitas anti-bentrok, armada jemputan, tata naskah dinas, dan rencana RAPBS.
+            </p>
+            <div className="flex items-center gap-2 pt-2 pl-3.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-[#B48228]/20 text-[#DFBF73] border border-[#B48228]/40">
+                {facilities.length} Gedung &amp; Lab Kampus
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-white/10 text-stone-200 border border-white/20">
+                M26, M42, M43, M44, M45
+              </span>
+            </div>
           </div>
-          <h2 className="text-lg font-bold text-slate-900 mt-1">Sarana Kampus, Transportasi, Anggaran RAPBS &amp; Akreditasi</h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Reservasi fasilitas anti-bentrok, pelacakan armada jemputan, nomor surat dinas otomatis, dan audit standar BAN-S/M.
-          </p>
+
+          <div className="w-full sm:w-80 h-28 lg:h-32 shrink-0 flex items-center justify-center">
+            <FacilitiesBudgetHeroEngraving className="w-full h-full max-h-32 object-contain" />
+          </div>
         </div>
-        <div className="flex items-center gap-2">
+      </div>
+
+      {/* 2. Section Header & Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          <h2 className="text-xl sm:text-2xl font-serif font-bold text-[#19183F] dark:text-[#FBF8F1] tracking-tight shrink-0">
+            Tata Kelola Fasilitas &amp; Logistik
+          </h2>
+          <div className="h-[1px] bg-[#B48228]/40 flex-1 hidden sm:block" />
+        </div>
+
+        <div className="flex items-center gap-2.5">
           {activeTab === 'facilities' && (
             <button
               onClick={() => setShowReserveModal(true)}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg transition-colors shadow-xs"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#19183F] dark:bg-[#252355] hover:bg-[#232152] border border-[#B48228]/50 rounded-xl shadow-xs transition-colors shrink-0 cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5 text-[#DFBF73]" />
               <span>Reservasi Fasilitas</span>
             </button>
           )}
           <button
             onClick={onRefresh}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors border border-slate-200"
+            className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#19183F] dark:text-[#E2E1F0] bg-white dark:bg-[#15142E] hover:bg-stone-50 border border-[#EADBCE] dark:border-[#2D2B59] rounded-xl shadow-xs transition-colors cursor-pointer"
           >
-            <RefreshCw className="w-3.5 h-3.5" />
+            <RefreshCw className="w-3.5 h-3.5 text-[#B48228]" />
             <span>Sinkron</span>
           </button>
         </div>
       </div>
 
-      {/* Internal Navigation Sub-tabs */}
-      <div className="flex items-center gap-4 overflow-x-auto pb-1 text-xs font-bold uppercase tracking-wider text-slate-500 border-b border-slate-200 scrollbar-none">
+      {/* 3. Sub-navigation tabs with Gold Academic styling */}
+      <div className="flex flex-wrap items-center gap-2.5 pb-1">
         <button
           onClick={() => setActiveTab('facilities')}
-          className={`pb-2 whitespace-nowrap transition-colors ${activeTab === 'facilities' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'hover:text-slate-800'}`}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeTab === 'facilities'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
         >
           Peminjaman Fasilitas (M42) ({reservations.length})
         </button>
         <button
           onClick={() => setActiveTab('transport')}
-          className={`pb-2 whitespace-nowrap transition-colors ${activeTab === 'transport' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'hover:text-slate-800'}`}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeTab === 'transport'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
         >
           Armada Antar-Jemput (M26) ({transportRoutes.length})
         </button>
         <button
           onClick={() => setActiveTab('documents')}
-          className={`pb-2 whitespace-nowrap transition-colors ${activeTab === 'documents' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'hover:text-slate-800'}`}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeTab === 'documents'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
         >
-          Surat Dinas &amp; E-Approval (M45) ({documents.length})
+          Surat Dinas &amp; Approval (M45) ({documents.length})
         </button>
         <button
           onClick={() => setActiveTab('budget')}
-          className={`pb-2 whitespace-nowrap transition-colors ${activeTab === 'budget' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'hover:text-slate-800'}`}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeTab === 'budget'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
         >
           Anggaran RAPBS (M44) ({budgetPlans.length})
         </button>
         <button
           onClick={() => setActiveTab('accreditation')}
-          className={`pb-2 whitespace-nowrap transition-colors ${activeTab === 'accreditation' ? 'text-indigo-600 border-b-2 border-indigo-600' : 'hover:text-slate-800'}`}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeTab === 'accreditation'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
         >
           Standar Akreditasi (M43) ({accreditationStandards.length})
         </button>
@@ -167,7 +233,7 @@ export default function FacilitiesBudgetView({
                     <th className="px-4 py-3">Keperluan Agenda</th>
                     <th className="px-4 py-3">Tanggal</th>
                     <th className="px-4 py-3">Rentang Jam</th>
-                    <th className="px-4 py-3 text-right">Status Reservasi</th>
+                    <th className="px-4 py-3 text-right">Status &amp; Tindakan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -180,9 +246,19 @@ export default function FacilitiesBudgetView({
                         <td className="px-4 py-3 font-mono text-slate-600">{res.date}</td>
                         <td className="px-4 py-3 font-mono text-indigo-700 font-bold">{res.startTime} - {res.endTime} WIB</td>
                         <td className="px-4 py-3 text-right">
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            {res.status}
-                          </span>
+                          <div className="flex items-center justify-end gap-2">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              {res.status}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCancelReservation(res.id, fac?.name || 'Fasilitas')}
+                              title="Batalkan Reservasi"
+                              className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Users, CalendarCheck, Clock, Check, X, FileText, DollarSign, Award, RefreshCw } from 'lucide-react';
+import { Users, CalendarCheck, Clock, Check, X, FileText, DollarSign, Award, RefreshCw, Plus, Pencil, Trash2 } from 'lucide-react';
+import { HRPayrollHeroEngraving } from './GoldEngravings.tsx';
 
 interface HRPayrollViewProps {
   token: string;
@@ -26,6 +27,84 @@ export default function HRPayrollView({
 }: HRPayrollViewProps) {
   const [activeTab, setActiveTab] = useState<'employees' | 'leave' | 'payroll'>('employees');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [showAddEmployeeModal, setShowAddEmployeeModal] = useState(false);
+  const [newEmployeeForm, setNewEmployeeForm] = useState({
+    name: '',
+    nip: '',
+    position: 'Guru Kelas',
+    employmentType: 'TETAP',
+  });
+  const [editingEmployee, setEditingEmployee] = useState<any | null>(null);
+
+  const handleCreateEmployee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setIsProcessing(true);
+    try {
+      const res = await fetch(`/api/v1/schools/${schoolId}/hr/employees`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(newEmployeeForm),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        notify(`Pegawai ${newEmployeeForm.name} berhasil ditambahkan!`, 'success');
+        setShowAddEmployeeModal(false);
+        setNewEmployeeForm({ name: '', nip: '', position: 'Guru Kelas', employmentType: 'TETAP' });
+        onRefresh();
+      } else {
+        notify(data.error?.message || 'Gagal menambah pegawai', 'error');
+      }
+    } catch {
+      notify('Koneksi server gagal', 'error');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleUpdateEmployee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !editingEmployee) return;
+    setIsProcessing(true);
+    try {
+      const res = await fetch(`/api/v1/schools/${schoolId}/hr/employees/${editingEmployee.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(editingEmployee),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        notify(`Pegawai ${editingEmployee.name} berhasil diperbarui!`, 'success');
+        setEditingEmployee(null);
+        onRefresh();
+      } else {
+        notify(data.error?.message || 'Gagal memperbarui pegawai', 'error');
+      }
+    } catch {
+      notify('Koneksi server gagal', 'error');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
+
+  const handleDeleteEmployee = async (empId: string, empName: string) => {
+    if (!confirm(`Hapus pegawai "${empName}"?`)) return;
+    if (!token) return;
+    try {
+      const res = await fetch(`/api/v1/schools/${schoolId}/hr/employees/${empId}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        notify(`Pegawai "${empName}" berhasil dihapus`, 'success');
+        onRefresh();
+      } else {
+        notify('Gagal menghapus pegawai', 'error');
+      }
+    } catch {
+      notify('Koneksi server gagal', 'error');
+    }
+  };
 
   const handleApproveLeave = async (leaveId: string, status: 'APPROVED' | 'REJECTED') => {
     if (!token) return;
@@ -54,84 +133,151 @@ export default function HRPayrollView({
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="bg-white dark:bg-[#141c28] rounded-xl border border-slate-200 dark:border-slate-800 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-academic">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-mono font-bold text-amber-700 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-200 dark:border-amber-800 px-2 py-0.5 rounded">
-              FASE 5 · WORKFORCE
-            </span>
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">M16</span>
+      {/* 1. Academic Institution Masthead Banner */}
+      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-6 sm:p-8 relative overflow-hidden shadow-academic-lg">
+        <div className="absolute top-0 right-1/4 w-80 h-80 bg-[#B48228]/10 rounded-full blur-3xl pointer-events-none" />
+
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+          <div className="space-y-1.5 max-w-xl">
+            <div className="flex items-center gap-2">
+              <span className="w-1.5 h-6 bg-[#B48228] rounded-full inline-block" />
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-white tracking-tight">
+                Manajemen SDM &amp; Payroll
+              </h1>
+            </div>
+            <p className="text-xs sm:text-sm font-serif italic text-[#E5DFD5] pl-3.5">
+              Dossier kepegawaian terpadu, persetujuan cuti berjenjang, dan slip gaji terenkripsi resmi.
+            </p>
+            <div className="flex items-center gap-2 pt-2 pl-3.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-[#B48228]/20 text-[#DFBF73] border border-[#B48228]/40">
+                {employees.length} Pegawai Terdaftar
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-white/10 text-stone-200 border border-white/20">
+                M16 Operasional
+              </span>
+            </div>
           </div>
-          <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100 mt-1 font-academic-heading">Manajemen SDM, Presensi Staf &amp; Penggajian (Payroll)</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Dossier kepegawaian terpadu, persetujuan cuti berjenjang, dan slip gaji terenkripsi berbasis peran.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={onRefresh}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors border border-slate-200 dark:border-slate-700 touch-target cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Sinkron SDM</span>
-          </button>
+
+          <div className="w-full sm:w-80 h-28 lg:h-32 shrink-0 flex items-center justify-center">
+            <HRPayrollHeroEngraving className="w-full h-full max-h-32 object-contain" />
+          </div>
         </div>
       </div>
 
-      {/* Internal Navigation Sub-tabs */}
-      <div className="flex items-center gap-4 border-b border-slate-200 dark:border-slate-800 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 overflow-x-auto no-scrollbar">
+      {/* 2. Section Header & Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3 flex-1 min-w-0">
+          <h2 className="text-xl sm:text-2xl font-serif font-bold text-[#19183F] dark:text-[#FBF8F1] tracking-tight shrink-0">
+            Administrasi Ketenagakerjaan
+          </h2>
+          <div className="h-[1px] bg-[#B48228]/40 flex-1 hidden sm:block" />
+        </div>
+
+        <button
+          onClick={onRefresh}
+          className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-[#19183F] dark:text-[#E2E1F0] bg-white dark:bg-[#15142E] hover:bg-stone-50 border border-[#EADBCE] dark:border-[#2D2B59] rounded-xl shadow-xs transition-colors shrink-0 cursor-pointer"
+        >
+          <RefreshCw className="w-3.5 h-3.5 text-[#B48228]" />
+          <span>Sinkron SDM</span>
+        </button>
+      </div>
+
+      {/* 3. Sub-navigation tabs with Gold Academic styling */}
+      <div className="flex flex-wrap items-center gap-2.5 pb-1">
         <button
           onClick={() => setActiveTab('employees')}
-          className={`pb-2.5 transition-colors cursor-pointer shrink-0 ${activeTab === 'employees' ? 'text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400' : 'hover:text-slate-800 dark:hover:text-slate-200'}`}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeTab === 'employees'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
         >
           Direktori Pegawai &amp; Presensi ({employees.length})
         </button>
         <button
           onClick={() => setActiveTab('leave')}
-          className={`pb-2.5 transition-colors cursor-pointer shrink-0 ${activeTab === 'leave' ? 'text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400' : 'hover:text-slate-800 dark:hover:text-slate-200'}`}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeTab === 'leave'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
         >
           Pengajuan Cuti ({leaveRequests.length})
         </button>
         <button
           onClick={() => setActiveTab('payroll')}
-          className={`pb-2.5 transition-colors cursor-pointer shrink-0 ${activeTab === 'payroll' ? 'text-indigo-600 dark:text-indigo-400 border-b-2 border-indigo-600 dark:border-indigo-400' : 'hover:text-slate-800 dark:hover:text-slate-200'}`}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeTab === 'payroll'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
         >
           Slip Gaji &amp; Payroll ({payrollSlips.length})
         </button>
       </div>
 
-      {/* Tab Content: Employees & Attendance */}
+      {/* Tab Content: Employees & Staff Attendance */}
       {activeTab === 'employees' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          <div className="lg:col-span-2 bg-white dark:bg-[#141c28] rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-academic">
-            <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Daftar Pendidik &amp; Tenaga Kependidikan</h3>
-              <span className="text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">{employees.length} Pegawai Aktif</span>
+          <div className="lg:col-span-2 bg-white dark:bg-[#15142E] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] overflow-hidden shadow-xs">
+            <div className="px-6 py-4 border-b border-[#EADBCE] dark:border-[#2D2B59] bg-[#FBF8F1] dark:bg-[#100F24] flex items-center justify-between">
+              <h3 className="font-serif font-bold text-sm text-[#19183F] dark:text-white">Daftar Pendidik &amp; Tenaga Kependidikan</h3>
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-mono text-[#79768F] dark:text-[#A8A5C0] tabular-nums">{employees.length} Pegawai Aktif</span>
+                <button
+                  type="button"
+                  onClick={() => setShowAddEmployeeModal(true)}
+                  className="px-2.5 py-1 bg-[#19183F] dark:bg-[#B48228] text-white hover:bg-[#252355] rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer inline-flex items-center gap-1"
+                >
+                  <Plus className="w-3 h-3 text-[#DFBF73] dark:text-white" />
+                  <span>Pegawai</span>
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-800">
+                <thead className="bg-[#FBF8F1] dark:bg-[#100F24] text-[#79768F] dark:text-[#8E8CA8] font-mono font-bold uppercase text-[10px] tracking-wider border-b border-[#EADBCE] dark:border-[#2D2B59]">
                   <tr>
-                    <th className="px-4 py-3">Nama Pegawai</th>
-                    <th className="px-4 py-3">NIP / Identitas</th>
-                    <th className="px-4 py-3">Jabatan &amp; Penugasan</th>
-                    <th className="px-4 py-3">Status Ikatan</th>
-                    <th className="px-4 py-3">Mulai Bergabung</th>
+                    <th className="px-5 py-3.5">Nama Pegawai</th>
+                    <th className="px-5 py-3.5">NIP / Identitas</th>
+                    <th className="px-5 py-3.5">Jabatan &amp; Penugasan</th>
+                    <th className="px-5 py-3.5">Status Ikatan</th>
+                    <th className="px-5 py-3.5">Mulai Bergabung</th>
+                    <th className="px-5 py-3.5 text-right">Aksi</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                <tbody className="divide-y divide-[#EADBCE]/60 dark:divide-[#2D2B59]">
                   {employees.map(emp => (
-                    <tr key={emp.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-850 transition-colors">
-                      <td className="px-4 py-3 font-semibold text-slate-900 dark:text-slate-100">{emp.name || 'Guru Budi Pratama'}</td>
-                      <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-300 tabular-nums">{emp.nip}</td>
-                      <td className="px-4 py-3 text-slate-700 dark:text-slate-300">{emp.position}</td>
-                      <td className="px-4 py-3">
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                    <tr key={emp.id} className="hover:bg-[#FBF8F1]/60 dark:hover:bg-[#1B193A]/50 transition-colors">
+                      <td className="px-5 py-3.5 font-serif font-bold text-sm text-[#19183F] dark:text-white">{emp.name || 'Guru Budi Pratama'}</td>
+                      <td className="px-5 py-3.5 font-mono text-[#79768F] dark:text-[#A8A5C0] tabular-nums">{emp.nip}</td>
+                      <td className="px-5 py-3.5 text-[#19183F] dark:text-[#E2E1F0] font-medium">{emp.position}</td>
+                      <td className="px-5 py-3.5">
+                        <span className="text-[10px] font-mono font-bold px-2.5 py-1 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                           {emp.employmentType}
                         </span>
                       </td>
-                      <td className="px-4 py-3 font-mono text-slate-500 dark:text-slate-400 tabular-nums">{emp.joinedDate}</td>
+                      <td className="px-5 py-3.5 font-mono text-[#79768F] dark:text-[#A8A5C0] tabular-nums">{emp.joinedDate}</td>
+                      <td className="px-5 py-3.5 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditingEmployee(emp)}
+                            title="Edit Pegawai"
+                            className="p-1 rounded-lg text-stone-500 hover:text-[#19183F] hover:bg-[#EADBCE]/50 dark:hover:bg-[#2D2B59] cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteEmployee(emp.id, emp.name)}
+                            title="Hapus Pegawai"
+                            className="p-1 rounded-lg text-stone-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -139,23 +285,23 @@ export default function HRPayrollView({
             </div>
           </div>
 
-          <div className="bg-white dark:bg-[#141c28] rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-academic">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 mb-3 flex items-center gap-2">
-              <CalendarCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+          <div className="bg-white dark:bg-[#15142E] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] p-6 shadow-xs">
+            <h3 className="font-serif font-bold text-base text-[#19183F] dark:text-white mb-3.5 flex items-center gap-2">
+              <CalendarCheck className="w-4 h-4 text-[#B48228]" />
               <span>Log Presensi Hari Ini</span>
             </h3>
             <div className="space-y-3">
               {staffAttendances.map(att => (
-                <div key={att.id} className="p-3 bg-slate-50 dark:bg-slate-900/40 rounded-lg border border-slate-200 dark:border-slate-700/60 text-xs">
-                  <div className="flex items-center justify-between font-semibold text-slate-900 dark:text-slate-100">
+                <div key={att.id} className="p-3.5 bg-[#FBF8F1] dark:bg-[#100F24] rounded-xl border border-[#EADBCE] dark:border-[#2D2B59] text-xs">
+                  <div className="flex items-center justify-between font-serif font-bold text-sm text-[#19183F] dark:text-white">
                     <span>{employees.find(e => e.id === att.employeeId)?.name || 'Guru Budi'}</span>
-                    <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
+                    <span className="text-[10px] font-mono font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
                       {att.status}
                     </span>
                   </div>
-                  <div className="mt-2 grid grid-cols-2 gap-2 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                    <div>Masuk: <strong className="text-slate-800 dark:text-slate-200">{att.checkInTime} WIB</strong></div>
-                    <div>Pulang: <strong className="text-slate-800 dark:text-slate-200">{att.checkOutTime || '-'}</strong></div>
+                  <div className="mt-2.5 grid grid-cols-2 gap-2 text-[11px] text-[#79768F] dark:text-[#A8A5C0] font-mono tabular-nums">
+                    <div>Masuk: <strong className="text-[#19183F] dark:text-white">{att.checkInTime} WIB</strong></div>
+                    <div>Pulang: <strong className="text-[#19183F] dark:text-white">{att.checkOutTime || '-'}</strong></div>
                   </div>
                 </div>
               ))}
@@ -166,61 +312,61 @@ export default function HRPayrollView({
 
       {/* Tab Content: Leave Requests */}
       {activeTab === 'leave' && (
-        <div className="bg-white dark:bg-[#141c28] rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-academic">
-          <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">Pengajuan Cuti Guru &amp; Tenaga Kependidikan</h3>
-            <span className="text-xs text-slate-500 dark:text-slate-400">Persetujuan Kepala Sekolah</span>
+        <div className="bg-white dark:bg-[#15142E] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] overflow-hidden shadow-xs">
+          <div className="px-6 py-4 border-b border-[#EADBCE] dark:border-[#2D2B59] bg-[#FBF8F1] dark:bg-[#100F24] flex items-center justify-between">
+            <h3 className="font-serif font-bold text-sm text-[#19183F] dark:text-white">Pengajuan Cuti Guru &amp; Tenaga Kependidikan</h3>
+            <span className="text-xs text-[#79768F] dark:text-[#A8A5C0]">Persetujuan Kepala Sekolah</span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-800">
+              <thead className="bg-[#FBF8F1] dark:bg-[#100F24] text-[#79768F] dark:text-[#8E8CA8] font-mono font-bold uppercase text-[10px] tracking-wider border-b border-[#EADBCE] dark:border-[#2D2B59]">
                 <tr>
-                  <th className="px-4 py-3">Nama Guru</th>
-                  <th className="px-4 py-3">Jenis Cuti</th>
-                  <th className="px-4 py-3">Rentang Tanggal</th>
-                  <th className="px-4 py-3">Alasan Pengajuan</th>
-                  <th className="px-4 py-3">Status Persetujuan</th>
-                  <th className="px-4 py-3 text-right">Aksi Tindakan</th>
+                  <th className="px-5 py-3.5">Nama Guru</th>
+                  <th className="px-5 py-3.5">Jenis Cuti</th>
+                  <th className="px-5 py-3.5">Rentang Tanggal</th>
+                  <th className="px-5 py-3.5">Alasan Pengajuan</th>
+                  <th className="px-5 py-3.5">Status Persetujuan</th>
+                  <th className="px-5 py-3.5 text-right">Aksi Tindakan</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+              <tbody className="divide-y divide-[#EADBCE]/60 dark:divide-[#2D2B59]">
                 {leaveRequests.map(lvr => (
-                  <tr key={lvr.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-850 transition-colors">
-                    <td className="px-4 py-3 font-semibold text-slate-900 dark:text-slate-100">
+                  <tr key={lvr.id} className="hover:bg-[#FBF8F1]/60 dark:hover:bg-[#1B193A]/50 transition-colors">
+                    <td className="px-5 py-3.5 font-serif font-bold text-sm text-[#19183F] dark:text-white">
                       {employees.find(e => e.id === lvr.employeeId)?.name || 'Guru Budi Pratama'}
                     </td>
-                    <td className="px-4 py-3 font-bold text-indigo-700 dark:text-indigo-400">{lvr.type}</td>
-                    <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-300 tabular-nums">{lvr.startDate} s/d {lvr.endDate}</td>
-                    <td className="px-4 py-3 text-slate-700 dark:text-slate-300">{lvr.reason}</td>
-                    <td className="px-4 py-3">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-                        lvr.status === 'APPROVED' ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800' :
+                    <td className="px-5 py-3.5 font-mono font-bold text-[#B48228]">{lvr.type}</td>
+                    <td className="px-5 py-3.5 font-mono text-[#79768F] dark:text-[#A8A5C0] tabular-nums">{lvr.startDate} s/d {lvr.endDate}</td>
+                    <td className="px-5 py-3.5 text-[#4A4868] dark:text-[#C5C3DC]">{lvr.reason}</td>
+                    <td className="px-5 py-3.5">
+                      <span className={`text-[10px] font-mono font-bold px-2.5 py-1 rounded-md border ${
+                        lvr.status === 'APPROVED' ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800' :
                         lvr.status === 'REJECTED' ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 border-rose-200 dark:border-rose-800' :
-                        'bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-400 border-amber-200 dark:border-amber-800'
+                        'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800'
                       }`}>
                         {lvr.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    <td className="px-5 py-3.5 text-right">
                       {lvr.status === 'PENDING' ? (
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             disabled={isProcessing}
                             onClick={() => handleApproveLeave(lvr.id, 'APPROVED')}
-                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-semibold transition-colors flex items-center gap-1 shadow-xs cursor-pointer"
+                            className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 shadow-xs cursor-pointer"
                           >
-                            <Check className="w-3 h-3" /> Setuju
+                            <Check className="w-3.5 h-3.5" /> Setuju
                           </button>
                           <button
                             disabled={isProcessing}
                             onClick={() => handleApproveLeave(lvr.id, 'REJECTED')}
-                            className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded text-[11px] font-semibold transition-colors flex items-center gap-1 shadow-xs cursor-pointer"
+                            className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 shadow-xs cursor-pointer"
                           >
-                            <X className="w-3 h-3" /> Tolak
+                            <X className="w-3.5 h-3.5" /> Tolak
                           </button>
                         </div>
                       ) : (
-                        <span className="text-[11px] text-slate-400 dark:text-slate-500 font-mono">Disetujui: {lvr.approvedBy || 'Kepala Sekolah'}</span>
+                        <span className="text-xs text-[#79768F] dark:text-[#A8A5C0] font-mono">Disetujui: {lvr.approvedBy || 'Kepala Sekolah'}</span>
                       )}
                     </td>
                   </tr>
@@ -233,53 +379,196 @@ export default function HRPayrollView({
 
       {/* Tab Content: Payroll */}
       {activeTab === 'payroll' && (
-        <div className="bg-white dark:bg-[#141c28] rounded-xl border border-slate-200 dark:border-slate-800 p-6 shadow-academic">
-          <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+        <div className="bg-white dark:bg-[#15142E] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] p-6 shadow-xs">
+          <div className="flex items-center justify-between pb-4 border-b border-[#EADBCE]/60 dark:border-[#2D2B59]">
             <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 font-academic-heading">Rekapitulasi Slip Gaji Periode Berjalan</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Penetapan gaji pokok, tunjangan fungsional &amp; potongan iuran.</p>
+              <h3 className="font-serif font-bold text-base text-[#19183F] dark:text-white">Rekapitulasi Slip Gaji Periode Berjalan</h3>
+              <p className="text-xs text-[#79768F] dark:text-[#A8A5C0] mt-0.5">Penetapan gaji pokok, tunjangan fungsional &amp; potongan iuran resmi.</p>
             </div>
-            <span className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1 rounded-lg border border-emerald-200 dark:border-emerald-800">
+            <span className="text-xs font-mono font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800">
               Periode 2026-11
             </span>
           </div>
 
-          <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
             {payrollSlips.map(slip => {
               const emp = employees.find(e => e.id === slip.employeeId);
               return (
-                <div key={slip.id} className="p-4 bg-slate-50 dark:bg-slate-900/40 rounded-xl border border-slate-200 dark:border-slate-700/60 text-xs">
+                <div key={slip.id} className="p-5 bg-[#FBF8F1] dark:bg-[#100F24] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] text-xs">
                   <div className="flex items-center justify-between">
                     <div>
-                      <div className="font-bold text-slate-900 dark:text-slate-100">{emp?.name || 'Guru Budi Pratama'}</div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">NIP: {emp?.nip}</div>
+                      <div className="font-serif font-bold text-base text-[#19183F] dark:text-white">{emp?.name || 'Guru Budi Pratama'}</div>
+                      <div className="text-[11px] text-[#79768F] dark:text-[#A8A5C0] font-mono tabular-nums">NIP: {emp?.nip}</div>
                     </div>
-                    <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
+                    <span className="text-[10px] font-mono font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-md border border-emerald-200 dark:border-emerald-800">
                       {slip.status}
                     </span>
                   </div>
 
-                  <div className="mt-3 space-y-1.5 pt-3 border-t border-slate-200 dark:border-slate-700/60">
+                  <div className="mt-3.5 space-y-2 pt-3 border-t border-[#EADBCE]/60 dark:border-[#2D2B59]">
                     <div className="flex justify-between">
-                      <span className="text-slate-500 dark:text-slate-400">Gaji Pokok:</span>
-                      <span className="font-mono text-slate-800 dark:text-slate-200 tabular-nums">Rp {slip.baseSalary.toLocaleString('id-ID')}</span>
+                      <span className="text-[#79768F] dark:text-[#A8A5C0]">Gaji Pokok:</span>
+                      <span className="font-mono font-bold text-[#19183F] dark:text-white tabular-nums">Rp {slip.baseSalary.toLocaleString('id-ID')}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-slate-500 dark:text-slate-400">Tunjangan Wali Kelas &amp; Kinerja:</span>
-                      <span className="font-mono text-emerald-700 dark:text-emerald-400 tabular-nums">+ Rp {slip.allowances.toLocaleString('id-ID')}</span>
+                      <span className="text-[#79768F] dark:text-[#A8A5C0]">Tunjangan Wali Kelas &amp; Kinerja:</span>
+                      <span className="font-mono text-emerald-700 dark:text-emerald-400 font-bold tabular-nums">+ Rp {slip.allowances.toLocaleString('id-ID')}</span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-slate-500 dark:text-slate-400">Potongan Iuran Kesehatan:</span>
-                      <span className="font-mono text-rose-700 dark:text-rose-400 tabular-nums">- Rp {slip.deductions.toLocaleString('id-ID')}</span>
+                      <span className="text-[#79768F] dark:text-[#A8A5C0]">Potongan Iuran Kesehatan:</span>
+                      <span className="font-mono text-rose-700 dark:text-rose-400 font-bold tabular-nums">- Rp {slip.deductions.toLocaleString('id-ID')}</span>
                     </div>
-                    <div className="pt-2 border-t border-slate-300 dark:border-slate-700 flex justify-between font-bold text-slate-900 dark:text-slate-100 text-sm">
-                      <span>Total Gaji Bersih (Take Home Pay):</span>
-                      <span className="font-mono text-indigo-700 dark:text-indigo-400 tabular-nums">Rp {slip.netSalary.toLocaleString('id-ID')}</span>
+                    <div className="pt-2.5 border-t border-[#EADBCE] dark:border-[#2D2B59] flex justify-between font-bold text-sm">
+                      <span className="font-serif text-[#19183F] dark:text-white">Total Gaji Bersih (Take Home Pay):</span>
+                      <span className="font-mono text-[#B48228] tabular-nums">Rp {slip.netSalary.toLocaleString('id-ID')}</span>
                     </div>
                   </div>
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Tambah Pegawai */}
+      {showAddEmployeeModal && (
+        <div className="fixed inset-0 z-50 bg-[#19183F]/70 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
+            <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">
+              Tambah Data Pendidik / Pegawai Baru
+            </h2>
+            <form onSubmit={handleCreateEmployee} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Nama Lengkap &amp; Gelar *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Contoh: Siti Rahmawati, S.Pd."
+                  value={newEmployeeForm.name}
+                  onChange={e => setNewEmployeeForm({ ...newEmployeeForm, name: e.target.value })}
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">NIP / NUPTK *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="198501012010012001"
+                  value={newEmployeeForm.nip}
+                  onChange={e => setNewEmployeeForm({ ...newEmployeeForm, nip: e.target.value })}
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Jabatan &amp; Penugasan *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Contoh: Guru Matematika & Wali Kelas 5"
+                  value={newEmployeeForm.position}
+                  onChange={e => setNewEmployeeForm({ ...newEmployeeForm, position: e.target.value })}
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Status Kepegawaian</label>
+                <select
+                  value={newEmployeeForm.employmentType}
+                  onChange={e => setNewEmployeeForm({ ...newEmployeeForm, employmentType: e.target.value })}
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
+                >
+                  <option value="TETAP">Guru / Pegawai Tetap Yayasan</option>
+                  <option value="KONTRAK">Pegawai Kontrak</option>
+                  <option value="HONORER">Tenaga Honorer</option>
+                </select>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#e8e3d8] dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setShowAddEmployeeModal(false)}
+                  className="px-3.5 py-2 text-xs font-semibold text-stone-600 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#19183F] dark:bg-[#B48228] hover:bg-[#252355] rounded-xl shadow-xs cursor-pointer"
+                >
+                  Simpan Pegawai
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Edit Pegawai */}
+      {editingEmployee && (
+        <div className="fixed inset-0 z-50 bg-[#19183F]/70 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
+            <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">
+              Edit Data Pegawai
+            </h2>
+            <form onSubmit={handleUpdateEmployee} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Nama Lengkap &amp; Gelar *</label>
+                <input
+                  type="text"
+                  required
+                  value={editingEmployee.name}
+                  onChange={e => setEditingEmployee({ ...editingEmployee, name: e.target.value })}
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">NIP / NUPTK *</label>
+                <input
+                  type="text"
+                  required
+                  value={editingEmployee.nip}
+                  onChange={e => setEditingEmployee({ ...editingEmployee, nip: e.target.value })}
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Jabatan &amp; Penugasan *</label>
+                <input
+                  type="text"
+                  required
+                  value={editingEmployee.position}
+                  onChange={e => setEditingEmployee({ ...editingEmployee, position: e.target.value })}
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Status Kepegawaian</label>
+                <select
+                  value={editingEmployee.employmentType}
+                  onChange={e => setEditingEmployee({ ...editingEmployee, employmentType: e.target.value })}
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
+                >
+                  <option value="TETAP">Guru / Pegawai Tetap Yayasan</option>
+                  <option value="KONTRAK">Pegawai Kontrak</option>
+                  <option value="HONORER">Tenaga Honorer</option>
+                </select>
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#e8e3d8] dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setEditingEmployee(null)}
+                  className="px-3.5 py-2 text-xs font-semibold text-stone-600 dark:text-slate-400 hover:bg-stone-100 dark:hover:bg-slate-800 rounded-xl cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#19183F] dark:bg-[#B48228] hover:bg-[#252355] rounded-xl shadow-xs cursor-pointer"
+                >
+                  Simpan Perubahan
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

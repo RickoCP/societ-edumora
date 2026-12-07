@@ -24,7 +24,7 @@ export interface ThemeConfig {
 }
 
 const PRIMARY_PRESETS = [
-  { id: 'navy', label: 'Classic Navy', primaryColor: '#1e1b4b', accentColor: '#b45309', ringColor: 'ring-indigo-900', bgClass: 'bg-[#1e1b4b]' },
+  { id: 'navy', label: 'Edumora Ink & Gold', primaryColor: '#19183F', accentColor: '#B48228', ringColor: 'ring-[#19183F]', bgClass: 'bg-[#19183F]' },
   { id: 'emerald', label: 'Emerald Campus', primaryColor: '#064e3b', accentColor: '#059669', ringColor: 'ring-emerald-900', bgClass: 'bg-[#064e3b]' },
   { id: 'burgundy', label: 'Heritage Wine', primaryColor: '#881337', accentColor: '#e11d48', ringColor: 'ring-rose-900', bgClass: 'bg-[#881337]' },
   { id: 'indigo', label: 'Royal Academy', primaryColor: '#312e81', accentColor: '#4f46e5', ringColor: 'ring-indigo-700', bgClass: 'bg-[#312e81]' },

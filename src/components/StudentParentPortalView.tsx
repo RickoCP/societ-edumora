@@ -18,6 +18,8 @@ import {
   ShieldCheck,
   Users
 } from 'lucide-react';
+import { StudentParentPortalHeroEngraving } from './GoldEngravings.tsx';
+import { StudentTemanBelajarView } from './StudentPortalViews.tsx';
 
 interface StudentParentPortalProps {
   token: string;
@@ -212,50 +214,70 @@ export default function StudentParentPortalView({
 
   return (
     <div className="space-y-6">
-      {/* Header and Sub-navigation */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[#e8e3d8] dark:border-slate-800 pb-4">
-        <div>
-          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 font-academic-heading">
-            Portal Pengalaman Pengguna (M21, M22, M29 &amp; M47)
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Portal mandiri untuk Siswa, Wali Murid, dan Asisten Pedagogis AI Kurikulum Merdeka.
-          </p>
-        </div>
+      {/* 1. Academic Institution Masthead Banner */}
+      <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-6 sm:p-8 relative overflow-hidden shadow-academic-lg">
+        <div className="absolute top-0 right-1/4 w-80 h-80 bg-[#B48228]/10 rounded-full blur-3xl pointer-events-none" />
 
-        <div className="flex items-center gap-2 self-start sm:self-auto overflow-x-auto no-scrollbar">
-          <button
-            onClick={() => setActiveTab('parent_view')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors border cursor-pointer touch-target ${
-              activeTab === 'parent_view'
-                ? 'bg-indigo-950 dark:bg-indigo-600 text-white border-indigo-950 dark:border-indigo-600 shadow-xs'
-                : 'bg-white dark:bg-[#141c28] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-            }`}
-          >
-            Portal Orang Tua (M21)
-          </button>
-          <button
-            onClick={() => setActiveTab('student_view')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors border cursor-pointer touch-target ${
-              activeTab === 'student_view'
-                ? 'bg-indigo-950 dark:bg-indigo-600 text-white border-indigo-950 dark:border-indigo-600 shadow-xs'
-                : 'bg-white dark:bg-[#141c28] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-            }`}
-          >
-            Portal Siswa (M22)
-          </button>
-          <button
-            onClick={() => setActiveTab('ai_advisor')}
-            className={`px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors border flex items-center gap-1.5 cursor-pointer touch-target ${
-              activeTab === 'ai_advisor'
-                ? 'bg-indigo-950 dark:bg-indigo-600 text-white border-indigo-950 dark:border-indigo-600 shadow-xs'
-                : 'bg-white dark:bg-[#141c28] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-            <span>Edumora AI (M29/M47)</span>
-          </button>
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6 relative z-10">
+          <div className="space-y-1.5 max-w-xl">
+            <div className="flex items-center gap-2">
+              <span className="w-1.5 h-6 bg-[#B48228] rounded-full inline-block" />
+              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-serif font-bold text-white tracking-tight">
+                Portal Siswa, Wali &amp; AI Merdeka
+              </h1>
+            </div>
+            <p className="text-xs sm:text-sm font-serif italic text-[#E5DFD5] pl-3.5">
+              Akses transparan rekam belajar siswa, pemantauan wali murid, dan penasihat pedagogis kurikulum.
+            </p>
+            <div className="flex items-center gap-2 pt-2 pl-3.5">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-[#B48228]/20 text-[#DFBF73] border border-[#B48228]/40">
+                Terhubung: {userRole}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-white/10 text-stone-200 border border-white/20">
+                {userName}
+              </span>
+            </div>
+          </div>
+
+          <div className="w-full sm:w-80 h-28 lg:h-32 shrink-0 flex items-center justify-center">
+            <StudentParentPortalHeroEngraving className="w-full h-full max-h-32 object-contain" />
+          </div>
         </div>
+      </div>
+
+      {/* 2. Sub-navigation tabs with Gold Academic styling */}
+      <div className="flex flex-wrap items-center gap-2.5 pb-2">
+        <button
+          onClick={() => setActiveTab('parent_view')}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeTab === 'parent_view'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
+        >
+          Portal Orang Tua &amp; Wali
+        </button>
+        <button
+          onClick={() => setActiveTab('student_view')}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border ${
+            activeTab === 'student_view'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
+        >
+          Portal Mandiri Siswa
+        </button>
+        <button
+          onClick={() => setActiveTab('ai_advisor')}
+          className={`px-4 py-2 text-xs font-serif font-semibold rounded-xl transition-all cursor-pointer border flex items-center gap-1.5 ${
+            activeTab === 'ai_advisor'
+              ? 'bg-[#19183F] dark:bg-[#252355] text-white border-[#B48228] shadow-sm'
+              : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5 text-[#DFBF73]" />
+          <span>Edumora AI Advisor</span>
+        </button>
       </div>
 
       {loading ? (
@@ -504,6 +526,11 @@ export default function StudentParentPortalView({
 
           {/* TAB 2: STUDENT PORTAL (M22) */}
           {activeTab === 'student_view' && (
+            <div className="space-y-6">
+              <StudentTemanBelajarView notify={notify} />
+            </div>
+          )}
+          {false && (
             <div className="space-y-6">
               {studentData?.student ? (
                 <>
