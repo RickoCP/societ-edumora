@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_USER: edumora
           POSTGRES_PASSWORD: ci-testing-only
@@ -45,6 +45,7 @@ jobs:
           node tests/saas-relational.ts
         env:
           DATABASE_URL: postgresql://edumora:ci-testing-only@localhost:5432/edumora_relational
+          EDUMORA_TEST_PGVECTOR: 'true'
           EDUMORA_STORAGE_MODE: 'relational'
           EDUMORA_DEMO_MODE: 'false'
           EDUMORA_ADMIN_EMAIL: ci-admin@example.org
@@ -61,7 +62,7 @@ jobs:
       - run: node tests/saas-knowledge.ts && node tests/saas-billing-quote.ts && node tests/saas-monitoring.ts
         env:
           EDUMORA_DEMO_MODE: 'true'
-      - run: node tests/saas-route-security.ts && node tests/saas-addons-media-usage.ts && node tests/saas-p03.ts
+      - run: node tests/saas-route-security.ts && node tests/saas-addons-media-usage.ts && node tests/saas-p03.ts && node tests/saas-next.ts
         env:
           EDUMORA_DEMO_MODE: 'true'
       - run: npx playwright install --with-deps chromium

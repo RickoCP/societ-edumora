@@ -23,6 +23,8 @@ export async function listKnowledge(auth:AuthContext,schoolId:string):Promise<Kn
 }
 
 export const directSchoolLists={
+  "broadcasts": "broadcastOutbox",
+  "canteen/items": "canteenItems",
   "classrooms": "classrooms",
   "subjects": "subjects",
   "hr/attendances": "staffAttendances",

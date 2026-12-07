@@ -1,4 +1,6 @@
-import {withRepositoryClient,isDirectSchoolList} from './storage/repositories.ts';
+import {assertDedicatedCell,dedicatedTenant} from './storage/dedicated-cell.ts';
+import {withRepositoryClient} from './storage/repositories.ts';
+import {readAggregate} from './storage/read-aggregates.ts';
 import { Pool } from 'pg';
 import type { RequestHandler } from 'express';
 import { db,createRequestDatabase,withRequestDatabase } from './db.ts';
@@ -16,6 +18,7 @@ let probe:()=>Promise<void>=async()=>{if(production()&&!demoMode())throw Error("
 export async function storageReady(){try{await probe();return true;}catch{return false;}}
 export async function initializeStorage():Promise<RequestHandler>{
  const url=process.env.DATABASE_URL;
+ if(dedicatedTenant()&&(!url||process.env.EDUMORA_STORAGE_MODE!=='relational'||demoMode()))throw Error('Dedicated tenant requires relational non-demo database');
  if(!url){
   if(production()&&!demoMode())throw new Error('DATABASE_URL required outside demo mode');
   return (_req,_res,next)=>next();
@@ -59,10 +62,11 @@ export async function initializeStorage():Promise<RequestHandler>{
  }
  if(relational){
   const runtime=await pool.connect();try{await assertRuntimeLogin(runtime);
-    if(managed){await runtime.query('BEGIN');try{await enterControlScope(runtime);const v=await runtime.query('SELECT version FROM edumora.schema_version WHERE id=1');if(v.rows[0]?.version!==7)throw Error('Database migration required');}finally{await runtime.query('ROLLBACK');}}
+    if(dedicatedTenant()){await runtime.query('BEGIN');try{await enterControlScope(runtime);await assertDedicatedCell(runtime);}finally{await runtime.query('ROLLBACK');}}
+    if(managed){await runtime.query('BEGIN');try{await enterControlScope(runtime);const v=await runtime.query('SELECT version FROM edumora.schema_version WHERE id=1');if(v.rows[0]?.version!==8)throw Error('Database migration required');}finally{await runtime.query('ROLLBACK');}}
   }finally{runtime.release();}
  }
- probe=async()=>{const c=await pool.connect();try{await c.query('BEGIN');if(relational){await enterControlScope(c);await c.query('SELECT version FROM edumora.schema_version WHERE id=1');}else await c.query('SELECT id FROM edumora_state WHERE id=1');}finally{await c.query('ROLLBACK').catch(()=>{});c.release();}};
+ probe=async()=>{const c=await pool.connect();try{await c.query('BEGIN');if(relational){await enterControlScope(c);await assertDedicatedCell(c);await c.query('SELECT version FROM edumora.schema_version WHERE id=1');}else await c.query('SELECT id FROM edumora_state WHERE id=1');}finally{await c.query('ROLLBACK').catch(()=>{});c.release();}};
  // Control-plane mutations take an exclusive global lock. Tenant-data requests take
  // a shared global lock, then a tenant-exclusive lock, so different tenants can run concurrently.
  return async (req,res,next)=>{
@@ -84,8 +88,8 @@ export async function initializeStorage():Promise<RequestHandler>{
    if(relational){
     // Dedicated routes declare their required aggregate collections. Other legacy
     // handlers still use compatibility hydration until migrated individually.
-    if(candidate&&req.method==='GET'&&(req.path==='/schools'||isDirectSchoolList(req.path)||/^\/schools\/[^/]+\/knowledge\/documents$/.test(req.path)))selected=new Set(['tenants','plans','subscriptions','tenantAddons','users','memberships','persistedSessions','schools','auditLogs']);
-    if(candidate&&/^\/schools\/[^/]+\/events(?:\/|$)/.test(req.path))selected=new Set(['tenants','plans','subscriptions','tenantAddons','users','memberships','persistedSessions','schools','students','guardians','studentGuardians','schoolEvents','eventRegistrations','auditLogs']);
+    if(candidate&&req.method==='GET')selected=readAggregate(req.path);
+    if(candidate&&/^\/schools\/[^/]+\/events(?:\/|$)/.test(req.path))selected=new Set(['tenants','plans','subscriptions','tenantAddons','users','memberships','persistedSessions','schools','students','guardians','studentGuardians','schoolEvents','eventRegistrations','invoices','auditLogs']);
     before=await readRelational(connection,!!candidate,selected);
    }
    else{

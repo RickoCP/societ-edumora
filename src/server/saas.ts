@@ -1,3 +1,4 @@
+import {dedicatedTenant} from './storage/dedicated-cell.ts';
 import {monthlyAiUsage} from './ai-usage.ts';
 import {billingQuote} from './billing-quote.ts';
 import crypto from 'node:crypto';
@@ -136,6 +137,7 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
  });
  router.get('/saas/plans',(_req,res)=>res.json({data:db.plans}));
  router.post('/saas/register',(req,res)=>{
+  if(dedicatedTenant())return deny(res,403,'DEDICATED_CELL','Pendaftaran tenant baru dinonaktifkan pada deployment khusus.');
   if(!demoMode()&&process.env.EDUMORA_SELF_SIGNUP!=='true')return deny(res,403,'SIGNUP_DISABLED','Hubungi administrator untuk aktivasi sekolah.');
   if(!demoMode()&&!emailConfigured())return deny(res,503,'EMAIL_NOT_CONFIGURED','Email verifikasi belum aktif.');
   const parsed=registration.safeParse(req.body); if(!parsed.success)return deny(res,400,'INVALID_INPUT','Data pendaftaran tidak valid.');
@@ -144,6 +146,7 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   return res.status(201).json({data:result});
  });
  router.post('/saas/platform/provision',requireAuth,authPlatform,(req,res)=>{
+  if(dedicatedTenant())return deny(res,403,'DEDICATED_CELL','Provisioning tenant baru dinonaktifkan pada deployment khusus.');
   const parsed=registration.safeParse(req.body);if(!parsed.success)return deny(res,400,'INVALID_INPUT','Data pendaftaran tidak valid.');
   const result=provision(parsed.data);if(!result)return deny(res,409,'ALREADY_EXISTS','Email atau slug tidak tersedia.');
   audit(req,'TENANT_PROVISION',result.tenantId);return res.status(201).json({data:result});

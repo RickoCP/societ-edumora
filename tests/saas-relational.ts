@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {Pool} from 'pg';
 import {once} from 'node:events';
 import {spawnSync} from 'node:child_process';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,createHash} from 'node:crypto';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -10,8 +10,12 @@ import express from 'express';
 import {apiRouter} from '../src/server/api.ts';
 import {initializeStorage} from '../src/server/persistence.ts';
 import {db} from '../src/server/db.ts';
+import {resolveAuthContext} from '../src/server/auth.ts';
+import {retrieveSemantic,vectorDimension} from '../src/server/vector.ts';
 import {schema} from '../src/server/storage/schema.ts';
 import {directSchoolLists} from '../src/server/storage/repositories.ts';
+import {assertDedicatedCell} from '../src/server/storage/dedicated-cell.ts';
+import {readAggregate} from '../src/server/storage/read-aggregates.ts';
 import {createRelationalSchema} from '../src/server/storage/relational.ts';
 const pool=new Pool({connectionString:process.env.DATABASE_URL});
 if(process.env.EDUMORA_TEST_LEGACY_MIGRATION==='true'){
@@ -48,6 +52,13 @@ app.get('/api/v1/schools/:id/__test-concurrency',async(req,res)=>{
  await Promise.race([barrier,new Promise(r=>setTimeout(r,1000))]);
  res.json({data:{before,after:db.schools.map(s=>s.id),parallel:entered===2}});
 });
+if(process.env.EDUMORA_TEST_PGVECTOR==='true'){
+ await pool.query('CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public');
+ app.get('/api/v1/schools/:id/__test-semantic',async(req,res)=>{
+  const a=resolveAuthContext(String(req.headers.authorization||'').replace(/^Bearer /,''));if(!a||!db.schools.some(s=>s.id===req.params.id&&s.tenantId===a.tenantId))return res.status(403).json({error:{code:'FORBIDDEN'}});
+  try{res.json({data:await retrieveSemantic(a,req.params.id,'fixture-model',Array.from({length:vectorDimension},(_,i)=>i===0?1:0))});}catch(e){res.status(500).json({error:{code:'VECTOR_TEST_FAILED',message:String(e)}});}
+ });
+}
 app.use('/api/v1',apiRouter);
 const server=app.listen(0,'127.0.0.1');await once(server,'listening');
 const base='http://127.0.0.1:'+(server.address() as any).port+'/api/v1';
@@ -72,6 +83,13 @@ try{
  const doc=await req('/schools/'+a.schoolId+'/knowledge/documents',201,owner.token,{title:'Test curriculum',category:'CURRICULUM_GUIDE',content:'Synthetic training material for school integration testing.',accessRole:'MANAGEMENT_ONLY'});
  const documents=await req('/schools/'+a.schoolId+'/knowledge/documents',200,owner.token);
  assert.deepEqual(documents.map((d:any)=>d.id),[doc.id]);
+ if(process.env.EDUMORA_TEST_PGVECTOR==='true'){
+  const vec=Array.from({length:vectorDimension},(_,i)=>i===0?1:0);
+  await pool.query('INSERT INTO edumora."knowledgeChunks" (id,"tenantId","schoolId","documentId",model,"documentHash",ordinal,text,embedding,"_position") VALUES ($1,$2,$3,$4,$5,$6,0,$7,$8,0)',['vector-fixture',a.tenantId,a.schoolId,doc.id,'fixture-model',createHash('sha256').update(doc.content).digest('hex'),doc.content,JSON.stringify(vec)]);
+  const found=await req('/schools/'+a.schoolId+'/__test-semantic',200,owner.token);assert.equal(found[0].id,doc.id);
+  await req('/schools/'+a.schoolId+'/__test-semantic',403,other.token);
+  console.log('Real pgvector scoped ranking verified.');
+ }
  await req('/schools/'+b.schoolId+'/knowledge/documents',403,owner.token);
  const event=await req('/schools/'+a.schoolId+'/events',201,owner.token,{title:'School Science Day',description:'Science',kind:'EVENT',startAt:new Date(Date.now()+86400000).toISOString(),endAt:new Date(Date.now()+172800000).toISOString(),capacity:10,requiresGuardianConsent:false});
  const eventView=await req('/schools/'+a.schoolId+'/events',200,owner.token);
@@ -79,6 +97,15 @@ try{
  await req('/schools/'+b.schoolId+'/events',403,owner.token);
  const direct=await req('/schools/'+a.schoolId+'/classrooms',200,owner.token);assert(direct.some((v:any)=>v.id===c.id));
  for(const path of Object.keys(directSchoolLists)){const records=await req('/schools/'+a.schoolId+'/'+path,200,owner.token);assert(Array.isArray(records),path);}
+ // Exercise all exact GET paths covered by aggregate-specific hydration in PostgreSQL.
+ const getPaths=(apiRouter as any).stack.flatMap((l:any)=>l.route?.methods.get&&typeof l.route.path==='string'&&l.route.path.startsWith('/schools/:schoolId/')?[l.route.path]:[]).filter((p:string)=>!p.replace(':schoolId','').includes(':'));
+ let readCount=0;
+ for(const route of getPaths){const target=route.replace(':schoolId',a.schoolId);if(!readAggregate(target))continue;await req(target,200,owner.token);readCount++;}
+ assert(readCount>=40);console.log('Aggregate read paths validated against PostgreSQL: '+readCount);
+ const started=performance.now();const latencies:number[]=[];
+ await Promise.all(Array.from({length:40},async(_,i)=>{const begin=performance.now(),schoolId=i%2?a.schoolId:b.schoolId,token=i%2?owner.token:other.token;const rows=await req('/schools',200,token);assert.deepEqual(rows.map((x:any)=>x.id),[schoolId]);latencies.push(performance.now()-begin);}));
+ latencies.sort((a,b)=>a-b);console.log('Local concurrent reads: 40; elapsed '+Math.round(performance.now()-started)+'ms; p95 '+Math.round(latencies[Math.ceil(latencies.length*.95)-1])+'ms (not production benchmark)');
+ const cell=await pool.connect();try{process.env.EDUMORA_DEDICATED_TENANT_ID=a.tenantId;await assert.rejects(assertDedicatedCell(cell),/exactly the configured tenant/);}finally{delete process.env.EDUMORA_DEDICATED_TENANT_ID;cell.release();}
  const grant=await req('/saas/platform/addons',201,admin.token,{tenantId:a.tenantId,kind:'STUDENTS',quantity:10,reference:'test-contract',expiresAt:new Date(Date.now()+86400000).toISOString()});
  const addons=await req('/saas/addons',200,owner.token);assert(addons.some((v:any)=>v.id===grant.id));
  const student=await pool.query('SELECT "tenantId" FROM edumora.students');assert.equal(student.rows[0].tenantId,a.tenantId);
@@ -106,7 +133,7 @@ try{
  // Simulate version 1 in this disposable integration database and verify only additive upgrade.
  const migration=await pool.connect();try{
   await migration.query('BEGIN');await migration.query('DROP TABLE edumora."mediaAssets", edumora."privacyRequests", edumora."domainClaims", edumora."schoolEvents", edumora."eventRegistrations", edumora."tenantAddons", edumora."aiUsageEntries", edumora."knowledgeChunks", edumora."ssoBindings"');await migration.query('UPDATE edumora.schema_version SET version=1');await createRelationalSchema(migration);await migration.query('COMMIT');
-  assert.equal((await pool.query('SELECT version FROM edumora.schema_version')).rows[0].version,7);assert.equal((await pool.query('SELECT count(*)::int AS n FROM edumora.students')).rows[0].n,1);
+  assert.equal((await pool.query('SELECT version FROM edumora.schema_version')).rows[0].version,8);assert.equal((await pool.query('SELECT count(*)::int AS n FROM edumora.students')).rows[0].n,1);
  }finally{migration.release();}
  console.log('Operations worker and relational encrypted backup/restore passed.');
  console.log('Relational storage, onboarding, scoped API, and direct RLS checks passed ('+Object.keys(schema).length+' domain tables).');

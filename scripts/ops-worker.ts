@@ -1,3 +1,4 @@
+import {assertDedicatedCell} from '../src/server/storage/dedicated-cell.ts';
 import {deliverNotification,notificationConfig} from '../src/server/notifications.ts';
 import {purgeExpiredMedia} from '../src/server/media.ts';
 import 'dotenv/config';
@@ -15,7 +16,7 @@ async function tick(){
  try{
   await client.query('BEGIN');await client.query("SET LOCAL lock_timeout='15s'");
   await client.query('SELECT pg_advisory_xact_lock(82733001)');
-  await enterControlScope(client);
+  await enterControlScope(client);await assertDedicatedCell(client);
   if(!await hasRelational(client))throw Error('Initialize application schema first');
   const before=await readRelational(client);
   for(const [k,v] of Object.entries(before))if(Array.isArray((db as any)[k]))(db as any)[k]=structuredClone(v);

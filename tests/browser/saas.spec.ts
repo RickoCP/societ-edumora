@@ -44,3 +44,13 @@ test('mobile platform login and operations panel',async({page})=>{
  await page.getByRole('button',{name:'Keluar',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Masuk ke workspace'})).toBeVisible();
 });
+test('school analytics and encrypted offline archive controls',async({page})=>{
+ await login(page,'kepala.sd@yayasannusantara.org');
+ await expect(page.getByRole('heading',{name:'Analitik sekolah · catatan aktual'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Unduh CSV presensi agregat'})).toBeVisible();
+ await page.getByRole('button',{name:/Presensi/}).first().click();
+ await expect(page.getByText('Arsip presensi offline terenkripsi',{exact:true})).toBeVisible();
+ await page.locator('input[name=phrase]').fill('browser synthetic archive passphrase');
+ await page.getByRole('button',{name:'Aktifkan / pulihkan arsip'}).click();
+ await expect(page.getByText('Arsip aktif; antrean disimpan terenkripsi di perangkat ini.')).toBeVisible();
+});

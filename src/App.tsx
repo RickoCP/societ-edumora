@@ -1,3 +1,5 @@
+import AnalyticsPanel from './components/AnalyticsPanel.tsx';
+import {openVault,vaultScope,type OfflineItem} from './lib/offline-vault.ts';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -469,16 +471,23 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
 
 export default function App() {
   const [token, setToken] = useState<string>('');
-  const [offlineAttendance,setOfflineAttendance]=useState<{sessionId:string;studentId:string;status:string}[]>([]);
+  const [offlineAttendance,setOfflineAttendance]=useState<OfflineItem[]>([]);
   const [syncingAttendance,setSyncingAttendance]=useState(false);
   const [demo, setDemo] = useState(false);
   const [saasOpen,setSaasOpen]=useState(false);
-  const [schoolOptions,setSchoolOptions]=useState<Array<{id:string;name:string}>>([]);
+  const [schoolOptions,setSchoolOptions]=useState<Array<{id:string;name:string;npsn?:string;level?:string}>>([]);
   const schoolRequest=useRef<AbortController|null>(null);
   const [planModules,setPlanModules]=useState<string[]|null>(null);
   const [classroomOptions,setClassroomOptions]=useState<Array<{id:string;name:string}>>([]);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [activeContext, setActiveContext] = useState<ActiveContext | null>(null);
+  const vault=useRef<Awaited<ReturnType<typeof openVault>>|null>(null);
+  const vaultWork=useRef<Promise<void>>(Promise.resolve());
+  const [vaultReady,setVaultReady]=useState(false),[vaultBusy,setVaultBusy]=useState(false),[vaultError,setVaultError]=useState('');
+  const activeVaultScope=activeContext?.schoolId&&user?vaultScope(activeContext.tenantId,activeContext.schoolId,user.id,activeContext.role):'';
+  useEffect(()=>{vault.current=null;setVaultReady(false);setVaultError('');},[activeVaultScope]);
+  useEffect(()=>{const v=vault.current;if(!v||!vaultReady)return;const copy=[...offlineAttendance];vaultWork.current=vaultWork.current.catch(()=>{}).then(()=>v.save(copy)).catch(()=>{setVaultError('Penyimpanan terenkripsi gagal. Jangan tutup halaman sebelum sinkron.');});},[offlineAttendance,vaultReady]);
+
   const [availableMemberships, setAvailableMemberships] = useState<MembershipOption[]>([]);
   const [currentTab, setCurrentTab] = useState<TabId>('overview');
 
@@ -634,28 +643,18 @@ export default function App() {
     if(next)setCurrentTab(next.id);
   },[planModules,currentTab,activeContext?.role]);
 
-  const loginDefaultUser = async (email: string, password?:string, mfaCode?:string) => {
-    if(!password&&!demo)return;
-    schoolRequest.current?.abort();
-    setLoading(true);
-    try {
-      const res = await fetch('/api/v1/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password: password || 'password123',mfaCode }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setSaasOpen(['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN'].includes(data.data.activeContext.role));
+  const completeLogin=async(session:any)=>{
+        vault.current=null;setVaultReady(false);setOfflineAttendance([]);
+        setSaasOpen(['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN'].includes(session.activeContext.role));
         setSchoolOptions([]);
-        const schoolResponse=await fetch('/api/v1/schools',{headers:{Authorization:'Bearer '+data.data.token}});
+        const schoolResponse=await fetch('/api/v1/schools',{headers:{Authorization:'Bearer '+session.token}});
         if(schoolResponse.ok)setSchoolOptions((await schoolResponse.json()).data);
-        setUser(data.data.user);
-        setActiveContext(data.data.activeContext);
-        setAvailableMemberships(data.data.availableMemberships || []);
-        setToken(data.data.token);
+        setUser(session.user);
+        setActiveContext(session.activeContext);
+        setAvailableMemberships(session.availableMemberships || []);
+        setToken(session.token);
         
-        const newRole = data.data.activeContext?.role || 'SCHOOL_PRINCIPAL';
+        const newRole = session.activeContext?.role || 'SCHOOL_PRINCIPAL';
         const allowedItems = ALL_NAV_ITEMS.filter(item => {
           if (item.allowedRoles.includes('ALL')) return true;
           return item.allowedRoles.includes(newRole);
@@ -669,7 +668,22 @@ export default function App() {
         }
         setIsBottomSheetOpen(false);
         setRoleDropdownOpen(false);
-        loadSchoolData(data.data.token, data.data.activeContext.schoolId);
+        loadSchoolData(session.token, session.activeContext.schoolId);
+  };
+  const loginDefaultUser = async (email: string, password?:string, mfaCode?:string) => {
+    if(!password&&!demo)return;
+    if(token){if(syncingAttendance||vaultBusy){notify('Tunggu proses presensi selesai.','error');return;}if(offlineAttendance.length&&!window.confirm(vaultReady?'Beralih akun? Arsip terenkripsi tetap tersimpan.':'Beralih akun dan buang antrean sementara?'))return;await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum beralih akun.','error');return;}}
+    schoolRequest.current?.abort();
+    setLoading(true);
+    try {
+      const res = await fetch('/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, password: password || 'password123',mfaCode }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        await completeLogin(data.data);
       } else {
         throw new Error(data.error?.message || 'Gagal login');
       }
@@ -952,9 +966,15 @@ export default function App() {
   };
 
   // Action: Check-in Attendance
-  // Volatile queue: no student identifiers are written to disk or service-worker caches.
+  // Optional encrypted vault is scoped to the signed-in user, tenant, school and role.
+  const unlockOffline=async(passphrase:string)=>{
+    if(!activeVaultScope||vaultBusy||vaultReady||!planModules?.includes('M49'))return;
+    setVaultBusy(true);setVaultError('');
+    try{const v=await openVault(activeVaultScope,passphrase);const merged=[...v.items.filter(i=>!offlineAttendance.some(x=>x.sessionId===i.sessionId&&x.studentId===i.studentId)),...offlineAttendance];if(merged.length>100)throw Error('Antrean gabungan melebihi 100 item. Sinkronkan antrean dahulu.');await v.save(merged);vault.current=v;setOfflineAttendance(merged);setVaultReady(true);}
+    catch(e){setVaultError(e instanceof Error?e.message:'Tidak dapat membuka arsip');}finally{setVaultBusy(false);}
+  };
   const syncAttendance=async()=>{
-    if(!token||!activeContext?.schoolId||!navigator.onLine||syncingAttendance||!offlineAttendance.length)return;
+    if(!token||!activeContext?.schoolId||!navigator.onLine||syncingAttendance||vaultBusy||!offlineAttendance.length)return;
     const items=[...offlineAttendance];setSyncingAttendance(true);
     try{const r=await fetch(`/api/v1/schools/${activeContext.schoolId}/attendance/offline-batch`,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({items})});
       const j=await r.json();if(!r.ok)throw Error(j.error?.message||'Sinkronisasi gagal');
@@ -965,12 +985,12 @@ export default function App() {
     }catch(e){notify(e instanceof Error?e.message:'Sinkronisasi gagal','error');}finally{setSyncingAttendance(false);}
   };
   const handleCheckIn = async (sessionId: string, studentId: string, status: string) => {
-    if (!token || !activeContext?.schoolId) return;
+    if (!token || !activeContext?.schoolId || vaultBusy || syncingAttendance) return;
     if(!navigator.onLine){
       if(!planModules?.includes('M49')){notify('Paket tidak mendukung presensi offline','error');return;}
       if(offlineAttendance.length>=100&&!offlineAttendance.some(x=>x.studentId===studentId&&x.sessionId===sessionId)){notify('Antrean penuh. Sinkronkan terlebih dahulu.','error');return;}
       setOfflineAttendance(prev=>[...prev.filter(x=>x.sessionId!==sessionId||x.studentId!==studentId),{sessionId,studentId,status}]);
-      notify('Presensi tersimpan sementara pada tab ini; belum tersinkron.');return;
+      notify(vaultReady?'Presensi masuk antrean terenkripsi; belum tersinkron.':'Presensi tersimpan sementara pada tab ini; belum tersinkron.');return;
     }
 
     try {
@@ -1146,18 +1166,19 @@ export default function App() {
   };
 
   const switchSchool=async(tenantId:string,schoolId:string|null,role:string)=>{
-    if(syncingAttendance){notify("Tunggu sinkronisasi presensi selesai.","error");return;}
+    if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}
     schoolRequest.current?.abort();setLoading(true);
     try{
-      if(offlineAttendance.length&&!window.confirm('Presensi belum tersinkron. Pindah konteks dan buang antrean?'))return;
+      if(offlineAttendance.length&&!window.confirm(vaultReady?'Pindah konteks? Arsip terenkripsi tetap tersimpan.':'Presensi belum tersinkron. Pindah konteks dan buang antrean?'))return;
+      await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum pindah.','error');return;}
       const r=await fetch('/api/v1/auth/switch-context',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({tenantId,schoolId,role})});
       const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Konteks ditolak');
-      setOfflineAttendance([]);setActiveContext(j.data.activeContext);setSchoolDropdownOpen(false);setCurrentTab(role==='STUDENT'||role==='PARENT_GUARDIAN'?'portals':'overview');
+      vault.current=null;setVaultReady(false);setOfflineAttendance([]);setActiveContext(j.data.activeContext);setSchoolDropdownOpen(false);setCurrentTab(role==='STUDENT'||role==='PARENT_GUARDIAN'?'portals':'overview');
       await loadSchoolData(token,schoolId);
     }catch(err){notify(err instanceof Error?err.message:'Gagal berpindah','error');}finally{setLoading(false);}
   };
-  const logout=async()=>{if(syncingAttendance){notify("Tunggu sinkronisasi presensi selesai.","error");return;}if(offlineAttendance.length&&!window.confirm('Presensi belum tersinkron. Keluar dan buang antrean?'))return;setOfflineAttendance([]);schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);loadSchoolData('',null);}};
-  if(!token)return <TenantLogin onLogin={loginDefaultUser} demo={demo}/>;
+  const logout=async()=>{if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}if(offlineAttendance.length&&!window.confirm(vaultReady?'Keluar? Arsip terenkripsi tetap tersimpan.':'Presensi belum tersinkron. Keluar dan buang antrean?'))return;await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum keluar.','error');return;}vault.current=null;setVaultReady(false);setOfflineAttendance([]);schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);loadSchoolData('',null);}};
+  if(!token)return <TenantLogin onLogin={loginDefaultUser} onSso={completeLogin} demo={demo}/>;
   if(saasOpen&&activeContext)return <SaaSPanel key={activeContext.tenantId+':'+activeContext.role} token={token} role={activeContext?.role||''} onClose={()=>setSaasOpen(false)} onLogout={logout}/>;
   return (
     <div className="min-h-screen bg-[#fdfbf7] dark:bg-[#0b0f17] text-stone-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
@@ -1172,7 +1193,7 @@ export default function App() {
       <ThemeSettingsModal
         isOpen={themeModalOpen}
         onClose={() => setThemeModalOpen(false)}
-        currentSchoolName={activeContext?.schoolName || 'SD Nusantara Utama'}
+        currentSchoolName={activeContext?.schoolName || 'Workspace sekolah'}
       />
 
       {/* Toast Notification */}
@@ -1767,6 +1788,7 @@ export default function App() {
             {/* VIEW 1: OVERVIEW & DASHBOARD (MODERN ACADEMIC INSTITUTIONAL COCKPIT) */}
             {entitled(currentTab) && currentTab === 'overview' && (
               <div className="space-y-6">
+                {activeContext?.schoolId&&planModules?.includes('M28')&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<AnalyticsPanel token={token} schoolId={activeContext.schoolId}/>}
                 {/* Academic Institution Masthead Banner */}
                 <div className="bg-white dark:bg-[#141c28] border border-[#e8e3d8] dark:border-slate-800 rounded-2xl p-6 shadow-xs relative overflow-hidden">
                   <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/5 dark:bg-amber-400/5 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none" />
@@ -1778,17 +1800,17 @@ export default function App() {
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <h1 className="font-serif font-bold text-lg sm:text-xl text-stone-900 dark:text-slate-100 tracking-tight">
-                            {activeContext?.schoolName || 'SD Nusantara Utama'}
+                            {activeContext?.schoolName || 'Workspace sekolah'}
                           </h1>
                           <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold">
-                            Akreditasi A Unggul
+                            {schoolOptions.find(s=>s.id===activeContext?.schoolId)?.level||'Jenjang belum tersedia'}
                           </span>
                           <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                            Kurikulum Merdeka
+                            {demo?'Mode demo':'Workspace aktif'}
                           </span>
                         </div>
                         <p className="text-xs text-stone-500 dark:text-slate-400 mt-1">
-                          NPSN: 20109988 &bull; Tapel 2024/2025 Semester Ganjil &bull; Naungan {activeContext?.tenantName || 'Yayasan Pendidikan Nusantara'}
+                          NPSN: {schoolOptions.find(s=>s.id===activeContext?.schoolId)?.npsn||'—'} &bull; Naungan {activeContext?.tenantName || '—'}
                         </p>
                       </div>
                     </div>
@@ -1826,7 +1848,7 @@ export default function App() {
                       <span className="text-xs text-stone-400 font-mono">Siswa</span>
                     </div>
                     <div className="mt-2 text-xs text-stone-500 dark:text-slate-400 flex items-center gap-1">
-                      <span>Tersalurkan di {metrics?.classroomsCount ?? 1} rombel kelas</span>
+                      <span>Tersalurkan di {metrics?.classroomsCount ?? 0} rombel kelas</span>
                     </div>
                   </div>
 
@@ -1842,7 +1864,7 @@ export default function App() {
                       <span className="text-xs text-stone-400 font-mono">Check-in</span>
                     </div>
                     <div className="mt-2 text-xs text-stone-500 dark:text-slate-400">
-                      Tercatat pada sesi presensi pagi
+                      Catatan dari sesi hari ini
                     </div>
                   </div>
 
@@ -2503,7 +2525,8 @@ export default function App() {
                   </p>
                 </div>
 
-                {offlineAttendance.length>0&&<div className="border rounded-xl p-3 bg-amber-50 text-amber-950 space-y-2"><p role="status" className="text-sm font-semibold">{offlineAttendance.length} presensi belum tersinkron</p><p className="text-xs">Hanya tersimpan di memori tab. Jangan tutup atau pindah sekolah sebelum sinkron. Konflik tidak menimpa catatan server.</p><div className="flex flex-wrap gap-2"><button disabled={syncingAttendance} onClick={syncAttendance} className="border rounded-lg px-3 py-2">Sinkronkan</button><button disabled={syncingAttendance} onClick={()=>{if(window.confirm('Buang seluruh presensi sementara?'))setOfflineAttendance([]);}} className="border rounded-lg px-3 py-2">Buang antrean</button></div></div>}
+                {planModules?.includes('M49')&&<div className="border rounded-xl p-3 space-y-2"><p className="font-semibold text-sm">Arsip presensi offline terenkripsi</p><p className="text-xs">Opsional pada perangkat pribadi. Gunakan frasa sandi khusus minimal 16 karakter, bukan sandi akun. Arsip berlaku maksimal 72 jam dan hanya dapat dibuka setelah masuk kembali ke konteks yang sama.</p>{!vaultReady&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();const f=e.currentTarget;const pass=String(new FormData(f).get('phrase'));f.reset();void unlockOffline(pass);}}><label className="text-xs">Frasa sandi arsip<input name="phrase" type="password" autoComplete="off" minLength={16} maxLength={256} required className="block border rounded p-2"/></label><button disabled={vaultBusy} className="border rounded p-2">Aktifkan / pulihkan arsip</button></form>}{vaultReady&&<p className="text-xs">Arsip aktif; antrean disimpan terenkripsi di perangkat ini.</p>}{vaultError&&<p role="alert" className="text-xs text-red-600">{vaultError}</p>}</div>}
+                {offlineAttendance.length>0&&<div className="border rounded-xl p-3 bg-amber-50 text-amber-950 space-y-2"><p role="status" className="text-sm font-semibold">{offlineAttendance.length} presensi belum tersinkron</p><p className="text-xs">{vaultReady?'Arsip terenkripsi aktif.':'Hanya tersimpan di memori tab. Jangan tutup atau pindah sekolah sebelum sinkron.'} Konflik tidak menimpa catatan server.</p><div className="flex flex-wrap gap-2"><button disabled={syncingAttendance} onClick={syncAttendance} className="border rounded-lg px-3 py-2">Sinkronkan</button><button disabled={syncingAttendance} onClick={()=>{if(window.confirm('Buang seluruh presensi sementara?'))setOfflineAttendance([]);}} className="border rounded-lg px-3 py-2">Buang antrean</button></div></div>}
                 {attendanceSessions.length > 0 && (
                   <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 p-5 shadow-xs space-y-4">
                     <div className="flex items-center justify-between pb-3 border-b border-[#e8e3d8] dark:border-slate-800">

@@ -348,3 +348,5 @@ This inventory is generated from actual route declarations and the backend entit
 - Browser smoke suite covers owner subscription quote/privacy, school activity creation, and mobile platform login. Full module and per-object audit remains pending.
 
 - P0–P3 regression suite adds 76 plan denials and 273 role-specific denial assertions across school operations, plus focused teacher scope, offline attendance, billing, knowledge, SSO and privacy regression tests. Route-level denial evidence does not establish full business workflow completion for all 50 modules.
+
+- Schema v8: 55 school GET routes tested against PostgreSQL under scoped hydration (including 28 direct school lists). Four Chromium smoke workflows, plus tests/saas-next.ts for analytics, event re-consent/demo ticket, encrypted attendance vault, OIDC and dedicated-cell guard. Positive GET coverage is not complete 50-module business E2E.

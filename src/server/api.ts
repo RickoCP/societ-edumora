@@ -1,3 +1,4 @@
+import {schoolAnalytics} from './analytics.ts';
 import {recordAiUsage,monthlyAiUsage,usageReservation} from './ai-usage.ts';
 import {notificationConfig} from './notifications.ts';
 import {attachEnterpriseSso} from './enterprise-sso.ts';
@@ -256,12 +257,14 @@ apiRouter.get('/schools/:schoolId/overview', requireAuth, (req: Request, res: Re
     });
   }
 
-  const students = db.students.filter(st => st.schoolId === schoolId && st.status === 'ACTIVE' && classAccess(auth,st.classroomId));
-  const classrooms = db.classrooms.filter(c => c.schoolId === schoolId);
-  const invoices = ['TEACHER','HOMEROOM_TEACHER'].includes(auth.role)?[]:db.invoices.filter(i => i.schoolId === schoolId);
-  const today = new Date().toISOString().split('T')[0];
-  const todaySessions = db.attendanceSessions.filter(s => s.schoolId === schoolId && s.date === today);
-  const todayRecords = db.attendanceRecords.filter(r => r.schoolId === schoolId && r.sessionId.startsWith('att_sess_'));
+  const allowed=planFor(auth.tenantId).modules;
+  const students = allowed.includes('M05')?db.students.filter(st => st.schoolId === schoolId && st.tenantId===auth.tenantId && st.status === 'ACTIVE' && classAccess(auth,st.classroomId)):[];
+  const classrooms = db.classrooms.filter(c => c.schoolId === schoolId && c.tenantId===auth.tenantId && classAccess(auth,c.id));
+  const invoices = !allowed.includes('M11')||['TEACHER','HOMEROOM_TEACHER'].includes(auth.role)?[]:db.invoices.filter(i => i.schoolId === schoolId && i.tenantId===auth.tenantId&&i.status!=='VOID');
+  const today = new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+  const todaySessions = allowed.includes('M07')?db.attendanceSessions.filter(s => s.tenantId===auth.tenantId && s.schoolId === schoolId && s.date === today && classAccess(auth,s.classroomId)):[];
+  const ids=new Set(todaySessions.map(s=>s.id));
+  const todayRecords = db.attendanceRecords.filter(r => r.tenantId===auth.tenantId && r.schoolId === schoolId && ids.has(r.sessionId));
 
   const totalInvoiced = invoices.reduce((acc, inv) => acc + inv.amountDue, 0);
   const totalPaid = invoices.reduce((acc, inv) => acc + inv.amountPaid, 0);
@@ -613,6 +616,7 @@ apiRouter.post('/schools/:schoolId/invoices/:invoiceId/pay', requireAuth, (req: 
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Tagihan tidak ditemukan.' } });
   }
 
+  if(invoice.id.startsWith('evtinv_')||invoice.status==='VOID')return deny(res,409,'INVALID_INVOICE','Tagihan ini tidak dapat dibayar melalui endpoint umum.');
   if (invoice.status === 'PAID') {
     return res.json({ data: invoice, alreadyPaid: true });
   }
@@ -1237,14 +1241,8 @@ apiRouter.post('/schools/:schoolId/announcements', requireAuth, (req: Request, r
   return res.status(201).json({ data: newAnc });
 });
 
-apiRouter.get('/schools/:schoolId/broadcasts', requireAuth, (req: Request, res: Response) => {
-  const auth = (req as any).auth;
-  const { schoolId } = req.params;
-  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
-  if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
-
-  const outbox = db.broadcastOutbox.filter(b => b.schoolId === schoolId);
-  return res.json({ data: outbox });
+apiRouter.get('/schools/:schoolId/broadcasts',requireAuth,async(req,res,next)=>{
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'broadcastOutbox',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 apiRouter.post('/schools/:schoolId/broadcasts/send', requireAuth, (req: Request, res: Response) => {
@@ -1681,14 +1679,8 @@ apiRouter.post('/schools/:schoolId/wallets/:studentId/topup', requireAuth, (req:
 });
 
 // M13: Smart Canteen POS
-apiRouter.get('/schools/:schoolId/canteen/items', requireAuth, (req: Request, res: Response) => {
-  const auth = (req as any).auth;
-  const { schoolId } = req.params;
-  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
-  if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
-
-  const items = db.canteenItems.filter(i => i.schoolId === schoolId);
-  return res.json({ data: items });
+apiRouter.get('/schools/:schoolId/canteen/items',requireAuth,async(req,res,next)=>{
+ try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'canteenItems',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 apiRouter.post('/schools/:schoolId/canteen/order', requireAuth, (req: Request, res: Response) => {
@@ -2047,19 +2039,13 @@ apiRouter.get('/schools/:schoolId/budget/plans',requireAuth,async(req,res,next)=
 
 // M28: Executive Analytics
 apiRouter.get('/schools/:schoolId/analytics/snapshot', requireAuth, (req: Request, res: Response) => {
-  const { schoolId } = req.params;
-  const snapshot = db.schoolKpiSnapshots.find(k => k.schoolId === schoolId) || {
-    id: 'kpi_default',
-    tenantId: 'tnt_default',
-    schoolId,
-    snapshotDate: new Date().toISOString().split('T')[0],
-    studentCount: db.students.filter(s => s.schoolId === schoolId).length,
-    teacherCount: db.employees.filter(e => e.schoolId === schoolId).length || 24,
-    attendanceRate: 98.2,
-    feeCollectionRate: 96.5,
-    averageGpa: 87.8,
-  };
-  return res.json({ data: snapshot });
+  const auth=(req as any).auth;
+  const range=z.object({from:z.iso.date().optional(),to:z.iso.date().optional()}).safeParse(req.query);
+  if(!range.success)return deny(res,400,'INVALID_RANGE','Rentang laporan tidak valid.');
+  const to=range.data.to||new Date().toISOString().slice(0,10);
+  const from=range.data.from||new Date(Date.parse(to)-29*86400000).toISOString().slice(0,10);
+  if(from>to||Date.parse(to)-Date.parse(from)>365*86400000)return deny(res,400,'INVALID_RANGE','Maksimal rentang 366 hari.');
+  return res.json({data:schoolAnalytics(auth.tenantId,req.params.schoolId,from,to,planFor(auth.tenantId).modules)});
 });
 
 // M29 & M47: Edumora AI Gateway & Knowledge Hub
@@ -2232,6 +2218,7 @@ apiRouter.post('/parent-portal/invoices/:id/pay', requireAuth, (req: Request, re
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Faktur tidak ditemukan.' } });
   }
 
+  if(invoice.id.startsWith('evtinv_')||invoice.status==='VOID')return deny(res,409,'INVALID_INVOICE','Tagihan ini tidak dapat dibayar melalui endpoint umum.');
   invoice.amountPaid = invoice.amountDue;
   invoice.status = 'PAID';
 
@@ -2243,7 +2230,7 @@ apiRouter.post('/parent-portal/invoices/:id/pay', requireAuth, (req: Request, re
     action: 'PAY_INVOICE_ONLINE',
     resource: 'invoices',
     resourceId: invoice.id,
-    details: { gateway: 'Midtrans/PaymentGateway' },
+    details: { gateway: 'DEMO_SIMULATION' },
     ipAddress: req.ip || '127.0.0.1',
   });
 
@@ -2251,7 +2238,7 @@ apiRouter.post('/parent-portal/invoices/:id/pay', requireAuth, (req: Request, re
     data: {
       invoice,
       receiptNumber: `RCP-PAY-${Date.now()}`,
-      message: 'Pembayaran SPP berhasil diproses melalui Payment Gateway.',
+      message: 'Simulasi pembayaran SPP berhasil. Tidak ada transaksi uang riil.',
     },
   });
 });

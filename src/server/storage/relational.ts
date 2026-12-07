@@ -65,7 +65,7 @@ export async function createRelationalSchema(client:PoolClient){
  const version=await client.query('SELECT version FROM edumora.schema_version WHERE id=1');
  if(version.rowCount){
   let v=version.rows[0].version;
-  if(v<1||v>7)throw Error('Unsupported relational schema version');
+  if(v<1||v>8)throw Error('Unsupported relational schema version');
   const add=async(name:string)=>{
    const spec=schema[name];const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
    const constraints=['PRIMARY KEY (id)','FOREIGN KEY ("tenantId") REFERENCES edumora.tenants(id) DEFERRABLE INITIALLY DEFERRED'];
@@ -93,6 +93,7 @@ export async function createRelationalSchema(client:PoolClient){
    await client.query('ALTER TABLE edumora."broadcastOutbox" ADD COLUMN IF NOT EXISTS "deliveryMode" text, ADD COLUMN IF NOT EXISTS attempts double precision, ADD COLUMN IF NOT EXISTS "nextAttemptAt" double precision');
    v=7;
   }
+  if(v===7){await client.query('ALTER TABLE edumora."schoolEvents" ADD COLUMN IF NOT EXISTS "ticketPrice" double precision');v=8;}
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');
   await createListIndexes(client);
@@ -137,7 +138,7 @@ export async function createRelationalSchema(client:PoolClient){
  }
  await client.query('CREATE UNIQUE INDEX ON edumora."domainClaims"(domain)');
  await addEventConstraints(client);
- await client.query('INSERT INTO edumora.schema_version VALUES (1,7)');
+ await client.query('INSERT INTO edumora.schema_version VALUES (1,8)');
  await client.query('REVOKE INSERT, UPDATE, DELETE ON edumora."tenantAddons" FROM '+role);
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');

@@ -1,9 +1,10 @@
+import EnterpriseLogin from './EnterpriseLogin.tsx';
 import React,{useEffect,useState} from 'react';
 type Plan={code:string;name:string;price:number;maxSchools:number;maxStudents:number;maxUsers:number;aiMonthly:number;modules:string[]};
 const money=(n:number)=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(n);
 const field='w-full rounded-lg border border-slate-300 bg-white p-2.5 text-slate-900 dark:bg-slate-800 dark:text-white dark:border-slate-600';
 const action='rounded-lg bg-indigo-700 px-4 py-2.5 text-white font-medium disabled:opacity-50';
-export function TenantLogin({onLogin,demo}:{onLogin:(email:string,password:string,mfaCode?:string)=>Promise<void>;demo:boolean}){
+export function TenantLogin({onLogin,onSso,demo}:{onSso:(session:any)=>Promise<void>;onLogin:(email:string,password:string,mfaCode?:string)=>Promise<void>;demo:boolean}){
  const [identityMode,setIdentityMode]=useState(''),[identityMessage,setIdentityMessage]=useState('');
  const [register,setRegister]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const [plans,setPlans]=useState<Plan[]>([]);
@@ -23,6 +24,7 @@ export function TenantLogin({onLogin,demo}:{onLogin:(email:string,password:strin
    <button type="button" className="text-indigo-600 text-sm" onClick={()=>{setRegister(!register);setError('');}}>{register?'Sudah punya akun? Masuk':'Belum punya akun? Daftar trial'}</button>
    {demo&&<div className="text-xs text-slate-500 space-y-2"><p>Mode demo aktif. Jangan masukkan data pribadi nyata.</p><div className="flex gap-2 flex-wrap">{['kepala.sd@yayasannusantara.org','ketua@yayasannusantara.org','superadmin@edumora.com'].map((email,i)=><button className="border rounded px-2 py-1" key={email} type="button" onClick={async()=>{setBusy(true);try{await onLogin(email,'password123');}catch(err){setError(err instanceof Error?err.message:'Gagal masuk');}finally{setBusy(false);}}} disabled={busy}>{['Demo sekolah','Demo yayasan','Demo platform'][i]}</button>)}</div></div>}
    </form>
+   <EnterpriseLogin onComplete={onSso}/>
    <section className="mt-2 bg-white dark:bg-slate-900 border rounded-xl p-4 space-y-2">
     <h2 className="font-semibold">Bantuan akun</h2><select className={field} value={identityMode} onChange={e=>{setIdentityMode(e.target.value);setIdentityMessage('');}}><option value="">Pilih tindakan</option><option value="request-verification">Kirim kode verifikasi</option><option value="verify-email">Verifikasi email</option><option value="request-reset">Lupa password</option><option value="reset-password">Atur ulang password</option><option value="accept-invite">Terima undangan</option></select>
     {identityMode&&<form className="space-y-2" onSubmit={async e=>{e.preventDefault();setIdentityMessage('');try{const f=Object.fromEntries(new FormData(e.currentTarget));const r=await fetch('/api/v1/auth/'+identityMode,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(f)});const j=await r.json();if(!r.ok)throw Error(j.error?.message||'Gagal');setIdentityMessage(j.data?.demoToken?'Kode demo: '+j.data.demoToken:'Permintaan berhasil. Periksa email bila memerlukan kode.');}catch(err){setIdentityMessage(String(err));}}}>

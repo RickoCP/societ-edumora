@@ -534,7 +534,7 @@ export default function StudentParentPortalView({
                       <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-center">
                         <div className="text-[11px] font-semibold text-slate-500 uppercase">Tingkat Hadir</div>
                         <div className="text-base font-bold text-emerald-600 font-mono mt-0.5">
-                          {studentData.attendanceStats?.attendanceRate || 100}%
+                          {studentData.attendanceStats?.total?studentData.attendanceStats.attendanceRate+'%':'—'}
                         </div>
                       </div>
                       <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-center">
