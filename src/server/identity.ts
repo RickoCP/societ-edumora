@@ -91,8 +91,21 @@ export function attachIdentityRoutes(router:Router,requireAuth:RequestHandler){
   const secret=crypto.randomBytes(20);db.mfaProfiles=db.mfaProfiles.filter(p=>p.id!==a.user.id);db.mfaProfiles.push({id:a.user.id,secret:seal(secret.toString('hex')),enabled:false,lastCounter:-1,recoveryHashes:[]});
   return res.json({data:{secret:base32(secret),issuer:'Edumora'}});
  });
+ router.get('/auth/mfa/status',requireAuth,(req,res)=>{
+  const a=ctx(req);const p=db.mfaProfiles.find(x=>x.id===a.user.id);
+  return res.json({data:{enabled:Boolean(p?.enabled),recoveryRemaining:p?.enabled?p.recoveryHashes.length:0}});
+ });
  router.post('/auth/mfa/enable',requireAuth,(req,res)=>{
   const a=ctx(req);const p=db.mfaProfiles.find(p=>p.id===a.user.id&&!p.enabled);if(!p||typeof req.body?.code!=='string'||!validateTotp(p,req.body.code))return deny(res,400,'INVALID_CODE','Kode MFA tidak valid.');
   const recoveryCodes=Array.from({length:8},()=>crypto.randomBytes(12).toString('hex'));p.recoveryHashes=recoveryCodes.map(hash);p.enabled=true;db.persistedSessions=db.persistedSessions.filter(s=>s.userId!==a.user.id);return res.json({data:{recoveryCodes}});
+ });
+ router.post('/auth/mfa/disable',requireAuth,(req,res)=>{
+  const a=ctx(req);
+  if(typeof req.body?.password!=='string'||req.body.password.length>128||!db.verifyPassword(req.body.password,a.user.passwordHash))return deny(res,401,'INVALID_CREDENTIALS','Password tidak cocok.');
+  const p=db.mfaProfiles.find(x=>x.id===a.user.id&&x.enabled);if(!p)return deny(res,404,'MFA_NOT_ENABLED','MFA tidak sedang aktif.');
+  if(!checkMfa(a.user.id,req.body?.code))return deny(res,400,'INVALID_CODE','Kode MFA atau kode pemulihan tidak valid.');
+  db.mfaProfiles=db.mfaProfiles.filter(x=>x.id!==a.user.id);
+  db.addAuditLog({tenantId:a.tenantId,schoolId:a.schoolId,userId:a.user.id,userName:a.user.name,action:'MFA_DISABLED',resource:'user',resourceId:a.user.id,details:{}});
+  return res.json({data:{disabled:true}});
  });
 }

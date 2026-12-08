@@ -6,6 +6,9 @@ const StudentDetailDialog=lazy(()=>import('./components/StudentDetailDialog.tsx'
 const ServiceWorkspace=lazy(()=>import('./components/WorkspacePanels.tsx').then(m=>({default:m.ServiceWorkspace})));
 const AnalyticsPanel=lazy(()=>import('./components/AnalyticsPanel.tsx'));
 const CbtWorkspace=lazy(()=>import('./features/cbt/CbtWorkspace.tsx'));
+const AnnouncementsBroadcastPanel=lazy(()=>import('./components/AcademicCrudPanels.tsx').then(m=>({default:m.AnnouncementsBroadcastPanel})));
+const LmsManagementPanel=lazy(()=>import('./components/AcademicCrudPanels.tsx').then(m=>({default:m.LmsManagementPanel})));
+const StudentEditModal=lazy(()=>import('./components/AcademicCrudPanels.tsx').then(m=>({default:m.StudentEditModal})));
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import {openVault,vaultScope,type OfflineItem} from './lib/offline-vault.ts';
 /**
@@ -477,7 +480,7 @@ export default function App() {
   const [schoolOptions,setSchoolOptions]=useState<Array<{id:string;name:string;npsn?:string;level?:string}>>([]);
   const schoolRequest=useRef<AbortController|null>(null);
   const [planModules,setPlanModules]=useState<string[]|null>(null);
-  const [classroomOptions,setClassroomOptions]=useState<Array<{id:string;name:string}>>([]);
+  const [classroomOptions,setClassroomOptions]=useState<Array<{id:string;name:string;homeroomTeacherId?:string}>>([]);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [activeContext, setActiveContext] = useState<ActiveContext | null>(null);
   const vault=useRef<Awaited<ReturnType<typeof openVault>>|null>(null);
@@ -614,25 +617,45 @@ export default function App() {
 
   const [showAddSlotModal, setShowAddSlotModal] = useState(false);
   const [newSlotForm, setNewSlotForm] = useState({
-    classroomId: 'cls_5a',
-    subjectId: 'sub_mat_5',
-    teacherId: 'usr_teacher_budi',
+    classroomId: '',
+    subjectId: '',
+    teacherId: '',
     dayOfWeek: 'SENIN',
     startTime: '10:45',
     endTime: '12:00',
-    roomName: 'Ruang Kelas 5-A',
+    roomName: 'Ruang Kelas',
   });
   const [clashError, setClashError] = useState<string | null>(null);
+  const [confirmDeleteSlotId, setConfirmDeleteSlotId] = useState<string | null>(null);
+  const [savingWebsite, setSavingWebsite] = useState(false);
+
+  const [editingStudent, setEditingStudent] = useState<StudentItem | null>(null);
+  const [enrollingStudent, setEnrollingStudent] = useState(false);
+
+  const [showAddSubjectModal, setShowAddSubjectModal] = useState(false);
+  const [newSubjectForm, setNewSubjectForm] = useState({ code: '', name: '', category: 'UMUM' });
+  const [savingSubject, setSavingSubject] = useState(false);
+  const [confirmDeleteSubjectId, setConfirmDeleteSubjectId] = useState<string | null>(null);
+
+  const [attendanceRecords, setAttendanceRecords] = useState<Array<{ id: string; sessionId: string; studentId: string; status: string }>>([]);
+  const [showNewSessionForm, setShowNewSessionForm] = useState(false);
+  const [newSessionForm, setNewSessionForm] = useState({ classroomId: '', date: new Date().toISOString().slice(0, 10), sessionType: 'DAILY_MORNING' });
+  const [creatingSession, setCreatingSession] = useState(false);
 
   const [showAddAssessmentModal, setShowAddAssessmentModal] = useState(false);
+  const [savingAssessment, setSavingAssessment] = useState(false);
   const [newAssessmentForm, setNewAssessmentForm] = useState({
-    classroomId: 'cls_5a',
-    subjectId: 'sub_mat_5',
-    title: 'Formatif 2: Perkalian dan Pembagian Pecahan',
+    classroomId: '',
+    subjectId: '',
+    title: '',
     type: 'FORMATIF',
     weight: 20,
     maxScore: 100,
   });
+
+  const [showGenerateReportModal, setShowGenerateReportModal] = useState(false);
+  const [reportForm, setReportForm] = useState({ studentId: '', semester: 'GANJIL', academicYear: '2026/2027', teacherNotes: '' });
+  const [savingReport, setSavingReport] = useState(false);
 
   // Inline confirmation states (zero window.confirm in iframe)
   const [confirmClearOffline, setConfirmClearOffline] = useState(false);
@@ -644,10 +667,15 @@ export default function App() {
   // Adversarial test runner state
   const [testResults, setTestResults] = useState<{ name: string; passed: boolean; message: string }[] | null>(null);
   const [runningTests, setRunningTests] = useState(false);
+  const notifyTimerRef = useRef<number | null>(null);
 
   const notify = (message: string, type: 'success' | 'error' = 'success') => {
+    if (notifyTimerRef.current !== null) window.clearTimeout(notifyTimerRef.current);
     setNotification({ message, type });
-    setTimeout(() => setNotification(null), 4000);
+    notifyTimerRef.current = window.setTimeout(() => {
+      setNotification(null);
+      notifyTimerRef.current = null;
+    }, 4000);
   };
 
   useEffect(() => {
@@ -899,33 +927,6 @@ export default function App() {
     }
   };
 
-  // Action: Create Assessment
-  const handleCreateAssessment = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!token || !activeContext?.schoolId) return;
-
-    try {
-      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/assessments`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(newAssessmentForm),
-      });
-      if (res.ok) {
-        notify('Komponen asesmen baru berhasil dibuat!');
-        setShowAddAssessmentModal(false);
-        loadSchoolData(token, activeContext.schoolId);
-      } else {
-        const err = await res.json();
-        notify(err.error?.message || 'Gagal membuat asesmen', 'error');
-      }
-    } catch {
-      notify('Gagal menghubungi backend', 'error');
-    }
-  };
-
   // Action: Approve Report Card
   const handleApproveReportCard = async (reportId: string) => {
     if (!token || !activeContext?.schoolId) return;
@@ -971,7 +972,8 @@ export default function App() {
   // Action: Enroll Student (Manual SIS)
   const handleEnrollStudent = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token || !activeContext?.schoolId) return;
+    if (!token || !activeContext?.schoolId || enrollingStudent) return;
+    setEnrollingStudent(true);
 
     try {
       const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/students`, {
@@ -993,6 +995,163 @@ export default function App() {
       }
     } catch {
       notify('Koneksi terputus', 'error');
+    } finally {
+      setEnrollingStudent(false);
+    }
+  };
+
+  // Action: Subject CRUD (M06)
+  const handleCreateSubject = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !activeContext?.schoolId || savingSubject) return;
+    setSavingSubject(true);
+    try {
+      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/subjects`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(newSubjectForm),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify(`Mata pelajaran ${newSubjectForm.name} berhasil ditambahkan.`);
+        setShowAddSubjectModal(false);
+        setNewSubjectForm({ code: '', name: '', category: 'UMUM' });
+        loadSchoolData(token, activeContext.schoolId);
+      } else {
+        notify(j.error?.message || 'Gagal menambahkan mata pelajaran', 'error');
+      }
+    } catch {
+      notify('Koneksi terputus', 'error');
+    } finally {
+      setSavingSubject(false);
+    }
+  };
+
+  const handleDeleteSubject = async (subjectId: string) => {
+    if (!token || !activeContext?.schoolId) return;
+    setConfirmDeleteSubjectId(null);
+    try {
+      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/subjects/${encodeURIComponent(subjectId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify('Mata pelajaran berhasil dihapus.');
+        loadSchoolData(token, activeContext.schoolId);
+      } else {
+        notify(j.error?.message || 'Gagal menghapus mata pelajaran', 'error');
+      }
+    } catch {
+      notify('Koneksi terputus', 'error');
+    }
+  };
+
+  // Action: Attendance Records & New Session (M07)
+  const loadAttendanceRecords = async (sessionId: string) => {
+    if (!token || !activeContext?.schoolId || !sessionId) {
+      setAttendanceRecords([]);
+      return;
+    }
+    try {
+      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/attendance/records?sessionId=${encodeURIComponent(sessionId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const j = await res.json();
+        setAttendanceRecords(Array.isArray(j.data) ? j.data : []);
+      }
+    } catch {
+      // ignore transient error
+    }
+  };
+
+  useEffect(() => {
+    if (currentTab === 'attendance' && activeSession?.id && token && activeContext?.schoolId) {
+      void loadAttendanceRecords(activeSession.id);
+    }
+  }, [currentTab, activeSession?.id, token, activeContext?.schoolId]);
+
+  const handleCreateSession = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !activeContext?.schoolId || creatingSession) return;
+    setCreatingSession(true);
+    try {
+      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/attendance/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(newSessionForm),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify('Sesi presensi baru berhasil dibuka.');
+        setShowNewSessionForm(false);
+        if (j.data?.id) setSelectedSessionId(j.data.id);
+        loadSchoolData(token, activeContext.schoolId);
+      } else {
+        notify(j.error?.message || 'Gagal membuka sesi presensi', 'error');
+      }
+    } catch {
+      notify('Koneksi terputus', 'error');
+    } finally {
+      setCreatingSession(false);
+    }
+  };
+
+  // Action: Create Assessment & Generate Report Card (M08)
+  const handleCreateAssessment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !activeContext?.schoolId || savingAssessment) return;
+    setSavingAssessment(true);
+    try {
+      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/assessments`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          ...newAssessmentForm,
+          weight: Number(newAssessmentForm.weight),
+          maxScore: Number(newAssessmentForm.maxScore),
+        }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify(`Asesmen "${newAssessmentForm.title}" berhasil dibuat.`);
+        setShowAddAssessmentModal(false);
+        setNewAssessmentForm({ classroomId: classroomOptions[0]?.id || '', subjectId: subjects[0]?.id || '', title: '', type: 'FORMATIF', weight: 20, maxScore: 100 });
+        loadSchoolData(token, activeContext.schoolId);
+      } else {
+        notify(j.error?.message || 'Gagal membuat asesmen', 'error');
+      }
+    } catch {
+      notify('Koneksi terputus', 'error');
+    } finally {
+      setSavingAssessment(false);
+    }
+  };
+
+  const handleGenerateReportCard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || !activeContext?.schoolId || savingReport) return;
+    setSavingReport(true);
+    try {
+      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/report-cards`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(reportForm),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify('Draf E-Rapor berhasil dibuat/diperbarui dari nilai siswa.');
+        setShowGenerateReportModal(false);
+        setReportForm({ studentId: '', semester: 'GANJIL', academicYear: '2026/2027', teacherNotes: '' });
+        loadSchoolData(token, activeContext.schoolId);
+      } else {
+        notify(j.error?.message || 'Gagal membuat draf rapor', 'error');
+      }
+    } catch {
+      notify('Koneksi terputus', 'error');
+    } finally {
+      setSavingReport(false);
     }
   };
 
@@ -1013,6 +1172,7 @@ export default function App() {
       setOfflineAttendance(prev=>prev.filter(x=>!accepted.has(JSON.stringify([x.sessionId,x.studentId,x.status]))));
       notify(accepted.size+' tersinkron; '+(items.length-accepted.size)+' perlu diperiksa.',accepted.size===items.length?'success':'error');
       await loadSchoolData(token,activeContext.schoolId);
+      if (activeSession?.id) void loadAttendanceRecords(activeSession.id);
     }catch(e){notify(e instanceof Error?e.message:'Sinkronisasi gagal','error');}finally{setSyncingAttendance(false);}
   };
   const handleCheckIn = async (sessionId: string, studentId: string, status: string) => {
@@ -1036,6 +1196,7 @@ export default function App() {
       if (res.ok) {
         notify(`Presensi siswa dicatat: ${status}`);
         loadSchoolData(token, activeContext.schoolId);
+        void loadAttendanceRecords(sessionId);
       } else {
         const err = await res.json();
         notify(err.error?.message || 'Gagal mencatat presensi', 'error');
@@ -1944,71 +2105,22 @@ export default function App() {
             )}
 
             {/* VIEW: LMS & TUGAS (M09) */}
-            {entitled(currentTab) && currentTab === 'lms' && (
-              <div className="space-y-6">
-                <div>
-                  <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                    Learning Management System (LMS - M09)
-                  </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Modul ajar digital, materi pelajaran, dan penugasan terstruktur untuk siswa.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {/* Modul Ajar */}
-                  <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-xs space-y-3">
-                    <div className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center justify-between">
-                      <span>Modul Materi Ajar</span>
-                      <span className="text-indigo-600 text-[11px]">{courseModules.length} Modul</span>
-                    </div>
-
-                    <div className="space-y-3">
-                      {courseModules.map(mod => (
-                        <div key={mod.id} className="p-4 bg-slate-50 rounded-lg border border-slate-200">
-                          <div className="flex items-center justify-between text-[11px] text-slate-500">
-                            <span className="font-semibold text-indigo-700">{mod.subjectName}</span>
-                            <span>{mod.classroomName}</span>
-                          </div>
-                          <div className="text-sm font-bold text-slate-900 mt-1">{mod.title}</div>
-                          <div className="text-xs text-slate-600 mt-1">{mod.description}</div>
-                          <div className="mt-3 p-3 bg-white rounded border border-slate-200 text-xs text-slate-700">
-                            {mod.content}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Penugasan Siswa */}
-                  <div className="bg-white rounded-lg border border-slate-200 p-5 shadow-xs space-y-3">
-                    <div className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center justify-between">
-                      <span>Penugasan Siswa</span>
-                      <span className="text-emerald-600 text-[11px]">{assignments.length} Tugas Aktif</span>
-                    </div>
-
-                    <div className="space-y-3">
-                      {assignments.map(asg => (
-                        <div key={asg.id} data-record-id={asg.id} className="p-4 bg-slate-50 rounded-lg border border-slate-200">
-                          <div className="flex items-center justify-between text-[11px]">
-                            <span className="font-semibold text-emerald-700">{asg.subjectName}</span>
-                            <span className="text-slate-500 font-mono">Batas: {asg.dueDate}</span>
-                          </div>
-                          <div className="text-sm font-bold text-slate-900 mt-1">{asg.title}</div>
-                          <div className="text-xs text-slate-600 mt-1">{asg.instructions}</div>
-
-                          <div className="mt-3 pt-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
-                            <span className="text-slate-500">Maks. Nilai: {asg.maxScore}</span>
-                            <span className="font-semibold text-indigo-600">
-                              {asg.submissionsCount ?? 0} Pengumpulan Siswa
-                            </span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
+            {entitled(currentTab) && currentTab === 'lms' && activeContext?.schoolId && (
+              <ErrorBoundary title="LMS & Penugasan">
+                <Suspense fallback={<div className="rounded-2xl border border-stone-200 bg-white p-6 text-xs text-stone-500 dark:border-slate-800 dark:bg-[#141c28]">Memuat LMS…</div>}>
+                  <LmsManagementPanel
+                    token={token}
+                    schoolId={activeContext.schoolId}
+                    role={activeContext.role}
+                    courseModules={courseModules}
+                    assignments={assignments}
+                    classrooms={classroomOptions}
+                    subjects={subjects}
+                    notify={notify}
+                    onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             )}
 
             {/* VIEW: CBT EXAMINATION ENGINE (M10) */}
@@ -2020,7 +2132,10 @@ export default function App() {
                     schoolId={activeContext.schoolId}
                     role={activeContext.role}
                     exams={exams}
+                    classrooms={classroomOptions}
+                    subjects={subjects}
                     notify={notify}
+                    onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
                   />
                 </Suspense>
               </ErrorBoundary>
@@ -2107,6 +2222,22 @@ export default function App() {
                   </p>
                 </div>
 
+                {(() => {
+                  const ws: SchoolWebsiteItem = schoolWebsite || {
+                    id: '',
+                    domain: '',
+                    theme: 'MODERN',
+                    siteTitle: `${activeContext?.schoolName || 'Sekolah'} — Website Resmi`,
+                    heroTitle: '',
+                    heroSubtitle: '',
+                    aboutText: '',
+                    contactPhone: '',
+                    contactEmail: '',
+                    publishedVersion: 1,
+                    isPublished: false,
+                  };
+                  const updateWs = (patch: Partial<SchoolWebsiteItem>) => setSchoolWebsite({ ...ws, ...patch });
+                  return (
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                   {/* Left: CMS Editor Settings */}
                   <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-xs space-y-4">
@@ -2119,17 +2250,41 @@ export default function App() {
                       <input
                         type="text"
                         disabled
-                        value={schoolWebsite?.publicUrl || ''}
+                        value={ws.publicUrl || ''}
                         className="w-full text-xs p-2.5 bg-slate-100 border border-slate-200 rounded-lg font-mono text-slate-600"
-                      />{schoolWebsite?.isPublished&&schoolWebsite.publicUrl&&<a className="text-xs text-indigo-700 underline" href={schoolWebsite.publicUrl} target="_blank" rel="noreferrer">Buka website publik</a>}
+                      />{ws.isPublished&&ws.publicUrl&&<a className="text-xs text-indigo-700 underline" href={ws.publicUrl} target="_blank" rel="noreferrer">Buka website publik</a>}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Tema Tampilan</label>
+                        <select
+                          value={ws.theme}
+                          onChange={e => updateWs({ theme: e.target.value as SchoolWebsiteItem['theme'] })}
+                          className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
+                        >
+                          <option value="MODERN">Modern</option>
+                          <option value="FORMAL">Formal Akademik</option>
+                          <option value="MINIMALIST">Minimalis</option>
+                        </select>
+                      </div>
+                      <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 pt-5 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={ws.isPublished}
+                          onChange={e => updateWs({ isPublished: e.target.checked })}
+                          className="rounded border-slate-300 text-indigo-600"
+                        />
+                        Publikasikan
+                      </label>
                     </div>
 
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Judul Website</label>
                       <input
                         type="text"
-                        value={schoolWebsite?.siteTitle || ''}
-                        onChange={e => schoolWebsite && setSchoolWebsite({ ...schoolWebsite, siteTitle: e.target.value })}
+                        value={ws.siteTitle}
+                        onChange={e => updateWs({ siteTitle: e.target.value })}
                         className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
                       />
                     </div>
@@ -2138,8 +2293,8 @@ export default function App() {
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Hero Headline</label>
                       <input
                         type="text"
-                        value={schoolWebsite?.heroTitle || ''}
-                        onChange={e => schoolWebsite && setSchoolWebsite({ ...schoolWebsite, heroTitle: e.target.value })}
+                        value={ws.heroTitle}
+                        onChange={e => updateWs({ heroTitle: e.target.value })}
                         className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
                       />
                     </div>
@@ -2148,8 +2303,8 @@ export default function App() {
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Hero Subtitle</label>
                       <textarea
                         rows={2}
-                        value={schoolWebsite?.heroSubtitle || ''}
-                        onChange={e => schoolWebsite && setSchoolWebsite({ ...schoolWebsite, heroSubtitle: e.target.value })}
+                        value={ws.heroSubtitle}
+                        onChange={e => updateWs({ heroSubtitle: e.target.value })}
                         className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
                       />
                     </div>
@@ -2158,25 +2313,71 @@ export default function App() {
                       <label className="block text-xs font-semibold text-slate-700 mb-1">Tentang Sekolah</label>
                       <textarea
                         rows={3}
-                        value={schoolWebsite?.aboutText || ''}
-                        onChange={e => schoolWebsite && setSchoolWebsite({ ...schoolWebsite, aboutText: e.target.value })}
+                        value={ws.aboutText}
+                        onChange={e => updateWs({ aboutText: e.target.value })}
                         className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
                       />
                     </div>
 
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Telepon</label>
+                        <input
+                          type="text"
+                          value={ws.contactPhone || ''}
+                          onChange={e => updateWs({ contactPhone: e.target.value })}
+                          className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
+                        <input
+                          type="email"
+                          value={ws.contactEmail || ''}
+                          onChange={e => updateWs({ contactEmail: e.target.value })}
+                          className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
                     <button
+                      type="button"
+                      disabled={savingWebsite}
                       onClick={async () => {
-                        if (!token || !activeContext?.schoolId || !schoolWebsite) return;
-                        const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/website`, {
-                          method: 'POST',
-                          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                          body: JSON.stringify(schoolWebsite),
-                        });
-                        if (res.ok) notify('Konfigurasi website berhasil disimpan dan dipublikasikan!');
+                        if (!token || !activeContext?.schoolId || savingWebsite) return;
+                        setSavingWebsite(true);
+                        try {
+                          const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/website`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                            body: JSON.stringify({
+                              theme: ws.theme,
+                              siteTitle: ws.siteTitle,
+                              heroTitle: ws.heroTitle,
+                              heroSubtitle: ws.heroSubtitle,
+                              aboutText: ws.aboutText,
+                              isPublished: ws.isPublished,
+                              contactPhone: ws.contactPhone,
+                              contactEmail: ws.contactEmail,
+                            }),
+                          });
+                          const j = await res.json().catch(() => ({}));
+                          if (res.ok) {
+                            if (j.data) setSchoolWebsite(j.data);
+                            notify('Konfigurasi website berhasil disimpan!');
+                            loadSchoolData(token, activeContext.schoolId);
+                          } else {
+                            notify(j.error?.message || 'Gagal menyimpan konfigurasi website', 'error');
+                          }
+                        } catch {
+                          notify('Koneksi ke server gagal', 'error');
+                        } finally {
+                          setSavingWebsite(false);
+                        }
                       }}
-                      className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
+                      className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
                     >
-                      Publikasikan Pembaruan Website
+                      {savingWebsite ? 'Menyimpan…' : 'Simpan & Terapkan Website'}
                     </button>
                   </div>
 
@@ -2185,10 +2386,14 @@ export default function App() {
                     <div className="px-4 py-3 bg-slate-100 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600">
                       <div className="flex items-center gap-2">
                         <Globe className="w-3.5 h-3.5 text-slate-500" />
-                        <span className="font-mono">{schoolWebsite?.domain}</span>
+                        <span className="font-mono">{ws.domain || ws.publicUrl || 'Belum ada domain kustom'}</span>
                       </div>
-                      <span className="text-emerald-700 font-semibold bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 text-[10px]">
-                        PUBLIK TERVERIFIKASI
+                      <span className={`font-semibold px-2 py-0.5 rounded border text-[10px] ${
+                        ws.isPublished
+                          ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                          : 'text-amber-700 bg-amber-50 border-amber-200'
+                      }`}>
+                        {ws.isPublished ? 'TERPUBLIKASI' : 'DRAF (BELUM PUBLIK)'}
                       </span>
                     </div>
 
@@ -2198,37 +2403,39 @@ export default function App() {
                           {activeContext?.schoolName}
                         </div>
                         <h2 className="text-2xl font-bold tracking-tight text-slate-900">
-                          {schoolWebsite?.heroTitle}
+                          {ws.heroTitle || ws.siteTitle}
                         </h2>
                         <p className="text-xs text-slate-600 max-w-xl">
-                          {schoolWebsite?.heroSubtitle}
+                          {ws.heroSubtitle}
                         </p>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
-                          <div className="text-xl font-bold font-mono text-indigo-700 tabular-nums">{students.length}</div>
+                          <div className="text-xl font-bold font-mono text-indigo-700 tabular-nums">{metrics?.activeStudents ?? students.length}</div>
                           <div className="text-xs text-slate-600 mt-0.5">Siswa Aktif Terdaftar</div>
                         </div>
                         <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
-                          <div className="text-xl font-bold font-mono text-emerald-700 tabular-nums">100%</div>
-                          <div className="text-xs text-slate-600 mt-0.5">Kurikulum Merdeka</div>
+                          <div className="text-xl font-bold font-mono text-emerald-700 tabular-nums">{ws.theme}</div>
+                          <div className="text-xs text-slate-600 mt-0.5">Tema Publik Aktif</div>
                         </div>
                         <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
-                          <div className="text-xl font-bold font-mono text-slate-800 tabular-nums">A</div>
-                          <div className="text-xs text-slate-600 mt-0.5">Akreditasi Unggul</div>
+                          <div className="text-xl font-bold font-mono text-slate-800 tabular-nums">v{ws.publishedVersion}</div>
+                          <div className="text-xs text-slate-600 mt-0.5">Versi Publikasi</div>
                         </div>
                       </div>
 
                       <div className="p-5 bg-indigo-50/50 rounded-lg border border-indigo-100 space-y-2">
                         <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-900">Profil &amp; Visi Pendidikan</h3>
                         <p className="text-xs text-slate-700 leading-relaxed">
-                          {schoolWebsite?.aboutText}
+                          {ws.aboutText}
                         </p>
                       </div>
                     </div>
                   </div>
                 </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -2281,6 +2488,9 @@ export default function App() {
                         <th className="py-3 px-4">Gender</th>
                         <th className="py-3 px-4">Rombel Kelas</th>
                         <th className="py-3 px-4">Status Akademik</th>
+                        {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
+                          <th className="py-3 px-4 text-right">Aksi</th>
+                        )}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
@@ -2304,6 +2514,17 @@ export default function App() {
                                 {student.status}
                               </span>
                             </td>
+                            {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
+                              <td className="py-3 px-4 text-right">
+                                <button
+                                  type="button"
+                                  onClick={() => setEditingStudent(student)}
+                                  className="px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-lg cursor-pointer"
+                                >
+                                  Edit
+                                </button>
+                              </td>
+                            )}
                           </tr>
                         ))}
                     </tbody>
@@ -2325,7 +2546,12 @@ export default function App() {
                         <button className="font-bold text-sm text-stone-900 dark:text-slate-100 text-left underline underline-offset-2" onClick={()=>setDetailStudent(student)}>{student.fullName}</button>
                         <div className="flex items-center justify-between text-xs text-stone-500 dark:text-slate-400 pt-1 border-t border-[#e8e3d8]/60 dark:border-slate-800">
                           <span>Kelas: <strong className="text-stone-800 dark:text-slate-200">{student.classroomName}</strong></span>
-                          <span className="font-mono text-[11px]">{student.gender === 'L' ? 'Laki-laki' : 'Perempuan'}</span>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono text-[11px]">{student.gender === 'L' ? 'Laki-laki' : 'Perempuan'}</span>
+                            {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
+                              <button type="button" onClick={() => setEditingStudent(student)} className="px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 rounded">Edit</button>
+                            )}
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -2346,23 +2572,65 @@ export default function App() {
                     </p>
                   </div>
 
-                  {['SCHOOL_PRINCIPAL', 'ACADEMIC_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
-                    <button
-                      onClick={() => {
-                        setClashError(null);
-                        setShowAddSlotModal(true);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs transition-colors shrink-0 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Tambah Jadwal Baru</span>
-                    </button>
+                  {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowAddSubjectModal(true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-900 dark:text-indigo-200 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-slate-700 rounded-lg shadow-xs transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Tambah Mapel</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setClashError(null);
+                          const firstClass = classroomOptions[0];
+                          const defaultTeacherId = firstClass?.homeroomTeacherId || timetables[0]?.teacherId || user?.id || '';
+                          setNewSlotForm(f => ({
+                            ...f,
+                            classroomId: f.classroomId || firstClass?.id || '',
+                            subjectId: f.subjectId || subjects[0]?.id || '',
+                            teacherId: f.teacherId || defaultTeacherId,
+                            roomName: f.roomName || (firstClass ? `Ruang ${firstClass.name}` : 'Ruang Kelas'),
+                          }));
+                          setShowAddSlotModal(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs transition-colors shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Tambah Jadwal Baru</span>
+                      </button>
+                    </div>
                   )}
                 </div>
 
+                {subjects.length > 0 && (
+                  <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 p-3 flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400 mr-1">Mata Pelajaran ({subjects.length}):</span>
+                    {subjects.map(sub => (
+                      <span key={sub.id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-stone-50 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-stone-800 dark:text-slate-200">
+                        <span className="font-mono text-[10px] font-bold text-indigo-700 dark:text-indigo-400">{sub.code}</span>
+                        <span>{sub.name}</span>
+                        {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
+                          confirmDeleteSubjectId === sub.id ? (
+                            <span className="inline-flex items-center gap-1 ml-1">
+                              <button type="button" onClick={() => void handleDeleteSubject(sub.id)} className="px-1.5 py-0.5 text-[10px] bg-rose-600 text-white rounded font-bold cursor-pointer">Hapus</button>
+                              <button type="button" onClick={() => setConfirmDeleteSubjectId(null)} className="px-1.5 py-0.5 text-[10px] border rounded cursor-pointer">Batal</button>
+                            </span>
+                          ) : (
+                            <button type="button" onClick={() => setConfirmDeleteSubjectId(sub.id)} className="text-stone-400 hover:text-rose-600 ml-0.5 cursor-pointer" aria-label={`Hapus mapel ${sub.name}`}>&times;</button>
+                          )
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 <label className="block text-sm">Hari<select className="ml-2 border rounded-lg p-2" value={scheduleDay} onChange={e=>setScheduleDay(e.target.value)}><option value="">Semua hari</option>{[...new Set(timetables.map(x=>x.dayOfWeek))].map(d=><option key={d}>{d}</option>)}</select></label>
                 <div className="sm:hidden grid gap-2">{timetables.filter(t=>!scheduleDay||t.dayOfWeek===scheduleDay).map(t=><article key={t.id} className="border rounded-lg bg-white dark:bg-slate-900 p-3"><p className="text-xs text-stone-500">{t.dayOfWeek} · {t.startTime}–{t.endTime}</p><h2 className="text-sm font-semibold">{t.subjectName}</h2><p className="text-xs">{t.classroomName} · {t.roomName} · {t.teacherName}</p></article>)}</div>
-                <WeeklySchedule slots={timetables} token={token} schoolId={activeContext?.schoolId||''} canEdit={['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext?.role||'')}/>
+                <WeeklySchedule slots={timetables} token={token} schoolId={activeContext?.schoolId||''} canEdit={['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext?.role||'')||(demo&&activeContext?.role==='PLATFORM_SUPER_ADMIN')}/>
                 <div className="hidden sm:block bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-x-auto shadow-xs">
                   <table className="w-full text-left border-collapse text-xs">
                     <thead>
@@ -2373,6 +2641,9 @@ export default function App() {
                         <th className="py-3 px-4">Mata Pelajaran</th>
                         <th className="py-3 px-4">Guru Pengampu</th>
                         <th className="py-3 px-4">Ruang Kelas</th>
+                        {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
+                          <th className="py-3 px-4 text-right">Aksi</th>
+                        )}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
@@ -2386,6 +2657,50 @@ export default function App() {
                           <td className="py-3 px-4 font-semibold text-stone-900 dark:text-slate-100">{slot.subjectName}</td>
                           <td className="py-3 px-4 text-stone-700 dark:text-slate-300">{slot.teacherName}</td>
                           <td className="py-3 px-4 text-stone-500 dark:text-slate-400 font-mono">{slot.roomName}</td>
+                          {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
+                            <td className="py-3 px-4 text-right">
+                              {confirmDeleteSlotId === slot.id ? (
+                                <span className="inline-flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      setConfirmDeleteSlotId(null);
+                                      if (!token || !activeContext?.schoolId) return;
+                                      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/timetables/${slot.id}`, {
+                                        method: 'DELETE',
+                                        headers: { Authorization: `Bearer ${token}` },
+                                      });
+                                      if (res.ok) {
+                                        notify('Slot jadwal berhasil dihapus');
+                                        loadSchoolData(token, activeContext.schoolId);
+                                      } else {
+                                        const j = await res.json().catch(() => ({}));
+                                        notify(j.error?.message || 'Gagal menghapus jadwal', 'error');
+                                      }
+                                    }}
+                                    className="px-2 py-1 text-[10px] font-bold bg-rose-600 text-white rounded"
+                                  >
+                                    Hapus
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteSlotId(null)}
+                                    className="px-2 py-1 text-[10px] border rounded"
+                                  >
+                                    Batal
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteSlotId(slot.id)}
+                                  className="px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded"
+                                >
+                                  Hapus
+                                </button>
+                              )}
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -2397,14 +2712,74 @@ export default function App() {
             {/* VIEW: PRESENSI HARIAN (M07) */}
             {entitled(currentTab) && currentTab === 'attendance' && (
               <div className="space-y-4">
-                <div>
-                  <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
-                    Smart Attendance &bull; Presensi Harian (M07)
-                  </h1>
-                  <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
-                    Pencatatan kehadiran harian siswa per kelas dengan validasi idempotensi tanpa double-scan.
-                  </p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
+                      Smart Attendance &bull; Presensi Harian (M07)
+                    </h1>
+                    <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+                      Pencatatan kehadiran harian siswa per kelas dengan validasi idempotensi tanpa double-scan.
+                    </p>
+                  </div>
+                  {(admins.includes(activeContext?.role || '') || teachers.includes(activeContext?.role || '')) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewSessionForm(f => ({ ...f, classroomId: f.classroomId || classroomOptions[0]?.id || '' }));
+                        setShowNewSessionForm(v => !v);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs transition-colors shrink-0 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{showNewSessionForm ? 'Tutup Form Sesi' : 'Buka Sesi Presensi'}</span>
+                    </button>
+                  )}
                 </div>
+
+                {showNewSessionForm && (
+                  <form onSubmit={handleCreateSession} className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 p-4 grid sm:grid-cols-4 gap-3 items-end">
+                    <label className="text-xs font-semibold text-stone-700 dark:text-slate-300">
+                      Kelas / Rombel
+                      <select
+                        required
+                        value={newSessionForm.classroomId}
+                        onChange={e => setNewSessionForm(f => ({ ...f, classroomId: e.target.value }))}
+                        className="mt-1 block w-full border rounded-lg p-2 bg-white dark:bg-slate-800 text-xs"
+                      >
+                        <option value="">Pilih kelas</option>
+                        {classroomOptions.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      </select>
+                    </label>
+                    <label className="text-xs font-semibold text-stone-700 dark:text-slate-300">
+                      Tanggal
+                      <input
+                        type="date"
+                        required
+                        value={newSessionForm.date}
+                        onChange={e => setNewSessionForm(f => ({ ...f, date: e.target.value }))}
+                        className="mt-1 block w-full border rounded-lg p-2 bg-white dark:bg-slate-800 text-xs"
+                      />
+                    </label>
+                    <label className="text-xs font-semibold text-stone-700 dark:text-slate-300">
+                      Jenis Sesi
+                      <select
+                        value={newSessionForm.sessionType}
+                        onChange={e => setNewSessionForm(f => ({ ...f, sessionType: e.target.value }))}
+                        className="mt-1 block w-full border rounded-lg p-2 bg-white dark:bg-slate-800 text-xs"
+                      >
+                        <option value="DAILY_MORNING">Harian Pagi</option>
+                        <option value="SUBJECT">Sesi Mata Pelajaran</option>
+                      </select>
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={creatingSession}
+                      className="px-4 py-2 text-xs font-bold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg disabled:opacity-50 cursor-pointer"
+                    >
+                      {creatingSession ? 'Membuka…' : 'Simpan Sesi'}
+                    </button>
+                  </form>
+                )}
 
                 {planModules?.includes('M49')&&<div className="border rounded-xl p-3 space-y-2"><p className="font-semibold text-sm">Arsip presensi offline terenkripsi</p><p className="text-xs">Opsional pada perangkat pribadi. Gunakan frasa sandi khusus minimal 16 karakter, bukan sandi akun. Arsip berlaku maksimal 72 jam dan hanya dapat dibuka setelah masuk kembali ke konteks yang sama.</p>{!vaultReady&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();const f=e.currentTarget;const pass=String(new FormData(f).get('phrase'));f.reset();void unlockOffline(pass);}}><label className="text-xs">Frasa sandi arsip<input name="phrase" type="password" autoComplete="off" minLength={16} maxLength={256} required className="block border rounded p-2"/></label><button disabled={vaultBusy} className="border rounded p-2">Aktifkan / pulihkan arsip</button></form>}{vaultReady&&<p className="text-xs">Arsip aktif; antrean disimpan terenkripsi di perangkat ini.</p>}{vaultError&&<p role="alert" className="text-xs text-red-600">{vaultError}</p>}</div>}
                 {offlineAttendance.length>0&&<div className="border rounded-xl p-3 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-100 border-amber-300 dark:border-amber-800 space-y-2"><p role="status" className="text-sm font-semibold">{offlineAttendance.length} presensi belum tersinkron</p><p className="text-xs">{vaultReady?'Arsip terenkripsi aktif.':'Hanya tersimpan di memori tab. Jangan tutup atau pindah sekolah sebelum sinkron.'} Konflik tidak menimpa catatan server.</p><div className="flex flex-wrap items-center gap-2"><button type="button" disabled={syncingAttendance} onClick={syncAttendance} className="border rounded-lg px-3 py-2 text-xs font-semibold bg-white dark:bg-slate-900">Sinkronkan</button>{confirmClearOffline?(<div className="flex items-center gap-2 text-xs"><span>Buang seluruh antrean sementara?</span><button type="button" disabled={syncingAttendance} onClick={()=>{setOfflineAttendance([]);setConfirmClearOffline(false);}} className="rounded-lg bg-rose-600 px-3 py-1.5 font-semibold text-white">Ya, buang</button><button type="button" onClick={()=>setConfirmClearOffline(false)} className="rounded-lg border px-3 py-1.5">Batal</button></div>):(<button type="button" disabled={syncingAttendance} onClick={()=>setConfirmClearOffline(true)} className="border rounded-lg px-3 py-2 text-xs font-medium">Buang antrean</button>)}</div></div>}
@@ -2422,35 +2797,50 @@ export default function App() {
                     </div>
 
                     <div className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
-                      {students.filter(student=>student.classroomId===activeSession.classroomId).map(student => (
+                      {students.filter(student=>student.classroomId===activeSession.classroomId).map(student => {
+                        const recorded = attendanceRecords.find(r => r.studentId === student.id && r.sessionId === activeSession.id);
+                        return (
                         <div key={student.id} data-record-id={student.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <div className="font-semibold text-stone-900 dark:text-slate-100 text-xs">{student.fullName}</div>
-                            <div className="text-[11px] text-stone-400 dark:text-slate-500 font-mono">NIS: {student.nis}</div>
+                          <div className="flex items-center gap-2.5">
+                            <div>
+                              <div className="font-semibold text-stone-900 dark:text-slate-100 text-xs">{student.fullName}</div>
+                              <div className="text-[11px] text-stone-400 dark:text-slate-500 font-mono">NIS: {student.nis}</div>
+                            </div>
+                            {recorded && (
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${
+                                recorded.status === 'HADIR' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                                recorded.status === 'TERLAMBAT' ? 'bg-amber-50 text-amber-700 border-amber-200' :
+                                recorded.status === 'ALFA' ? 'bg-rose-50 text-rose-700 border-rose-200' :
+                                'bg-sky-50 text-sky-700 border-sky-200'
+                              }`}>
+                                {recorded.status}
+                              </span>
+                            )}
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <button
                               onClick={() => handleCheckIn(activeSession.id, student.id, 'HADIR')}
-                              className="px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 border border-emerald-300 dark:border-emerald-800 rounded-lg transition-colors cursor-pointer"
+                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer border ${recorded?.status === 'HADIR' ? 'bg-emerald-600 text-white border-emerald-700' : 'text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 border-emerald-300 dark:border-emerald-800'}`}
                             >
                               Hadir
                             </button>
                             <button
                               onClick={() => handleCheckIn(activeSession.id, student.id, 'TERLAMBAT')}
-                              className="px-3 py-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 border border-amber-300 dark:border-amber-800 rounded-lg transition-colors cursor-pointer"
+                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer border ${recorded?.status === 'TERLAMBAT' ? 'bg-amber-600 text-white border-amber-700' : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 border-amber-300 dark:border-amber-800'}`}
                             >
                               Terlambat
                             </button>
-                            {['SAKIT','IZIN'].map(status=><button key={status} className="px-2 py-2 text-xs border rounded-lg" onClick={()=>handleCheckIn(activeSession.id,student.id,status)}>{status==='SAKIT'?'Sakit':'Izin'}</button>)}
+                            {['SAKIT','IZIN'].map(status=><button key={status} className={`px-2 py-2 text-xs border rounded-lg cursor-pointer ${recorded?.status === status ? 'bg-sky-600 text-white border-sky-700' : ''}`} onClick={()=>handleCheckIn(activeSession.id,student.id,status)}>{status==='SAKIT'?'Sakit':'Izin'}</button>)}
                             <button
                               onClick={() => handleCheckIn(activeSession.id, student.id, 'ALFA')}
-                              className="px-3 py-1.5 text-xs font-semibold text-rose-800 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 border border-rose-300 dark:border-rose-800 rounded-lg transition-colors cursor-pointer"
+                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer border ${recorded?.status === 'ALFA' ? 'bg-rose-600 text-white border-rose-700' : 'text-rose-800 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 border-rose-300 dark:border-rose-800'}`}
                             >
                               Alfa
                             </button>
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -2460,13 +2850,45 @@ export default function App() {
             {/* VIEW: PENILAIAN & RAPOR (M08) */}
             {entitled(currentTab) && currentTab === 'grading' && (
               <div className="space-y-6">
-                <div>
-                  <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
-                    Penilaian &bull; E-Rapor Digital (M08)
-                  </h1>
-                  <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
-                    Pengelolaan asesmen formatif/sumatif Kurikulum Merdeka dan alur persetujuan rapor resmi kepala sekolah.
-                  </p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
+                      Penilaian &bull; E-Rapor Digital (M08)
+                    </h1>
+                    <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+                      Pengelolaan asesmen formatif/sumatif Kurikulum Merdeka dan alur persetujuan rapor resmi kepala sekolah.
+                    </p>
+                  </div>
+                  {(admins.includes(activeContext?.role || '') || teachers.includes(activeContext?.role || '')) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewAssessmentForm(f => ({
+                            ...f,
+                            classroomId: f.classroomId || classroomOptions[0]?.id || '',
+                            subjectId: f.subjectId || subjects[0]?.id || '',
+                          }));
+                          setShowAddAssessmentModal(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Buat Asesmen</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setReportForm(f => ({ ...f, studentId: f.studentId || students[0]?.id || '' }));
+                          setShowGenerateReportModal(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-900 dark:text-indigo-200 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-slate-700 hover:bg-indigo-50 rounded-lg shadow-xs cursor-pointer"
+                      >
+                        <Award className="w-3.5 h-3.5" />
+                        <span>Buat / Perbarui Rapor</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {(admins.includes(activeContext?.role||'')||teachers.includes(activeContext?.role||''))&&<details className="border rounded-lg p-3 space-y-3"><summary className="cursor-pointer font-semibold">Input nilai & asesmen</summary><form className="grid gap-2 sm:grid-cols-2" onSubmit={async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));try{const r=await fetch('/api/v1/schools/'+activeContext!.schoolId+'/grades',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...f,score:Number(f.score)})});const j=await r.json();notify(r.ok?'Nilai tersimpan':j.error?.message||'Gagal menyimpan',r.ok?'success':'error');if(r.ok)void loadSchoolData(token,activeContext!.schoolId);}catch{notify('Koneksi gagal','error');}}}><label className="text-sm">Asesmen<select name="assessmentId" required value={gradeAssessment} onChange={e=>setGradeAssessment(e.target.value)} className="block w-full border rounded-lg p-2"><option value="">Pilih asesmen</option>{assessments.map(a=><option key={a.id} value={a.id}>{a.title} · {a.classroomName}</option>)}</select></label><label className="text-sm">Siswa<select name="studentId" required className="block w-full border rounded-lg p-2"><option value="">Pilih siswa</option>{students.filter(x=>x.classroomId===assessments.find(a=>a.id===gradeAssessment)?.classroomId).map(x=><option key={x.id} value={x.id}>{x.fullName}</option>)}</select></label><label className="text-sm">Nilai<input name="score" type="number" required min="0" max={assessments.find(a=>a.id===gradeAssessment)?.maxScore||100} className="block w-full border rounded-lg p-2"/></label><label className="text-sm">Catatan<input name="feedback" className="block w-full border rounded-lg p-2"/></label><button className="bg-indigo-950 text-white rounded-lg p-2">Simpan nilai</button></form>{grades.filter(x=>!gradeAssessment||x.assessmentId===gradeAssessment).slice(0,10).map(g=><p className="text-sm" key={g.id}>{g.studentName} · {g.assessmentTitle} · {g.score}</p>)}</details>}
@@ -2642,12 +3064,12 @@ export default function App() {
                           </span>
                           <span
                             className={`font-semibold ${
-                              ['M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M07', 'M08', 'M09', 'M10', 'M11', 'M15', 'M20', 'M23', 'M24', 'M46'].includes(mod.code)
+                              mod.status === 'VERIFIED' || mod.status === 'ACTIVE'
                                 ? 'text-emerald-700'
-                                : 'text-slate-500'
+                                : 'text-amber-700'
                             }`}
                           >
-                            {['M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M07', 'M08', 'M09', 'M10', 'M11', 'M15', 'M20', 'M23', 'M24', 'M46'].includes(mod.code) ? 'Terverifikasi' : 'Terjadwal'}
+                            {mod.status === 'VERIFIED' ? 'Terverifikasi' : mod.status === 'ACTIVE' ? 'Aktif' : mod.status || 'Fondasi'}
                           </span>
                         </div>
                       </div>
@@ -2735,19 +3157,23 @@ export default function App() {
 
             {/* VIEW: CANTEEN & WALLET (M12, M13, M14) */}
             {entitled(currentTab) && currentTab === 'canteen_wallet' && (
-              ['STUDENT','CANTEEN_OPERATOR'].includes(activeContext?.role||'') && activeContext?.schoolId ? <ServiceWorkspace key={token+':'+activeContext.schoolId+':canteen:'+activeContext.role} token={token} schoolId={activeContext.schoolId} role={activeContext.role} kind="canteen" modules={planModules||[]} demo={demo}/> : <CanteenWalletView planModules={planModules||[]} key={activeContext?.schoolId}
-                token={token}
-                schoolId={activeContext?.schoolId || ''}
-                userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
-                notify={notify}
-                wallets={wallets}
-                canteenItems={canteenItems}
-                smartCards={smartCards}
-                onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
-              />
+              ['STUDENT','CANTEEN_OPERATOR'].includes(activeContext?.role||'') && activeContext?.schoolId ? (
+                <ServiceWorkspace key={token+':'+activeContext.schoolId+':canteen:'+activeContext.role} token={token} schoolId={activeContext.schoolId} role={activeContext.role} kind="canteen" modules={planModules||[]} demo={demo}/>
+              ) : !demo && activeContext?.schoolId && planModules?.includes('M13') && ['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role) ? (
+                <ServiceWorkspace key={token+':'+activeContext.schoolId+':canteen:admin'} token={token} schoolId={activeContext.schoolId} role="CANTEEN_OPERATOR" kind="canteen" modules={planModules||[]} demo={false}/>
+              ) : (
+                <CanteenWalletView planModules={planModules||[]} key={activeContext?.schoolId}
+                  token={token}
+                  schoolId={activeContext?.schoolId || ''}
+                  userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
+                  notify={notify}
+                  wallets={wallets}
+                  canteenItems={canteenItems}
+                  smartCards={smartCards}
+                  onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
+                />
+              )
             )}
-
-            {entitled(currentTab)&&currentTab==='canteen_wallet'&&!demo&&activeContext?.schoolId&&planModules?.includes('M13')&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<ServiceWorkspace token={token} schoolId={activeContext.schoolId} role="CANTEEN_OPERATOR" kind="canteen" modules={planModules||[]} demo={false}/>}
 
             {/* VIEW: HR & PAYROLL (M16) */}
             {entitled(currentTab) && currentTab === 'hr_payroll' && (
@@ -2766,7 +3192,7 @@ export default function App() {
 
             {/* VIEW: LIBRARY & ASSETS (M17, M18) */}
             {entitled(currentTab) && currentTab === 'library' && (
-              ['STUDENT','LIBRARIAN','CANTEEN_OPERATOR'].includes(activeContext?.role||'') && activeContext?.schoolId ? <ServiceWorkspace key={token+':'+activeContext.schoolId+':library:'+activeContext.role} token={token} schoolId={activeContext.schoolId} role={activeContext.role} kind="library" modules={planModules||[]} demo={demo}/> : <LibraryAssetsView planModules={planModules||[]} key={activeContext?.schoolId}
+              ['STUDENT','LIBRARIAN'].includes(activeContext?.role||'') && activeContext?.schoolId ? <ServiceWorkspace key={token+':'+activeContext.schoolId+':library:'+activeContext.role} token={token} schoolId={activeContext.schoolId} role={activeContext.role} kind="library" modules={planModules||[]} demo={demo}/> : <LibraryAssetsView planModules={planModules||[]} key={activeContext?.schoolId}
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
                 notify={notify}
@@ -2794,7 +3220,7 @@ export default function App() {
               />
             )}
 
-            {currentTab==='media'&&planModules?.includes('M45')&&activeContext?.schoolId&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<MediaPanel token={token} schoolId={activeContext.schoolId}/>}
+            {entitled(currentTab)&&currentTab==='media'&&activeContext?.schoolId&&<MediaPanel token={token} schoolId={activeContext.schoolId}/>}
             {/* VIEW: FACILITIES, LOGISTICS & BUDGET (M26, M42, M43, M44, M45) */}
             {entitled(currentTab) && ['facilities','budget','accreditation'].includes(currentTab) && (
               <FacilitiesBudgetView key={currentTab} section={currentTab==='budget'?'budget':currentTab==='accreditation'?'accreditation':undefined} planModules={planModules||[]}
@@ -2812,9 +3238,22 @@ export default function App() {
               />
             )}
 
-            {currentTab==='knowledge'&&planModules?.includes('M47')&&activeContext?.schoolId&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<KnowledgePanel key={token+':'+activeContext.schoolId} token={token} schoolId={activeContext.schoolId}/>}
+            {entitled(currentTab)&&currentTab==='knowledge'&&activeContext?.schoolId&&<KnowledgePanel key={token+':'+activeContext.schoolId} token={token} schoolId={activeContext.schoolId}/>}
             {currentTab==='analytics'&&activeContext?.schoolId&&<AnalyticsPanel token={token} schoolId={activeContext.schoolId}/>}
-            {currentTab==='announcements'&&<section className="space-y-3"><h1 className="text-xl font-bold">Pengumuman sekolah</h1>{announcements.length?announcements.map(a=><article key={a.id} data-record-id={a.id} className="border rounded-lg p-3"><h2 className="font-semibold">{a.title}</h2><p className="text-sm whitespace-pre-wrap">{a.content}</p></article>):<p className="text-sm">Belum ada pengumuman.</p>}</section>}
+            {currentTab==='announcements'&&activeContext?.schoolId&&(
+              <ErrorBoundary title="Pengumuman & Broadcast">
+                <Suspense fallback={<div className="rounded-2xl border border-stone-200 bg-white p-6 text-xs text-stone-500">Memuat pengumuman…</div>}>
+                  <AnnouncementsBroadcastPanel
+                    token={token}
+                    schoolId={activeContext.schoolId}
+                    role={activeContext.role}
+                    announcements={announcements}
+                    notify={notify}
+                    onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
+                  />
+                </Suspense>
+              </ErrorBoundary>
+            )}
             {/* VIEW: STUDENT & PARENT PORTALS & AI ADVISOR (M21, M22, M29, M38, M47) */}
             {entitled(currentTab) && currentTab === 'portals' && (
               <StudentParentPortalView planModules={planModules||[]} demo={demo} onNavigate={setCurrentTab} key={token+':'+activeContext?.schoolId+':'+activeContext?.role}
@@ -2832,6 +3271,7 @@ export default function App() {
       </Suspense></main>
 
       {detailStudent&&entitled('students')&&currentTab==='students'&&<Suspense fallback={null}><StudentDetailDialog student={detailStudent} token={token} schoolId={activeContext?.schoolId||''} onClose={()=>setDetailStudent(null)} links={(['attendance','grading','finance'] as TabId[]).filter(t=>entitled(t)).map(t=>({id:t,label:ALL_NAV_ITEMS.find(i=>i.id===t)?.label||t,onClick:()=>{setDetailStudent(null);setCurrentTab(t);}}))}/></Suspense>}
+      {editingStudent&&activeContext?.schoolId&&<Suspense fallback={null}><StudentEditModal student={editingStudent} classrooms={classroomOptions} token={token} schoolId={activeContext.schoolId} notify={notify} onClose={()=>setEditingStudent(null)} onSaved={()=>{setEditingStudent(null);if(token&&activeContext?.schoolId)loadSchoolData(token,activeContext.schoolId);}}/></Suspense>}
       {showNewInvoiceModal&&entitled('finance')&&<div role="dialog" aria-modal="true" aria-label="Terbitkan tagihan" className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-3"><form onSubmit={handleCreateInvoice} className="max-w-md w-full bg-white dark:bg-slate-900 rounded-xl border p-4 space-y-3"><h2 className="text-lg font-semibold">Terbitkan tagihan baru</h2><label className="block text-sm">Siswa<select className="block w-full border rounded-lg p-2" required value={newInvoiceForm.studentId} onChange={e=>setNewInvoiceForm(f=>({...f,studentId:e.target.value}))}><option value="">Pilih siswa</option>{students.filter(x=>x.status==='ACTIVE').map(x=><option key={x.id} value={x.id}>{x.fullName}</option>)}</select></label><label className="block text-sm">Judul<input className="block w-full border rounded-lg p-2" required value={newInvoiceForm.title} onChange={e=>setNewInvoiceForm(f=>({...f,title:e.target.value}))}/></label><label className="block text-sm">Nominal (Rp)<input className="block w-full border rounded-lg p-2" type="number" min="1" max="1000000000" required value={newInvoiceForm.amountDue||''} onChange={e=>setNewInvoiceForm(f=>({...f,amountDue:Number(e.target.value)}))}/></label><label className="block text-sm">Jatuh tempo<input className="block w-full border rounded-lg p-2" type="date" value={newInvoiceForm.dueDate} onChange={e=>setNewInvoiceForm(f=>({...f,dueDate:e.target.value}))}/></label><div className="flex gap-2 justify-end"><button type="button" className="border rounded-lg px-4 py-2" onClick={()=>setShowNewInvoiceModal(false)}>Batal</button><button className="bg-indigo-950 text-white rounded-lg px-4 py-2">Terbitkan</button></div></form></div>}
       {/* Modal: Tambah Jadwal Pelajaran (with Clash Detection Alert) */}
       {showAddSlotModal && (
@@ -2855,20 +3295,44 @@ export default function App() {
             )}
 
             <form onSubmit={handleAddSlot} className="mt-4 space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Hari Belajar</label>
-                <select
-                  value={newSlotForm.dayOfWeek}
-                  onChange={e => setNewSlotForm({ ...newSlotForm, dayOfWeek: e.target.value })}
-                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
-                >
-                  <option value="SENIN">Senin</option>
-                  <option value="SELASA">Selasa</option>
-                  <option value="RABU">Rabu</option>
-                  <option value="KAMIS">Kamis</option>
-                  <option value="JUMAT">Jumat</option>
-                  <option value="SABTU">Sabtu</option>
-                </select>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Kelas / Rombel</label>
+                  <select
+                    required
+                    value={newSlotForm.classroomId}
+                    onChange={e => {
+                      const cls = classroomOptions.find(c => c.id === e.target.value);
+                      setNewSlotForm({
+                        ...newSlotForm,
+                        classroomId: e.target.value,
+                        teacherId: newSlotForm.teacherId || cls?.homeroomTeacherId || user?.id || '',
+                        roomName: cls ? `Ruang ${cls.name}` : newSlotForm.roomName,
+                      });
+                    }}
+                    className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
+                  >
+                    <option value="">Pilih kelas</option>
+                    {classroomOptions.map(c => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Hari Belajar</label>
+                  <select
+                    value={newSlotForm.dayOfWeek}
+                    onChange={e => setNewSlotForm({ ...newSlotForm, dayOfWeek: e.target.value })}
+                    className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
+                  >
+                    <option value="SENIN">Senin</option>
+                    <option value="SELASA">Selasa</option>
+                    <option value="RABU">Rabu</option>
+                    <option value="KAMIS">Kamis</option>
+                    <option value="JUMAT">Jumat</option>
+                    <option value="SABTU">Sabtu</option>
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -2897,14 +3361,40 @@ export default function App() {
               <div>
                 <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Mata Pelajaran</label>
                 <select
+                  required
                   value={newSlotForm.subjectId}
                   onChange={e => setNewSlotForm({ ...newSlotForm, subjectId: e.target.value })}
                   className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
                 >
+                  <option value="">Pilih mata pelajaran</option>
                   {subjects.map(s => (
                     <option key={s.id} value={s.id}>{s.name} ({s.code})</option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Guru Pengampu</label>
+                {(() => {
+                  const teacherMap = new Map<string, string>();
+                  for (const t of timetables) if (t.teacherId) teacherMap.set(t.teacherId, t.teacherName || t.teacherId);
+                  for (const c of classroomOptions) if (c.homeroomTeacherId && !teacherMap.has(c.homeroomTeacherId)) teacherMap.set(c.homeroomTeacherId, `Wali Kelas ${c.name}`);
+                  if (user?.id && !teacherMap.has(user.id)) teacherMap.set(user.id, user.name);
+                  const teacherOptions = Array.from(teacherMap.entries());
+                  return (
+                    <select
+                      required
+                      value={newSlotForm.teacherId}
+                      onChange={e => setNewSlotForm({ ...newSlotForm, teacherId: e.target.value })}
+                      className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
+                    >
+                      <option value="">Pilih guru pengampu</option>
+                      {teacherOptions.map(([id, label]) => (
+                        <option key={id} value={id}>{label}</option>
+                      ))}
+                    </select>
+                  );
+                })()}
               </div>
 
               <div>
@@ -2944,15 +3434,27 @@ export default function App() {
           <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
             <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">Daftarkan Siswa Baru (SIS)</h2>
             <form onSubmit={handleEnrollStudent} className="mt-4 space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Nomor Induk Siswa (NIS) *</label>
-                <input
-                  type="text"
-                  required
-                  value={newStudentForm.nis}
-                  onChange={e => setNewStudentForm({ ...newStudentForm, nis: e.target.value })}
-                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
-                />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Nomor Induk Siswa (NIS) *</label>
+                  <input
+                    type="text"
+                    required
+                    value={newStudentForm.nis}
+                    onChange={e => setNewStudentForm({ ...newStudentForm, nis: e.target.value })}
+                    className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">NISN (Opsional)</label>
+                  <input
+                    type="text"
+                    value={newStudentForm.nisn}
+                    onChange={e => setNewStudentForm({ ...newStudentForm, nisn: e.target.value })}
+                    placeholder="0012345678"
+                    className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
+                  />
+                </div>
               </div>
               <div>
                 <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Nama Lengkap Siswa *</label>
@@ -2965,10 +3467,10 @@ export default function App() {
                 />
               </div>
               <label className="block text-xs font-semibold">Kelas
-                <select required value={newStudentForm.classroomId} onChange={e=>setNewStudentForm({...newStudentForm,classroomId:e.target.value})} className="block w-full p-2 rounded border"><option value="">Pilih kelas</option>{classroomOptions.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
+                <select required value={newStudentForm.classroomId} onChange={e=>setNewStudentForm({...newStudentForm,classroomId:e.target.value})} className="block w-full p-2 rounded border bg-white dark:bg-slate-800"><option value="">Pilih kelas</option>{classroomOptions.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select>
               </label>
               <label className="block text-xs font-semibold">Jenis kelamin
-                <select value={newStudentForm.gender} onChange={e=>setNewStudentForm({...newStudentForm,gender:e.target.value})} className="block w-full p-2 rounded border"><option value="L">Laki-laki</option><option value="P">Perempuan</option></select>
+                <select value={newStudentForm.gender} onChange={e=>setNewStudentForm({...newStudentForm,gender:e.target.value})} className="block w-full p-2 rounded border bg-white dark:bg-slate-800"><option value="L">Laki-laki</option><option value="P">Perempuan</option></select>
               </label>
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#e8e3d8] dark:border-slate-800">
                 <button
@@ -2980,10 +3482,136 @@ export default function App() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-xl shadow-xs cursor-pointer"
+                  disabled={enrollingStudent}
+                  className="px-4 py-2 text-xs font-bold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 disabled:opacity-50 rounded-xl shadow-xs cursor-pointer"
                 >
-                  Simpan Siswa
+                  {enrollingStudent ? 'Menyimpan…' : 'Simpan Siswa'}
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Tambah Mata Pelajaran (M06) */}
+      {showAddSubjectModal && (
+        <div role="dialog" aria-modal="true" aria-label="Tambah Mata Pelajaran" className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
+            <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">Tambah Mata Pelajaran Baru</h2>
+            <form onSubmit={handleCreateSubject} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Kode Mapel *</label>
+                <input type="text" required placeholder="Contoh: MTK-05" value={newSubjectForm.code} onChange={e => setNewSubjectForm(f => ({ ...f, code: e.target.value }))} className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border rounded-xl" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Nama Mata Pelajaran *</label>
+                <input type="text" required placeholder="Contoh: Matematika" value={newSubjectForm.name} onChange={e => setNewSubjectForm(f => ({ ...f, name: e.target.value }))} className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border rounded-xl" />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Kategori</label>
+                <select value={newSubjectForm.category} onChange={e => setNewSubjectForm(f => ({ ...f, category: e.target.value }))} className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border rounded-xl">
+                  <option value="UMUM">Umum</option>
+                  <option value="PAI">Pendidikan Agama</option>
+                  <option value="MUATAN_LOKAL">Muatan Lokal</option>
+                  <option value="KEJURUAN">Kejuruan</option>
+                </select>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#e8e3d8] dark:border-slate-800">
+                <button type="button" onClick={() => setShowAddSubjectModal(false)} className="px-3.5 py-2 text-xs font-semibold border rounded-xl cursor-pointer">Batal</button>
+                <button type="submit" disabled={savingSubject} className="px-4 py-2 text-xs font-bold text-white bg-indigo-950 dark:bg-indigo-600 rounded-xl disabled:opacity-50 cursor-pointer">{savingSubject ? 'Menyimpan…' : 'Simpan Mapel'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Buat Asesmen Baru (M08) */}
+      {showAddAssessmentModal && (
+        <div role="dialog" aria-modal="true" aria-label="Buat Asesmen Baru" className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
+            <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">Buat Asesmen Baru (M08)</h2>
+            <form onSubmit={handleCreateAssessment} className="mt-4 space-y-3">
+              <div className="grid grid-cols-2 gap-3">
+                <label className="text-xs font-semibold">
+                  Kelas *
+                  <select required value={newAssessmentForm.classroomId} onChange={e => setNewAssessmentForm(f => ({ ...f, classroomId: e.target.value }))} className="mt-1 block w-full p-2 border rounded-xl bg-white dark:bg-slate-800">
+                    <option value="">Pilih kelas</option>
+                    {classroomOptions.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs font-semibold">
+                  Mata Pelajaran *
+                  <select required value={newAssessmentForm.subjectId} onChange={e => setNewAssessmentForm(f => ({ ...f, subjectId: e.target.value }))} className="mt-1 block w-full p-2 border rounded-xl bg-white dark:bg-slate-800">
+                    <option value="">Pilih mapel</option>
+                    {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+                  </select>
+                </label>
+              </div>
+              <label className="block text-xs font-semibold">
+                Judul Asesmen *
+                <input type="text" required placeholder="Contoh: Ulangan Harian Bab 3" value={newAssessmentForm.title} onChange={e => setNewAssessmentForm(f => ({ ...f, title: e.target.value }))} className="mt-1 block w-full p-2.5 border rounded-xl bg-white dark:bg-slate-800" />
+              </label>
+              <div className="grid grid-cols-3 gap-2">
+                <label className="text-xs font-semibold">
+                  Jenis
+                  <select value={newAssessmentForm.type} onChange={e => setNewAssessmentForm(f => ({ ...f, type: e.target.value }))} className="mt-1 block w-full p-2 border rounded-xl bg-white dark:bg-slate-800">
+                    <option value="FORMATIF">Formatif</option>
+                    <option value="SUMATIF_LINGKUP_MATERI">Sumatif Materi</option>
+                    <option value="SUMATIF_AKHIR_SEMESTER">Sumatif Akhir</option>
+                  </select>
+                </label>
+                <label className="text-xs font-semibold">
+                  Bobot (%)
+                  <input type="number" min="1" max="100" required value={newAssessmentForm.weight} onChange={e => setNewAssessmentForm(f => ({ ...f, weight: Number(e.target.value) }))} className="mt-1 block w-full p-2 border rounded-xl bg-white dark:bg-slate-800" />
+                </label>
+                <label className="text-xs font-semibold">
+                  Nilai Maks.
+                  <input type="number" min="1" max="1000" required value={newAssessmentForm.maxScore} onChange={e => setNewAssessmentForm(f => ({ ...f, maxScore: Number(e.target.value) }))} className="mt-1 block w-full p-2 border rounded-xl bg-white dark:bg-slate-800" />
+                </label>
+              </div>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#e8e3d8] dark:border-slate-800">
+                <button type="button" onClick={() => setShowAddAssessmentModal(false)} className="px-3.5 py-2 text-xs font-semibold border rounded-xl cursor-pointer">Batal</button>
+                <button type="submit" disabled={savingAssessment} className="px-4 py-2 text-xs font-bold text-white bg-indigo-950 dark:bg-indigo-600 rounded-xl disabled:opacity-50 cursor-pointer">{savingAssessment ? 'Menyimpan…' : 'Simpan Asesmen'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Buat / Perbarui Draf E-Rapor (M08) */}
+      {showGenerateReportModal && (
+        <div role="dialog" aria-modal="true" aria-label="Buat Draf E-Rapor" className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
+            <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">Buat / Perbarui Draf E-Rapor</h2>
+            <p className="text-xs text-stone-500 mt-0.5">Rata-rata akhir dan predikat dihitung otomatis dari seluruh nilai asesmen siswa.</p>
+            <form onSubmit={handleGenerateReportCard} className="mt-4 space-y-3">
+              <label className="block text-xs font-semibold">
+                Siswa *
+                <select required value={reportForm.studentId} onChange={e => setReportForm(f => ({ ...f, studentId: e.target.value }))} className="mt-1 block w-full p-2.5 border rounded-xl bg-white dark:bg-slate-800">
+                  <option value="">Pilih siswa</option>
+                  {students.map(s => <option key={s.id} value={s.id}>{s.fullName} ({s.nis})</option>)}
+                </select>
+              </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="text-xs font-semibold">
+                  Semester
+                  <select value={reportForm.semester} onChange={e => setReportForm(f => ({ ...f, semester: e.target.value }))} className="mt-1 block w-full p-2 border rounded-xl bg-white dark:bg-slate-800">
+                    <option value="GANJIL">Ganjil</option>
+                    <option value="GENAP">Genap</option>
+                  </select>
+                </label>
+                <label className="text-xs font-semibold">
+                  Tahun Ajaran
+                  <input type="text" required value={reportForm.academicYear} onChange={e => setReportForm(f => ({ ...f, academicYear: e.target.value }))} className="mt-1 block w-full p-2 border rounded-xl bg-white dark:bg-slate-800" />
+                </label>
+              </div>
+              <label className="block text-xs font-semibold">
+                Catatan Wali Kelas (Opsional)
+                <textarea rows={3} value={reportForm.teacherNotes} onChange={e => setReportForm(f => ({ ...f, teacherNotes: e.target.value }))} placeholder="Ananda menunjukkan perkembangan baik pada semester ini." className="mt-1 block w-full p-2.5 border rounded-xl bg-white dark:bg-slate-800" />
+              </label>
+              <div className="flex justify-end gap-2 pt-3 border-t border-[#e8e3d8] dark:border-slate-800">
+                <button type="button" onClick={() => setShowGenerateReportModal(false)} className="px-3.5 py-2 text-xs font-semibold border rounded-xl cursor-pointer">Batal</button>
+                <button type="submit" disabled={savingReport} className="px-4 py-2 text-xs font-bold text-white bg-indigo-950 dark:bg-indigo-600 rounded-xl disabled:opacity-50 cursor-pointer">{savingReport ? 'Memproses…' : 'Hitung & Simpan Draf'}</button>
               </div>
             </form>
           </div>

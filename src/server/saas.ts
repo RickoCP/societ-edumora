@@ -96,9 +96,9 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   const a=context(req);return res.json({data:{month,...monthlyAiUsage(a.tenantId,month),tokenBudget:planFor(a.tenantId).aiMonthly*24000,costCurrency:'USD'}});
  });
  router.get('/saas/integrations/status',requireAuth,(req,res)=>{
-  const role=context(req).role;
-  if(!['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(role))return deny(res,403,'FORBIDDEN','Akses administrator diperlukan.');
-  return res.json({data:getIntegrationsStatus()});
+  const a=context(req);
+  if(!['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(a.role))return deny(res,403,'FORBIDDEN','Akses administrator diperlukan.');
+  return res.json({data:getIntegrationsStatus({tenantId:a.tenantId,role:a.role})});
  });
  router.post('/saas/integrations/health-check',requireAuth,authPlatform,async(req,res)=>{
   const a=context(req);
@@ -213,6 +213,20 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   if(db.users.some(u=>u.email===v.email.toLowerCase()))return deny(res,409,'ALREADY_EXISTS','Email sudah digunakan; verifikasi keanggotaan diperlukan.');
   const userId=id('user');db.users.push({id:userId,email:v.email.toLowerCase(),name:v.name,passwordHash:db.hashPassword(v.password),isActive:true,createdAt:now()});
   const membership={id:id('membership'),userId,tenantId:a.tenantId,schoolId:v.schoolId,role:v.role,status:'ACTIVE' as const,createdAt:now()};db.memberships.push(membership);audit(req,'USER_CREATED',userId);return res.status(201).json({data:membership});
+ });
+ router.patch('/saas/memberships/:id/status',requireAuth,authOwner,active,(req,res)=>{
+  const a=context(req);
+  const parsed=z.object({status:z.enum(['ACTIVE','REVOKED'])}).safeParse(req.body);
+  if(!parsed.success)return deny(res,400,'INVALID_STATUS','Status keanggotaan harus ACTIVE atau REVOKED.');
+  const m=db.memberships.find(x=>x.id===req.params.id&&x.tenantId===a.tenantId);
+  if(!m)return deny(res,404,'NOT_FOUND','Keanggotaan tidak ditemukan.');
+  if(parsed.data.status==='REVOKED'&&m.role==='YAYASAN_ADMIN'&&!db.memberships.some(x=>x.tenantId===a.tenantId&&x.id!==m.id&&x.role==='YAYASAN_ADMIN'&&x.status==='ACTIVE')){
+   return deny(res,409,'LAST_OWNER','Admin yayasan terakhir tidak dapat dinonaktifkan.');
+  }
+  m.status=parsed.data.status;
+  if(m.status==='REVOKED')db.persistedSessions=db.persistedSessions.filter(s=>s.tenantId!==a.tenantId||s.userId!==m.userId);
+  audit(req,'MEMBERSHIP_STATUS_UPDATED',m.id,{status:m.status});
+  return res.json({data:m});
  });
  router.get('/saas/setup',requireAuth,authOwner,(req,res)=>{
   const a=context(req);const scoped=(items:any[])=>items.filter(x=>x.tenantId===a.tenantId);

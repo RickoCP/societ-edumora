@@ -166,7 +166,8 @@ export function WeeklySchedule({
       const evRes = await fetch(`/api/v1/schools/${encodeURIComponent(schoolId)}/events`, { headers, signal });
       if (evRes.ok && !signal?.aborted) {
         const evJson = await evRes.json();
-        setEvents(Array.isArray(evJson.data) ? evJson.data : []);
+        const evList = Array.isArray(evJson.data?.events) ? evJson.data.events : Array.isArray(evJson.data) ? evJson.data : [];
+        setEvents(evList);
       }
     } catch (e) {
       if (!signal?.aborted) setError(e instanceof Error ? e.message : 'Gagal memuat kalender');
@@ -803,7 +804,7 @@ export function GradeMatrix({
         </button>
         <button
           type="button"
-          className="rounded-xl bg-indigo-950 px-4 py-2 text-xs font-semibold text-white dark:bg-indigo-600"
+          className="rounded-xl bg-indigo-950 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 dark:bg-indigo-600"
           disabled={saving || !changes.length}
           onClick={async () => {
             setSaving(true);
@@ -814,23 +815,28 @@ export function GradeMatrix({
                 body: JSON.stringify({ classroomId: selected, rows: changes }),
               });
               const j = await r.json();
-              if (!r.ok) throw Error(j.error?.message);
+              if (!r.ok) throw Error(j.error?.message || 'Gagal menyimpan nilai');
               setDraft({});
               setStatus('Nilai berhasil disimpan');
               onSaved();
             } catch (e) {
-              setStatus(e instanceof Error ? e.message : 'Gagal menyimpan');
+              setStatus('ERROR:' + (e instanceof Error ? e.message : 'Gagal menyimpan'));
             } finally {
               setSaving(false);
             }
           }}
         >
-          Simpan {changes.length} perubahan
+          {saving ? 'Menyimpan…' : `Simpan ${changes.length} perubahan`}
         </button>
       </div>
-      <p role="status" className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-        {status}
-      </p>
+      {status && (
+        <p
+          role={status.startsWith('ERROR:') ? 'alert' : 'status'}
+          className={`text-xs font-medium ${status.startsWith('ERROR:') ? 'text-rose-700 dark:text-rose-400' : 'text-emerald-700 dark:text-emerald-400'}`}
+        >
+          {status.replace(/^ERROR:/, '')}
+        </p>
+      )}
     </section>
   );
 }

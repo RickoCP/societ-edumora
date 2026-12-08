@@ -67,4 +67,13 @@ export function attachGovernanceRoutes(router:Router,requireAuth:RequestHandler)
    return res.json({data:{...row,routingReady:false}});
   }catch{return deny(res,409,'DNS_NOT_VERIFIED','Record TXT belum dapat diverifikasi.');}
  });
+ router.delete('/saas/domains/:id',requireAuth,(req,res)=>{
+   const a=ctx(req);if(a.role!=='YAYASAN_ADMIN'||!tenantActive(a.tenantId))return deny(res,403,'FORBIDDEN','Admin aktif diperlukan.');
+   const idx=db.domainClaims.findIndex(d=>d.id===req.params.id&&d.tenantId===a.tenantId);if(idx===-1)return deny(res,404,'NOT_FOUND','Klaim domain tidak ditemukan.');
+   const [removed]=db.domainClaims.splice(idx,1);
+   const website=db.schoolWebsites.find(s=>s.schoolId===removed.schoolId&&s.tenantId===a.tenantId&&s.domain===removed.domain);
+   if(website)website.domain='';
+   db.addAuditLog({tenantId:a.tenantId,schoolId:removed.schoolId,userId:a.user.id,userName:a.user.name,action:'DOMAIN_CLAIM_DELETED',resource:'domain',resourceId:removed.id,details:{domain:removed.domain}});
+   return res.json({data:{id:removed.id,deleted:true}});
+  });
 }

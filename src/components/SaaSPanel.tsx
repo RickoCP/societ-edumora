@@ -450,15 +450,14 @@ export default function SaaSPanel({
   const admin = role === 'PLATFORM_SUPER_ADMIN';
   const owner = role === 'YAYASAN_ADMIN';
   const [section,setSection]=useState('overview');
-  const tabs=admin?[['overview','Beranda'],['tenants','Tenant'],['billing','Paket & billing'],['integrations','Integrasi'],['security','Keamanan'],['support','Dukungan']]:owner?[['overview','Beranda'],['schools','Sekolah & onboarding'],['users','Pengguna'],['billing','Paket & billing'],['integrations','Integrasi'],['security','Keamanan & privasi'],['support','Dukungan']]:[['overview','Akun'],['security','Keamanan & privasi'],['support','Dukungan']];
-  const show=(name:string)=>section===name;
-
   const canSeeIntegrations = [
     'PLATFORM_SUPER_ADMIN',
     'YAYASAN_ADMIN',
     'SCHOOL_PRINCIPAL',
     'SCHOOL_ADMIN',
   ].includes(role);
+  const tabs=admin?[['overview','Beranda'],['tenants','Tenant'],['billing','Paket & billing'],['integrations','Integrasi'],['security','Keamanan'],['support','Dukungan']]:owner?[['overview','Beranda'],['schools','Sekolah & onboarding'],['users','Pengguna'],['billing','Paket & billing'],['integrations','Integrasi'],['security','Keamanan & privasi'],['support','Dukungan']]:canSeeIntegrations?[['overview','Akun'],['integrations','Integrasi'],['security','Keamanan & privasi'],['support','Dukungan']]:[['overview','Akun'],['security','Keamanan & privasi'],['support','Dukungan']];
+  const show=(name:string)=>section===name;
 
   const [quote, setQuote] = useState<any>(null);
   const [catalog, setCatalog] = useState<any[]>([]);
@@ -470,7 +469,12 @@ export default function SaaSPanel({
   const [aiUsage, setAiUsage] = useState<any>(null);
   const [privacy, setPrivacy] = useState<any[]>([]);
   const [domains, setDomains] = useState<any[]>([]);
+  const [confirmDeleteDomainId, setConfirmDeleteDomainId] = useState<string | null>(null);
   const [integrations, setIntegrations] = useState<IntegrationsSnapshot | null>(null);
+  const [mfaEnabled, setMfaEnabled] = useState<boolean>(false);
+  const [schoolConnectorSchoolId, setSchoolConnectorSchoolId] = useState<string>('');
+  const [schoolConnectors, setSchoolConnectors] = useState<any[]>([]);
+  const [syncingConnectorId, setSyncingConnectorId] = useState<string | null>(null);
   const [securitySecret, setSecuritySecret] = useState('');
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [identityStatus, setIdentityStatus] = useState('');
@@ -500,6 +504,24 @@ export default function SaaSPanel({
     return json.data;
   };
 
+  const loadSchoolConnectors = async (targetSchoolId: string) => {
+    if (!targetSchoolId || !canSeeIntegrations) {
+      setSchoolConnectors([]);
+      return;
+    }
+    try {
+      const r = await fetch(`/api/v1/schools/${encodeURIComponent(targetSchoolId)}/integrations`, {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      if (r.ok) {
+        const j = await r.json();
+        setSchoolConnectors(Array.isArray(j.data) ? j.data : []);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const refresh = async () => {
     const [mainData, planList] = await Promise.all([
       api(admin ? '/platform/overview' : '/me'),
@@ -507,6 +529,12 @@ export default function SaaSPanel({
     ]);
     setData(mainData);
     setPlans(planList);
+    fetch('/api/v1/auth/mfa/status', { headers: { Authorization: 'Bearer ' + token } })
+      .then(r => (r.ok ? r.json() : null))
+      .then(j => {
+        if (j?.data) setMfaEnabled(!!j.data.enabled);
+      })
+      .catch(() => {});
     if (canSeeIntegrations) {
       api('/integrations/status')
         .then(setIntegrations)
@@ -524,7 +552,14 @@ export default function SaaSPanel({
         api('/ai-usage'),
       ]);
       if (results[0].status === 'fulfilled') setInvoices(results[0].value);
-      if (results[1].status === 'fulfilled') setSetup(results[1].value);
+      if (results[1].status === 'fulfilled') {
+        setSetup(results[1].value);
+        const firstSchool = results[1].value?.schools?.[0]?.id;
+        if (firstSchool) {
+          setSchoolConnectorSchoolId(prev => prev || firstSchool);
+          void loadSchoolConnectors(schoolConnectorSchoolId || firstSchool);
+        }
+      }
       if (results[2].status === 'fulfilled') setCatalog(results[2].value);
       if (results[3].status === 'fulfilled') setOnboarding(results[3].value);
       if (results[4].status === 'fulfilled') setEntitlements(results[4].value);
@@ -773,7 +808,7 @@ export default function SaaSPanel({
           </>
         ) : (
           <>
-            <section className={card}>
+            <section hidden={!show('overview')} className={card}>
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div>
                   <h2 className="font-serif text-lg font-bold text-stone-900 dark:text-white">
@@ -878,12 +913,75 @@ export default function SaaSPanel({
         {show('overview')&&!admin&&!owner&&<section className={card}><h2 className="font-semibold">Akun Anda</h2><p className="text-sm text-stone-500">Kelola autentikasi, privasi, dan bantuan melalui menu di atas.</p></section>}
         {canSeeIntegrations && show('integrations') && !integrations&&<p className="text-sm">Status integrasi belum tersedia. Gunakan Segarkan untuk mencoba lagi.</p>}
         {canSeeIntegrations && show('integrations') && integrations && (
-          <IntegrationManagementPanel
-            token={token}
-            role={role}
-            snapshot={integrations}
-            onSnapshotChange={setIntegrations}
-          />
+          <div className="space-y-4">
+            <IntegrationManagementPanel
+              token={token}
+              role={role}
+              snapshot={integrations}
+              onSnapshotChange={setIntegrations}
+            />
+            {owner && setup?.schools?.length > 0 && (
+              <section className={card + ' space-y-3'}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Plug className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
+                    <h2 className="font-semibold text-sm">Konektor Dapodik &amp; Integrasi Sekolah</h2>
+                  </div>
+                  <select
+                    value={schoolConnectorSchoolId}
+                    onChange={e => {
+                      setSchoolConnectorSchoolId(e.target.value);
+                      void loadSchoolConnectors(e.target.value);
+                    }}
+                    className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+                  >
+                    {setup.schools.map((s: any) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </div>
+                {schoolConnectors.length === 0 ? (
+                  <p className="text-xs text-stone-500">Belum ada konektor sekolah terdaftar.</p>
+                ) : (
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    {schoolConnectors.map(conn => (
+                      <div key={conn.id} className="rounded-xl border border-stone-200 p-3 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+                        <div>
+                          <div className="font-semibold text-stone-900 dark:text-white">{conn.providerName || conn.type}</div>
+                          <div className="text-[11px] text-stone-500 font-mono">Status: {conn.status} · Sinkron: {conn.lastSyncAt ? new Date(conn.lastSyncAt).toLocaleString('id-ID') : 'Belum pernah'}</div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={syncingConnectorId === conn.id}
+                          onClick={async () => {
+                            setSyncingConnectorId(conn.id);
+                            setError('');
+                            try {
+                              const r = await fetch(`/api/v1/schools/${encodeURIComponent(schoolConnectorSchoolId)}/integrations/${encodeURIComponent(conn.id)}/sync`, {
+                                method: 'POST',
+                                headers: { Authorization: 'Bearer ' + token },
+                              });
+                              const j = await r.json().catch(() => ({}));
+                              if (!r.ok) throw new Error(j.error?.message || 'Sinkronisasi gagal');
+                              setIdentityStatus(`Sinkronisasi ${conn.providerName || conn.type} berhasil.`);
+                              await loadSchoolConnectors(schoolConnectorSchoolId);
+                            } catch (err) {
+                              setError(err instanceof Error ? err.message : 'Sinkronisasi gagal');
+                            } finally {
+                              setSyncingConnectorId(null);
+                            }
+                          }}
+                          className={secondaryBtn + ' text-xs'}
+                        >
+                          {syncingConnectorId === conn.id ? 'Sinkron…' : 'Sinkronkan'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
         )}
 
         {owner && onboarding.length > 0 && (
@@ -944,42 +1042,87 @@ export default function SaaSPanel({
         )}
 
         <section hidden={!show('security')} className={card + ' space-y-3'}>
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-            <h2 className="font-semibold">Keamanan akun · MFA</h2>
-          </div>
-          <form
-            className="flex flex-wrap items-end gap-2.5"
-            onSubmit={async e => {
-              const f = form(e);
-              try {
-                const r = await fetch('/api/v1/auth/mfa/setup', {
-                  method: 'POST',
-                  headers: {
-                    Authorization: 'Bearer ' + token,
-                    'Content-Type': 'application/json',
-                  },
-                  body: JSON.stringify(f),
-                });
-                const j = await r.json();
-                if (!r.ok) throw Error(j.error?.message);
-                setSecuritySecret(j.data.secret);
-              } catch (err) {
-                setIdentityStatus(err instanceof Error ? err.message : String(err));
-              }
-            }}
-          >
-            <div className="min-w-[220px] flex-1">
-              <input
-                name="password"
-                required
-                type="password"
-                placeholder="Password saat ini"
-                className={field}
-              />
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
+              <h2 className="font-semibold">Keamanan akun · MFA</h2>
             </div>
-            <button className={primaryBtn}>Siapkan MFA</button>
-          </form>
+            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold border ${
+              mfaEnabled
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
+                : 'bg-stone-100 text-stone-600 border-stone-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
+            }`}>
+              MFA: {mfaEnabled ? 'AKTIF' : 'NONAKTIF'}
+            </span>
+          </div>
+          {!mfaEnabled ? (
+            <form
+              className="flex flex-wrap items-end gap-2.5"
+              onSubmit={async e => {
+                const f = form(e);
+                try {
+                  const r = await fetch('/api/v1/auth/mfa/setup', {
+                    method: 'POST',
+                    headers: {
+                      Authorization: 'Bearer ' + token,
+                      'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(f),
+                  });
+                  const j = await r.json();
+                  if (!r.ok) throw Error(j.error?.message);
+                  setSecuritySecret(j.data.secret);
+                } catch (err) {
+                  setIdentityStatus(err instanceof Error ? err.message : String(err));
+                }
+              }}
+            >
+              <div className="min-w-[220px] flex-1">
+                <input
+                  name="password"
+                  required
+                  type="password"
+                  placeholder="Password saat ini"
+                  className={field}
+                />
+              </div>
+              <button className={primaryBtn}>Siapkan MFA</button>
+            </form>
+          ) : (
+            <form
+              className="flex flex-wrap items-end gap-2.5 rounded-xl border border-rose-200 bg-rose-50/40 p-3 dark:border-rose-900 dark:bg-rose-950/20"
+              onSubmit={async e => {
+                const f = form(e);
+                try {
+                  const r = await fetch('/api/v1/auth/mfa/disable', {
+                    method: 'POST',
+                    headers: {
+                      Authorization: 'Bearer ' + token,
+                      'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify(f),
+                  });
+                  const j = await r.json();
+                  if (!r.ok) throw Error(j.error?.message || 'Gagal menonaktifkan MFA');
+                  setMfaEnabled(false);
+                  setRecoveryCodes([]);
+                  setIdentityStatus('MFA berhasil dinonaktifkan.');
+                } catch (err) {
+                  setIdentityStatus(err instanceof Error ? err.message : String(err));
+                }
+              }}
+            >
+              <div className="min-w-[180px] flex-1">
+                <input name="password" required type="password" placeholder="Password saat ini" className={field} />
+              </div>
+              <div className="min-w-[140px]">
+                <input name="code" required placeholder="Kode OTP / Recovery" className={field} />
+              </div>
+              <button className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-800 cursor-pointer">
+                Nonaktifkan MFA
+              </button>
+            </form>
+          )}
           {securitySecret && (
             <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 dark:border-amber-900 dark:bg-amber-950/40">
               <p className="text-xs break-all text-stone-800 dark:text-amber-100">
@@ -1003,6 +1146,7 @@ export default function SaaSPanel({
                     if (!r.ok) throw Error(j.error?.message);
                     setRecoveryCodes(j.data.recoveryCodes);
                     setSecuritySecret('');
+                    setMfaEnabled(true);
                   } catch (err) {
                     setIdentityStatus(err instanceof Error ? err.message : String(err));
                   }
@@ -1073,6 +1217,11 @@ export default function SaaSPanel({
             <button className={primaryBtn} disabled={busy}>
               Kirim undangan
             </button>
+            {identityStatus && (
+              <p role="status" className="text-xs font-medium text-indigo-800 dark:text-amber-300">
+                {identityStatus}
+              </p>
+            )}
           </form>
         )}
 
@@ -1262,13 +1411,45 @@ export default function SaaSPanel({
                   <p className="font-semibold">
                     {d.domain} · <span className="font-mono text-xs">{d.status}</span>
                   </p>
-                  <button
-                    type="button"
-                    className={secondaryBtn}
-                    onClick={() => run(() => api('/domains/' + d.id + '/verify', 'POST'))}
-                  >
-                    Verifikasi DNS
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className={secondaryBtn}
+                      onClick={() => run(() => api('/domains/' + d.id + '/verify', 'POST'))}
+                    >
+                      Verifikasi DNS
+                    </button>
+                    {confirmDeleteDomainId === d.id ? (
+                      <span className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            setConfirmDeleteDomainId(null);
+                            void run(() => api('/domains/' + d.id, 'DELETE'));
+                          }}
+                          className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          Ya, hapus
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteDomainId(null)}
+                          className="rounded-lg border px-3 py-2 text-xs cursor-pointer"
+                        >
+                          Batal
+                        </button>
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteDomainId(d.id)}
+                        className="rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 cursor-pointer"
+                      >
+                        Hapus
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <p className="font-mono text-xs break-all text-stone-600 dark:text-slate-300">
                   TXT _edumora.{d.domain}: {d.challenge}
@@ -1286,7 +1467,7 @@ export default function SaaSPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Users className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-                <h2 className="text-base font-semibold">Setup akademik & pengguna</h2>
+                <h2 className="text-base font-semibold">Setup akademik &amp; pengguna</h2>
               </div>
               <button
                 type="button"
@@ -1310,6 +1491,60 @@ export default function SaaSPanel({
                 Ekspor data tenant (JSON)
               </button>
             </div>
+            {Array.isArray(setup.users) && setup.users.length > 0 && (
+              <div className="overflow-x-auto rounded-xl border border-stone-200 dark:border-slate-800">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-stone-50 dark:bg-slate-900 text-stone-500 uppercase text-[10px] font-mono border-b border-stone-200 dark:border-slate-800">
+                    <tr>
+                      <th className="px-3 py-2.5">Pengguna</th>
+                      <th className="px-3 py-2.5">Peran</th>
+                      <th className="px-3 py-2.5">Sekolah</th>
+                      <th className="px-3 py-2.5">Status</th>
+                      <th className="px-3 py-2.5 text-right">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-200 dark:divide-slate-800">
+                    {setup.users.map((m: any) => {
+                      const schoolName = setup.schools?.find((s: any) => s.id === m.schoolId)?.name || 'Tingkat Yayasan';
+                      const nextStatus = m.status === 'ACTIVE' ? 'REVOKED' : 'ACTIVE';
+                      return (
+                        <tr key={m.id}>
+                          <td className="px-3 py-2.5">
+                            <div className="font-semibold text-stone-900 dark:text-white">{m.user?.name || 'Pengguna'}</div>
+                            <div className="text-[11px] text-stone-500 font-mono">{m.user?.email || '-'}</div>
+                          </td>
+                          <td className="px-3 py-2.5 font-mono text-[11px]">{m.role}</td>
+                          <td className="px-3 py-2.5 text-stone-600 dark:text-slate-300">{schoolName}</td>
+                          <td className="px-3 py-2.5">
+                            <span className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold border ${
+                              m.status === 'ACTIVE'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300'
+                            }`}>
+                              {m.status}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2.5 text-right">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => run(() => api(`/memberships/${m.id}/status`, 'PATCH', { status: nextStatus }))}
+                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer disabled:opacity-50 ${
+                                m.status === 'ACTIVE'
+                                  ? 'border-rose-200 text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300'
+                                  : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-300'
+                              }`}
+                            >
+                              {m.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan'}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
             <div className="grid gap-4 sm:grid-cols-2">
               <form
                 className="space-y-2.5 rounded-xl border border-stone-200 p-4 dark:border-slate-800"

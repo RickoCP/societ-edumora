@@ -197,7 +197,7 @@ function resolveHealthStatus(
   return t.statusOverride;
 }
 
-export function getIntegrationsStatus(): {
+export function getIntegrationsStatus(scope?: { tenantId?: string; role?: string }): {
   profile: EnvProfile;
   demoMode: boolean;
   storageMode: string;
@@ -217,6 +217,7 @@ export function getIntegrationsStatus(): {
   const env = getEnvironment();
   const isDemo = demoMode();
   const cfg = env.config;
+  const isPlatformAdmin = !scope?.role || scope.role === 'PLATFORM_SUPER_ADMIN';
 
   const dbConfigured = isPostgresUrl(cfg.DATABASE_URL);
   const dbRelational = cfg.EDUMORA_STORAGE_MODE === 'relational';
@@ -240,7 +241,7 @@ export function getIntegrationsStatus(): {
   const monitoringReady = (cfg.EDUMORA_METRICS_TOKEN?.length || 0) >= 32;
 
   const lastDapodikSync =
-    db.integrationConnectors.find(c => c.provider === 'KEMDIKBUD_DAPODIK')?.lastSyncAt || null;
+    db.integrationConnectors.find(c => c.provider === 'KEMDIKBUD_DAPODIK' && (isPlatformAdmin || !scope?.tenantId || c.tenantId === scope.tenantId))?.lastSyncAt || null;
 
   const mk = (
     id: string,
@@ -562,7 +563,7 @@ export function getIntegrationsStatus(): {
   ];
 
   const auditLogs = db.auditLogs
-    .filter(a => a.action.startsWith('INTEGRATION_') || a.resource === 'integration')
+    .filter(a => (a.action.startsWith('INTEGRATION_') || a.resource === 'integration') && (isPlatformAdmin || !scope?.tenantId || a.tenantId === scope.tenantId))
     .slice(0, 25)
     .map(a => ({
       id: a.id,
@@ -581,8 +582,8 @@ export function getIntegrationsStatus(): {
     capabilities: env.capabilities,
     validation: {
       ok: env.ok,
-      errors: env.errors,
-      warnings: env.warnings,
+      errors: isPlatformAdmin ? env.errors : [],
+      warnings: isPlatformAdmin ? env.warnings : [],
     },
     adapters,
     auditLogs,

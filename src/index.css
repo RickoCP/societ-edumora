@@ -112,4 +112,7 @@ main { min-width: 0; }
   main :where(.p-6, .p-5) { padding: 12px; }
 }
 
-.record-highlight { outline: 2px solid #a67725; outline-offset: -2px; }
+.record-highlight { outline: 2px solid var(--brand-accent, #a67725); outline-offset: -2px; }
+[data-theme-preset]:not([data-theme-preset="navy"]) main .bg-indigo-950 { background-color: var(--brand-primary); }
+[data-theme-preset]:not([data-theme-preset="navy"]) .border-gold-engraved { border-color: var(--brand-accent); }
+:root[style*="--edumora-radius"] main .rounded-2xl { border-radius: var(--edumora-radius, 1rem); }

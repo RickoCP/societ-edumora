@@ -23,20 +23,26 @@ function startListener(){
  }catch{client?.release(true);listening=false;setTimeout(startListener,3000).unref();}
  })();
 }
-async function snapshot(token:string,schoolId:string){
- const read=()=>{
-  const a=resolveAuthContext(token);
-  if(!a||!tenantActive(a.tenantId)||!planFor(a.tenantId).modules.includes('M20'))return null;
-  if(!db.schools.some(s=>s.id===schoolId&&s.tenantId===a.tenantId))return null;
-  if(a.schoolId&&a.schoolId!==schoolId)return null;
-  return {tenantId:a.tenantId,payload:inboxSnapshot(a,schoolId)};
+async function snapshot(token:string,schoolId:string,headers?:{tenantId?:string;schoolId?:string}):Promise<{status:200;tenantId:string;payload:ReturnType<typeof inboxSnapshot>}|{status:401|403}>{
+ const read=():{status:200;tenantId:string;payload:ReturnType<typeof inboxSnapshot>}|{status:401|403}=>{
+  const a=resolveAuthContext(token,headers?.tenantId,headers?.schoolId);
+  if(!a)return {status:401};
+  if(!tenantActive(a.tenantId)||!planFor(a.tenantId).modules.includes('M20'))return {status:403};
+  if(!db.schools.some(s=>s.id===schoolId&&s.tenantId===a.tenantId))return {status:403};
+  if(a.schoolId&&a.schoolId!==schoolId)return {status:403};
+  return {status:200,tenantId:a.tenantId,payload:inboxSnapshot(a,schoolId)};
  };
  if(demoMode()&&!process.env.DATABASE_URL)return read();
- if(process.env.EDUMORA_STORAGE_MODE!=='relational'||!process.env.DATABASE_URL)return null;
- pool??=new Pool({connectionString:process.env.DATABASE_URL,max:5,connectionTimeoutMillis:5000});startListener();
+ if(process.env.EDUMORA_STORAGE_MODE!=='relational'||!process.env.DATABASE_URL)return {status:403};
+ if(!pool){
+  pool=new Pool({connectionString:process.env.DATABASE_URL,max:5,connectionTimeoutMillis:5000});
+  const closePool=()=>{const p=pool;pool=undefined;void p?.end().catch(()=>{});};
+  process.once('SIGTERM',closePool);process.once('SIGINT',closePool);
+ }
+ startListener();
  const c=await pool.connect();try{
  await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');await enterControlScope(c);await assertDedicatedCell(c);
- const tenant=await lookupTenantScope(c,'Bearer '+token);if(!tenant)return null;
+ const tenant=await lookupTenantScope(c,'Bearer '+token);if(!tenant)return {status:401};
  await enterTenantScope(c,tenant);const data=await readRelational(c,true,collections);
  return withRequestDatabase(createRequestDatabase(data),read);
  }finally{await c.query('ROLLBACK').catch(()=>{});c.release();}
@@ -47,18 +53,19 @@ export const inboxStream:RequestHandler=async(req,res)=>{
  if(!token)return res.sendStatus(401);
  const key=tokenKey(token);
  if((connections.get(key)||0)>=3||bus.listenerCount('change')>=200)return res.sendStatus(429);
- let initial;try{initial=await snapshot(token,req.params.schoolId);}catch{return res.sendStatus(503);}
- if(!initial)return res.sendStatus(403);if(res.destroyed)return;
+ const reqHeaders={tenantId:typeof req.headers['x-tenant-id']==='string'?req.headers['x-tenant-id']:undefined,schoolId:typeof req.headers['x-school-id']==='string'?req.headers['x-school-id']:undefined};
+ let initial;try{initial=await snapshot(token,req.params.schoolId,reqHeaders);}catch{return res.sendStatus(503);}
+ if(initial.status!==200)return res.sendStatus(initial.status);if(res.destroyed)return;
  if((connections.get(key)||0)>=3||bus.listenerCount('change')>=200)return res.sendStatus(429);
  const streamTenantId=initial.tenantId;
  connections.set(key,(connections.get(key)||0)+1);
  res.set({'Content-Type':'text/event-stream','Cache-Control':'no-store, no-transform','X-Accel-Buffering':'no','Connection':'keep-alive'});res.flushHeaders();
  let last='',busy=false,dirty=false,closed=false;
  const send=(data:unknown)=>{const next=JSON.stringify(data);if(next!==last){last=next;if(!res.write('event: inbox\ndata: '+next+'\n\n'))res.end();}};
- const refresh=async()=>{if(closed)return;if(busy){dirty=true;return;}busy=true;try{const data=await snapshot(token,req.params.schoolId);if(!data){res.end();return;}if(!closed)send(data.payload);}catch{res.end();}finally{busy=false;if(dirty){dirty=false;void refresh();}}};
+ const refresh=async()=>{if(closed)return;if(busy){dirty=true;return;}busy=true;try{const data=await snapshot(token,req.params.schoolId,reqHeaders);if(data.status!==200){res.end();return;}if(!closed)send(data.payload);}catch{res.end();}finally{busy=false;if(dirty){dirty=false;void refresh();}}};
  const wake=(targetTenant?:string)=>{if(!targetTenant||targetTenant===streamTenantId)void refresh();};bus.on('change',wake);
  const heartbeat=setInterval(()=>{if(!res.write(': heartbeat\n\n'))res.end();else void refresh();},25000);
  res.once('close',()=>{closed=true;clearInterval(heartbeat);bus.off('change',wake);const n=(connections.get(key)||1)-1;if(n)connections.set(key,n);else connections.delete(key);});
- send(initial.payload);void refresh();
+ send(initial.payload);
 };
 

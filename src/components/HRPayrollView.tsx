@@ -35,6 +35,46 @@ export default function HRPayrollView({
     employmentType: 'TETAP',
   });
   const [editingEmployee, setEditingEmployee] = useState<any | null>(null);
+  const [showAddLeaveModal, setShowAddLeaveModal] = useState(false);
+  const [newLeaveForm, setNewLeaveForm] = useState({
+    employeeId: '',
+    type: 'ANNUAL',
+    startDate: new Date().toISOString().slice(0, 10),
+    endDate: new Date().toISOString().slice(0, 10),
+    reason: '',
+  });
+
+  const handleCreateLeaveRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || isProcessing) return;
+    setIsProcessing(true);
+    try {
+      const res = await fetch(`/api/v1/schools/${schoolId}/hr/leave-requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(newLeaveForm),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify('Pengajuan cuti berhasil dikirim dan menunggu persetujuan.', 'success');
+        setShowAddLeaveModal(false);
+        setNewLeaveForm({
+          employeeId: employees[0]?.id || '',
+          type: 'ANNUAL',
+          startDate: new Date().toISOString().slice(0, 10),
+          endDate: new Date().toISOString().slice(0, 10),
+          reason: '',
+        });
+        onRefresh();
+      } else {
+        notify(data.error?.message || 'Gagal mengirim pengajuan cuti', 'error');
+      }
+    } catch {
+      notify('Koneksi server gagal', 'error');
+    } finally {
+      setIsProcessing(false);
+    }
+  };
 
   const handleCreateEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -249,9 +289,11 @@ export default function HRPayrollView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EADBCE]/60 dark:divide-[#2D2B59]">
-                  {employees.map(emp => (
+                  {employees.length === 0 ? (
+                    <tr><td colSpan={6} className="px-5 py-6 text-center text-stone-500 italic">Belum ada data pegawai terdaftar.</td></tr>
+                  ) : employees.map(emp => (
                     <tr key={emp.id} className="hover:bg-[#FBF8F1]/60 dark:hover:bg-[#1B193A]/50 transition-colors">
-                      <td className="px-5 py-3.5 font-serif font-bold text-sm text-[#19183F] dark:text-white">{emp.name || 'Guru Budi Pratama'}</td>
+                      <td className="px-5 py-3.5 font-serif font-bold text-sm text-[#19183F] dark:text-white">{emp.name || 'Pegawai'}</td>
                       <td className="px-5 py-3.5 font-mono text-[#79768F] dark:text-[#A8A5C0] tabular-nums">{emp.nip}</td>
                       <td className="px-5 py-3.5 text-[#19183F] dark:text-[#E2E1F0] font-medium">{emp.position}</td>
                       <td className="px-5 py-3.5">
@@ -312,10 +354,12 @@ export default function HRPayrollView({
               <span>Log Presensi Hari Ini</span>
             </h3>
             <div className="space-y-3">
-              {staffAttendances.map(att => (
+              {staffAttendances.length === 0 ? (
+                <p className="text-xs text-stone-500 italic">Belum ada log presensi staf hari ini.</p>
+              ) : staffAttendances.map(att => (
                 <div key={att.id} className="p-3.5 bg-[#FBF8F1] dark:bg-[#100F24] rounded-xl border border-[#EADBCE] dark:border-[#2D2B59] text-xs">
                   <div className="flex items-center justify-between font-serif font-bold text-sm text-[#19183F] dark:text-white">
-                    <span>{employees.find(e => e.id === att.employeeId)?.name || 'Guru Budi'}</span>
+                    <span>{employees.find(e => e.id === att.employeeId)?.name || 'Pegawai'}</span>
                     <span className="text-[10px] font-mono font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
                       {att.status}
                     </span>
@@ -334,9 +378,22 @@ export default function HRPayrollView({
       {/* Tab Content: Leave Requests */}
       {activeTab === 'leave' && (
         <div className="bg-white dark:bg-[#15142E] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] overflow-hidden shadow-xs">
-          <div className="px-6 py-4 border-b border-[#EADBCE] dark:border-[#2D2B59] bg-[#FBF8F1] dark:bg-[#100F24] flex items-center justify-between">
-            <h3 className="font-serif font-bold text-sm text-[#19183F] dark:text-white">Pengajuan Cuti Guru &amp; Tenaga Kependidikan</h3>
-            <span className="text-xs text-[#79768F] dark:text-[#A8A5C0]">Persetujuan Kepala Sekolah</span>
+          <div className="px-6 py-4 border-b border-[#EADBCE] dark:border-[#2D2B59] bg-[#FBF8F1] dark:bg-[#100F24] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-serif font-bold text-sm text-[#19183F] dark:text-white">Pengajuan Cuti Guru &amp; Tenaga Kependidikan</h3>
+              <span className="text-xs text-[#79768F] dark:text-[#A8A5C0]">Persetujuan Kepala Sekolah</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setNewLeaveForm(f => ({ ...f, employeeId: f.employeeId || employees[0]?.id || '' }));
+                setShowAddLeaveModal(true);
+              }}
+              className="px-3 py-1.5 bg-[#19183F] dark:bg-[#B48228] text-white hover:bg-[#252355] rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer inline-flex items-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#DFBF73] dark:text-white" />
+              <span>Ajukan Cuti</span>
+            </button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -351,10 +408,12 @@ export default function HRPayrollView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#EADBCE]/60 dark:divide-[#2D2B59]">
-                {leaveRequests.map(lvr => (
+                {leaveRequests.length === 0 ? (
+                  <tr><td colSpan={6} className="px-5 py-6 text-center text-stone-500 italic">Belum ada pengajuan cuti.</td></tr>
+                ) : leaveRequests.map(lvr => (
                   <tr key={lvr.id} className="hover:bg-[#FBF8F1]/60 dark:hover:bg-[#1B193A]/50 transition-colors">
                     <td className="px-5 py-3.5 font-serif font-bold text-sm text-[#19183F] dark:text-white">
-                      {employees.find(e => e.id === lvr.employeeId)?.name || 'Guru Budi Pratama'}
+                      {employees.find(e => e.id === lvr.employeeId)?.name || 'Pegawai'}
                     </td>
                     <td className="px-5 py-3.5 font-mono font-bold text-[#B48228]">{lvr.type}</td>
                     <td className="px-5 py-3.5 font-mono text-[#79768F] dark:text-[#A8A5C0] tabular-nums">{lvr.startDate} s/d {lvr.endDate}</td>
@@ -374,20 +433,20 @@ export default function HRPayrollView({
                           <button
                             disabled={isProcessing}
                             onClick={() => handleApproveLeave(lvr.id, 'APPROVED')}
-                            className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 shadow-xs cursor-pointer"
+                            className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 shadow-xs cursor-pointer disabled:opacity-50"
                           >
                             <Check className="w-3.5 h-3.5" /> Setuju
                           </button>
                           <button
                             disabled={isProcessing}
                             onClick={() => handleApproveLeave(lvr.id, 'REJECTED')}
-                            className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 shadow-xs cursor-pointer"
+                            className="px-3 py-1.5 bg-rose-700 hover:bg-rose-800 text-white rounded-xl text-xs font-semibold transition-colors flex items-center gap-1 shadow-xs cursor-pointer disabled:opacity-50"
                           >
                             <X className="w-3.5 h-3.5" /> Tolak
                           </button>
                         </div>
                       ) : (
-                        <span className="text-xs text-[#79768F] dark:text-[#A8A5C0] font-mono">Disetujui: {lvr.approvedBy || 'Kepala Sekolah'}</span>
+                        <span className="text-xs text-[#79768F] dark:text-[#A8A5C0] font-mono">Keputusan: {lvr.approvedBy || 'Kepala Sekolah'}</span>
                       )}
                     </td>
                   </tr>
@@ -407,19 +466,21 @@ export default function HRPayrollView({
               <p className="text-xs text-[#79768F] dark:text-[#A8A5C0] mt-0.5">Penetapan gaji pokok, tunjangan fungsional &amp; potongan iuran resmi.</p>
             </div>
             <span className="text-xs font-mono font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-3 py-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800">
-              Periode 2026-11
+              {payrollSlips[0]?.periodMonth ? `Periode ${payrollSlips[0].periodMonth}` : 'Periode Berjalan'}
             </span>
           </div>
 
           <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4">
-            {payrollSlips.map(slip => {
+            {payrollSlips.length === 0 ? (
+              <p className="text-xs text-stone-500 italic md:col-span-2">Belum ada slip gaji yang diterbitkan.</p>
+            ) : payrollSlips.map(slip => {
               const emp = employees.find(e => e.id === slip.employeeId);
               return (
                 <div key={slip.id} className="p-5 bg-[#FBF8F1] dark:bg-[#100F24] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] text-xs">
                   <div className="flex items-center justify-between">
                     <div>
-                      <div className="font-serif font-bold text-base text-[#19183F] dark:text-white">{emp?.name || 'Guru Budi Pratama'}</div>
-                      <div className="text-[11px] text-[#79768F] dark:text-[#A8A5C0] font-mono tabular-nums">NIP: {emp?.nip}</div>
+                      <div className="font-serif font-bold text-base text-[#19183F] dark:text-white">{emp?.name || 'Pegawai'}</div>
+                      <div className="text-[11px] text-[#79768F] dark:text-[#A8A5C0] font-mono tabular-nums">NIP: {emp?.nip || '-'}</div>
                     </div>
                     <span className="text-[10px] font-mono font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 px-2.5 py-1 rounded-md border border-emerald-200 dark:border-emerald-800">
                       {slip.status}
@@ -447,6 +508,60 @@ export default function HRPayrollView({
                 </div>
               );
             })}
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Ajukan Cuti */}
+      {showAddLeaveModal && (
+        <div role="dialog" aria-modal="true" aria-label="Ajukan Cuti" className="fixed inset-0 z-50 bg-[#19183F]/70 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
+            <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">Ajukan Permohonan Cuti</h2>
+            <form onSubmit={handleCreateLeaveRequest} className="mt-4 space-y-3">
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Pegawai *</label>
+                <select
+                  required
+                  value={newLeaveForm.employeeId}
+                  onChange={e => setNewLeaveForm(f => ({ ...f, employeeId: e.target.value }))}
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl"
+                >
+                  <option value="">Pilih pegawai</option>
+                  {employees.map(emp => <option key={emp.id} value={emp.id}>{emp.name} ({emp.nip})</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Jenis Cuti</label>
+                <select
+                  value={newLeaveForm.type}
+                  onChange={e => setNewLeaveForm(f => ({ ...f, type: e.target.value }))}
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl"
+                >
+                  <option value="ANNUAL">Cuti Tahunan</option>
+                  <option value="SICK">Cuti Sakit</option>
+                  <option value="PERSONAL">Keperluan Pribadi</option>
+                  <option value="MATERNITY">Cuti Melahirkan</option>
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Mulai *</label>
+                  <input type="date" required value={newLeaveForm.startDate} onChange={e => setNewLeaveForm(f => ({ ...f, startDate: e.target.value }))} className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border rounded-xl" />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Selesai *</label>
+                  <input type="date" required value={newLeaveForm.endDate} onChange={e => setNewLeaveForm(f => ({ ...f, endDate: e.target.value }))} className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border rounded-xl" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Alasan Pengajuan *</label>
+                <textarea required rows={3} value={newLeaveForm.reason} onChange={e => setNewLeaveForm(f => ({ ...f, reason: e.target.value }))} placeholder="Jelaskan alasan pengajuan cuti..." className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border rounded-xl" />
+              </div>
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#e8e3d8] dark:border-slate-800">
+                <button type="button" onClick={() => setShowAddLeaveModal(false)} className="px-3.5 py-2 text-xs font-semibold border rounded-xl cursor-pointer">Batal</button>
+                <button type="submit" disabled={isProcessing} className="px-4 py-2 text-xs font-bold text-white bg-[#19183F] dark:bg-[#B48228] rounded-xl disabled:opacity-50 cursor-pointer">{isProcessing ? 'Mengirim…' : 'Kirim Pengajuan'}</button>
+              </div>
+            </form>
           </div>
         </div>
       )}
@@ -514,9 +629,10 @@ export default function HRPayrollView({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-[#19183F] dark:bg-[#B48228] hover:bg-[#252355] rounded-xl shadow-xs cursor-pointer"
+                  disabled={isProcessing}
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#19183F] dark:bg-[#B48228] hover:bg-[#252355] disabled:opacity-50 rounded-xl shadow-xs cursor-pointer"
                 >
-                  Simpan Pegawai
+                  {isProcessing ? 'Menyimpan…' : 'Simpan Pegawai'}
                 </button>
               </div>
             </form>
@@ -584,9 +700,10 @@ export default function HRPayrollView({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-[#19183F] dark:bg-[#B48228] hover:bg-[#252355] rounded-xl shadow-xs cursor-pointer"
+                  disabled={isProcessing}
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#19183F] dark:bg-[#B48228] hover:bg-[#252355] disabled:opacity-50 rounded-xl shadow-xs cursor-pointer"
                 >
-                  Simpan Perubahan
+                  {isProcessing ? 'Menyimpan…' : 'Simpan Perubahan'}
                 </button>
               </div>
             </form>

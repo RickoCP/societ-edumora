@@ -102,8 +102,8 @@ export function checkPermission(
     return true;
   }
 
-  if (role === 'SCHOOL_PRINCIPAL') {
-    // School principal can manage only their own school
+  if (role === 'SCHOOL_PRINCIPAL' || role === 'SCHOOL_ADMIN') {
+    // School principal and school admin can manage only their own school
     if (context.targetSchoolId && context.schoolId && context.targetSchoolId !== context.schoolId) {
       return false; // Cross-school violation denied
     }

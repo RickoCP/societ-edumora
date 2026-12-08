@@ -37,53 +37,71 @@ interface ThemeSettingsModalProps {
   currentSchoolName?: string;
 }
 
+const RADIUS_MAP: Record<ThemeConfig['borderRadius'], string> = {
+  sm: '0.375rem',
+  md: '0.625rem',
+  lg: '0.875rem',
+  xl: '1.25rem',
+};
+
+function applyThemeToDom(cfg: ThemeConfig) {
+  const root = document.documentElement;
+  const isDark =
+    cfg.mode === 'dark' ||
+    (cfg.mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  root.classList.toggle('dark', isDark);
+  const preset = PRIMARY_PRESETS.find((p) => p.id === cfg.primaryPreset) || PRIMARY_PRESETS[0];
+  root.style.setProperty('--brand-primary', preset.primaryColor);
+  root.style.setProperty('--brand-accent', preset.accentColor);
+  root.style.setProperty('--edumora-radius', RADIUS_MAP[cfg.borderRadius] || '0.875rem');
+  root.dataset.themePreset = preset.id;
+}
+
 export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
   isOpen,
   onClose,
-  currentSchoolName = 'SD Nusantara Utama'
+  currentSchoolName = 'Sekolah Aktif'
 }) => {
-  const [theme, setTheme] = useState<ThemeConfig>(() => {
+  const readSavedTheme = (): ThemeConfig => {
     try {
       const saved = localStorage.getItem('edumora_theme_config');
       if (saved) return JSON.parse(saved);
-    } catch (e) {
+    } catch {
       // fallback
     }
+    const isDarkNow = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
     return {
-      mode: 'light',
+      mode: isDarkNow ? 'dark' : 'light',
       primaryPreset: 'navy',
       borderRadius: 'lg',
       fontFamily: 'sans',
       schoolName: currentSchoolName,
       motto: 'Unggul dalam Akhlak, Cerdas dalam Sains & Teknologi'
     };
-  });
+  };
 
+  const [savedTheme, setSavedTheme] = useState<ThemeConfig>(readSavedTheme);
+  const [theme, setTheme] = useState<ThemeConfig>(readSavedTheme);
   const [previewSuccess, setPreviewSuccess] = useState(false);
 
-  // Apply theme to DOM
+  // Sync when modal opens
   useEffect(() => {
-    const root = document.documentElement;
-    const isDark =
-      theme.mode === 'dark' ||
-      (theme.mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-
-    if (isDark) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
+    if (isOpen) {
+      const current = readSavedTheme();
+      setSavedTheme(current);
+      setTheme(current);
     }
+  }, [isOpen]);
 
-    const preset = PRIMARY_PRESETS.find((p) => p.id === theme.primaryPreset) || PRIMARY_PRESETS[0];
-    root.style.setProperty('--brand-primary', preset.primaryColor);
-    root.style.setProperty('--brand-accent', preset.accentColor);
+  // Live preview in DOM without committing to localStorage until Save
+  useEffect(() => {
+    if (isOpen) applyThemeToDom(theme);
+  }, [theme, isOpen]);
 
-    try {
-      localStorage.setItem('edumora_theme_config', JSON.stringify(theme));
-    } catch (e) {
-      // ignore
-    }
-  }, [theme]);
+  // Apply persisted theme once on mount
+  useEffect(() => {
+    applyThemeToDom(savedTheme);
+  }, []);
 
   if (!isOpen) return null;
 
@@ -98,12 +116,29 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
     });
   };
 
+  const handleCancel = () => {
+    applyThemeToDom(savedTheme);
+    setTheme(savedTheme);
+    onClose();
+  };
+
   const handleSave = () => {
+    applyThemeToDom(theme);
+    setSavedTheme(theme);
+    try {
+      localStorage.setItem('edumora_theme_config', JSON.stringify(theme));
+      const isDark =
+        theme.mode === 'dark' ||
+        (theme.mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      localStorage.setItem('edumora_theme', isDark ? 'dark' : 'light');
+    } catch {
+      // ignore
+    }
     setPreviewSuccess(true);
     setTimeout(() => {
       setPreviewSuccess(false);
       onClose();
-    }, 600);
+    }, 500);
   };
 
   return (
@@ -260,8 +295,15 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
             </div>
 
             <div className="flex items-center gap-3.5 pt-1">
-              <div className="w-12 h-12 rounded-xl bg-indigo-950 text-amber-400 flex items-center justify-center font-bold text-lg border border-amber-400/30 shadow-xs">
-                ED
+              <div
+                className="w-12 h-12 text-amber-300 flex items-center justify-center font-bold text-lg border shadow-xs"
+                style={{
+                  backgroundColor: (PRIMARY_PRESETS.find((p) => p.id === theme.primaryPreset) || PRIMARY_PRESETS[0]).primaryColor,
+                  borderColor: (PRIMARY_PRESETS.find((p) => p.id === theme.primaryPreset) || PRIMARY_PRESETS[0]).accentColor,
+                  borderRadius: RADIUS_MAP[theme.borderRadius],
+                }}
+              >
+                {currentSchoolName.slice(0, 2).toUpperCase()}
               </div>
               <div>
                 <h4 className="font-serif font-bold text-base text-slate-900 dark:text-slate-100">
@@ -271,7 +313,7 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
                   &ldquo;{theme.motto}&rdquo;
                 </p>
                 <p className="text-[11px] text-slate-500 font-mono mt-0.5">
-                  NPSN: 20109988 &bull; Tapel 2024/2025 Ganjil &bull; Kurikulum Merdeka
+                  Preset: {(PRIMARY_PRESETS.find((p) => p.id === theme.primaryPreset) || PRIMARY_PRESETS[0]).label} &bull; Radius: {theme.borderRadius.toUpperCase()}
                 </p>
               </div>
             </div>
@@ -292,7 +334,7 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={onClose}
+              onClick={handleCancel}
               className="px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
             >
               Batal
@@ -300,7 +342,11 @@ export const ThemeSettingsModal: React.FC<ThemeSettingsModalProps> = ({
             <button
               type="button"
               onClick={handleSave}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white bg-indigo-950 hover:bg-indigo-900 dark:bg-indigo-600 dark:hover:bg-indigo-500 rounded-lg shadow-sm transition-all cursor-pointer"
+              style={{
+                backgroundColor: (PRIMARY_PRESETS.find((p) => p.id === theme.primaryPreset) || PRIMARY_PRESETS[0]).primaryColor,
+                borderRadius: RADIUS_MAP[theme.borderRadius],
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold text-white hover:opacity-90 shadow-sm transition-all cursor-pointer"
             >
               <Check className="w-4 h-4" />
               <span>{previewSuccess ? 'Tersimpan!' : 'Terapkan Tema'}</span>

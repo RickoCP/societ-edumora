@@ -11,10 +11,10 @@ export async function enterControlScope(client:PoolClient){
  await client.query('SET LOCAL ROLE '+controlRole);
 }
 async function inboxTriggers(client:PoolClient){
- await client.query("CREATE OR REPLACE FUNCTION edumora.signal_inbox() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_notify('edumora_inbox',''); RETURN NULL; END; $$");
+ await client.query("CREATE OR REPLACE FUNCTION edumora.signal_inbox() RETURNS trigger LANGUAGE plpgsql AS $$ DECLARE tid text; BEGIN tid := COALESCE(CASE WHEN TG_OP='DELETE' THEN OLD.\"tenantId\" ELSE NEW.\"tenantId\" END, ''); PERFORM pg_notify('edumora_inbox', tid); RETURN NULL; END; $$");
  for(const name of ['announcements','broadcastOutbox','workspacePreferences']){
   await client.query('DROP TRIGGER IF EXISTS signal_inbox ON '+table(name));
-  await client.query('CREATE TRIGGER signal_inbox AFTER INSERT OR UPDATE OR DELETE ON '+table(name)+' FOR EACH STATEMENT EXECUTE FUNCTION edumora.signal_inbox()');
+  await client.query('CREATE TRIGGER signal_inbox AFTER INSERT OR UPDATE OR DELETE ON '+table(name)+' FOR EACH ROW EXECUTE FUNCTION edumora.signal_inbox()');
  }
 }
 async function configureControlRole(client:PoolClient){
@@ -53,9 +53,57 @@ const privateTables=new Set(['identityChallenges','mfaProfiles','emailJobs']);
 const scoped=(name:string)=>'tenantId' in schema[name].fields||['tenants','studentGuardians','users'].includes(name);
 const key=(name:string,row:any)=>JSON.stringify(schema[name].key.map(k=>row[k]));
 async function addEventConstraints(client:PoolClient){
- await client.query('ALTER TABLE edumora."schoolEvents" ADD UNIQUE ("tenantId","schoolId",id)');
- await client.query('ALTER TABLE edumora."eventRegistrations" ADD FOREIGN KEY ("tenantId","schoolId","eventId") REFERENCES edumora."schoolEvents"("tenantId","schoolId",id) DEFERRABLE INITIALLY DEFERRED, ADD FOREIGN KEY ("tenantId","schoolId","studentId") REFERENCES edumora.students("tenantId","schoolId",id) DEFERRABLE INITIALLY DEFERRED, ADD FOREIGN KEY ("tenantId","guardianId") REFERENCES edumora.guardians("tenantId",id) DEFERRABLE INITIALLY DEFERRED');
- await client.query(`CREATE UNIQUE INDEX ON edumora."eventRegistrations" ("eventId","studentId") WHERE status<>'CANCELLED'`);
+ await client.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='school_events_scope_uq') THEN ALTER TABLE edumora."schoolEvents" ADD CONSTRAINT school_events_scope_uq UNIQUE ("tenantId","schoolId",id); END IF; END $$`);
+ await client.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='event_reg_event_fk') THEN ALTER TABLE edumora."eventRegistrations" ADD CONSTRAINT event_reg_event_fk FOREIGN KEY ("tenantId","schoolId","eventId") REFERENCES edumora."schoolEvents"("tenantId","schoolId",id) DEFERRABLE INITIALLY DEFERRED; END IF; END $$`);
+ await client.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='event_reg_student_fk') THEN ALTER TABLE edumora."eventRegistrations" ADD CONSTRAINT event_reg_student_fk FOREIGN KEY ("tenantId","schoolId","studentId") REFERENCES edumora.students("tenantId","schoolId",id) DEFERRABLE INITIALLY DEFERRED; END IF; END $$`);
+ await client.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='event_reg_guardian_fk') THEN ALTER TABLE edumora."eventRegistrations" ADD CONSTRAINT event_reg_guardian_fk FOREIGN KEY ("tenantId","guardianId") REFERENCES edumora.guardians("tenantId",id) DEFERRABLE INITIALLY DEFERRED; END IF; END $$`);
+ await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS event_reg_active_unique ON edumora."eventRegistrations" ("eventId","studentId") WHERE status<>'CANCELLED'`);
+}
+async function applySchemaV11Hardening(client:PoolClient){
+ await client.query('ALTER TABLE edumora.employees ADD COLUMN IF NOT EXISTS "fullName" text, ADD COLUMN IF NOT EXISTS email text');
+ // Hot-path operational & RLS indexes
+ await client.query('CREATE INDEX IF NOT EXISTS memberships_tenant_user ON edumora.memberships ("tenantId","userId")');
+ await client.query('CREATE INDEX IF NOT EXISTS memberships_user_tenant ON edumora.memberships ("userId","tenantId")');
+ await client.query('CREATE INDEX IF NOT EXISTS students_tenant_school_class ON edumora.students ("tenantId","schoolId","classroomId")');
+ await client.query('CREATE INDEX IF NOT EXISTS invoices_tenant_school_student_status ON edumora.invoices ("tenantId","schoolId","studentId",status)');
+ await client.query('CREATE INDEX IF NOT EXISTS exam_attempts_finalized ON edumora."examAttempts" ("isFinalized")');
+ await client.query('CREATE INDEX IF NOT EXISTS email_jobs_queue ON edumora."emailJobs" (status,"nextAttemptAt")');
+ await client.query('CREATE INDEX IF NOT EXISTS broadcast_outbox_queue ON edumora."broadcastOutbox" ("deliveryMode",status,"nextAttemptAt")');
+ await client.query('CREATE INDEX IF NOT EXISTS ai_usage_tenant_month ON edumora."aiUsageEntries" ("tenantId",month)');
+ await client.query('CREATE INDEX IF NOT EXISTS audit_logs_tenant_created ON edumora."auditLogs" ("tenantId","createdAt")');
+ await client.query('CREATE INDEX IF NOT EXISTS wallet_tx_scope_wallet ON edumora."walletTransactions" ("tenantId","schoolId","walletId")');
+ // Domain uniqueness invariants
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS attendance_session_student_uq ON edumora."attendanceRecords" ("sessionId","studentId")');
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS invoices_school_number_uq ON edumora.invoices ("schoolId","invoiceNumber")');
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS grades_assessment_student_uq ON edumora."gradeEntries" ("assessmentId","studentId")');
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS exam_attempts_paper_student_uq ON edumora."examAttempts" ("examPaperId","studentId")');
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS wallets_school_student_uq ON edumora."walletAccounts" ("schoolId","studentId")');
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS books_school_isbn_uq ON edumora.books ("schoolId",isbn)');
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS employees_school_nip_uq ON edumora.employees ("schoolId",nip)');
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS media_assets_active_sha_uq ON edumora."mediaAssets" ("tenantId","schoolId",sha256) WHERE "deletedAt" IS NULL');
+ // Composite parent unique constraints required for tenant+school-scoped FKs
+ const addUq=async(conname:string,tbl:string)=>client.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='${conname}') THEN ALTER TABLE ${table(tbl)} ADD CONSTRAINT ${conname} UNIQUE ("tenantId","schoolId",id); END IF; END $$`);
+ await addUq('attendance_sessions_scope_uq','attendanceSessions');
+ await addUq('assessments_scope_uq','assessments');
+ await addUq('exam_papers_scope_uq','examPapers');
+ await addUq('wallet_accounts_scope_uq','walletAccounts');
+ await addUq('books_scope_uq','books');
+ await addUq('knowledge_docs_scope_uq','knowledgeDocuments');
+ // Guarded domain foreign keys (DEFERRABLE INITIALLY DEFERRED for snapshot/upsert compatibility)
+ const addFk=async(conname:string,from:string,cols:string[],to:string,target:string[])=>client.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='${conname}') THEN ALTER TABLE ${table(from)} ADD CONSTRAINT ${conname} FOREIGN KEY (${cols.map(ident).join(',')}) REFERENCES ${table(to)} (${target.map(ident).join(',')}) DEFERRABLE INITIALLY DEFERRED; END IF; END $$`);
+ await addFk('invoices_student_fk','invoices',['tenantId','schoolId','studentId'],'students',['tenantId','schoolId','id']);
+ await addFk('wallets_student_fk','walletAccounts',['tenantId','schoolId','studentId'],'students',['tenantId','schoolId','id']);
+ await addFk('wallet_tx_wallet_fk','walletTransactions',['tenantId','schoolId','walletId'],'walletAccounts',['tenantId','schoolId','id']);
+ await addFk('canteen_pay_student_fk','canteenPayments',['tenantId','schoolId','studentId'],'students',['tenantId','schoolId','id']);
+ await addFk('att_rec_session_fk','attendanceRecords',['tenantId','schoolId','sessionId'],'attendanceSessions',['tenantId','schoolId','id']);
+ await addFk('att_rec_student_fk','attendanceRecords',['tenantId','schoolId','studentId'],'students',['tenantId','schoolId','id']);
+ await addFk('grade_assessment_fk','gradeEntries',['tenantId','schoolId','assessmentId'],'assessments',['tenantId','schoolId','id']);
+ await addFk('grade_student_fk','gradeEntries',['tenantId','schoolId','studentId'],'students',['tenantId','schoolId','id']);
+ await addFk('attempt_paper_fk','examAttempts',['tenantId','schoolId','examPaperId'],'examPapers',['tenantId','schoolId','id']);
+ await addFk('attempt_student_fk','examAttempts',['tenantId','schoolId','studentId'],'students',['tenantId','schoolId','id']);
+ await addFk('loan_book_fk','bookLoans',['tenantId','schoolId','bookId'],'books',['tenantId','schoolId','id']);
+ await addFk('loan_student_fk','bookLoans',['tenantId','schoolId','studentId'],'students',['tenantId','schoolId','id']);
+ await addFk('chunk_doc_fk','knowledgeChunks',['tenantId','schoolId','documentId'],'knowledgeDocuments',['tenantId','schoolId','id']);
 }
 const condition=(name:string)=>name==='tenants'?'"id" = current_setting(\'edumora.tenant_id\',true)':name==='studentGuardians'?'"studentId" IN (SELECT id FROM edumora.students WHERE "tenantId" = current_setting(\'edumora.tenant_id\',true)) AND "guardianId" IN (SELECT id FROM edumora.guardians WHERE "tenantId" = current_setting(\'edumora.tenant_id\',true))':name==='users'?'"id" IN (SELECT "userId" FROM edumora.memberships WHERE "tenantId" = current_setting(\'edumora.tenant_id\',true))':'"tenantId" = current_setting(\'edumora.tenant_id\',true)';
 async function createListIndexes(client:PoolClient){
@@ -72,19 +120,21 @@ export async function createRelationalSchema(client:PoolClient){
  const version=await client.query('SELECT version FROM edumora.schema_version WHERE id=1');
  if(version.rowCount){
   let v=version.rows[0].version;
-  if(v<1||v>10)throw Error('Unsupported relational schema version');
+  if(v<1||v>11)throw Error('Unsupported relational schema version');
   const add=async(name:string)=>{
    const spec=schema[name];const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
    const constraints=['PRIMARY KEY (id)','FOREIGN KEY ("tenantId") REFERENCES edumora.tenants(id) DEFERRABLE INITIALLY DEFERRED'];
    if('schoolId' in spec.fields)constraints.push('FOREIGN KEY ("tenantId","schoolId") REFERENCES edumora.schools("tenantId",id) DEFERRABLE INITIALLY DEFERRED');
-   await client.query('CREATE TABLE '+table(name)+' ('+[...defs,'"_position" integer NOT NULL',...constraints].join(',')+')');
-   await client.query('CREATE INDEX ON '+table(name)+' ("tenantId")');
+   await client.query('CREATE TABLE IF NOT EXISTS '+table(name)+' ('+[...defs,'"_position" integer NOT NULL',...constraints].join(',')+')');
+   await client.query('CREATE INDEX IF NOT EXISTS '+ident('idx_'+name.toLowerCase()+'_tenant')+' ON '+table(name)+' ("tenantId")');
+   if('schoolId' in spec.fields)await client.query('CREATE INDEX IF NOT EXISTS '+ident('idx_'+name.toLowerCase()+'_tenant_school')+' ON '+table(name)+' ("tenantId","schoolId")');
    await client.query('ALTER TABLE '+table(name)+' ENABLE ROW LEVEL SECURITY');
+   await client.query('DROP POLICY IF EXISTS tenant_isolation ON '+table(name));
    await client.query('CREATE POLICY tenant_isolation ON '+table(name)+' TO '+role+' USING ('+condition(name)+') WITH CHECK ('+condition(name)+')');
    await client.query('GRANT SELECT, INSERT, UPDATE, DELETE ON '+table(name)+' TO '+role);
   };
   if(v===1){await add('mediaAssets');v=2;}
-  if(v===2){await add('privacyRequests');await add('domainClaims');await client.query('CREATE UNIQUE INDEX ON edumora."domainClaims"(domain)');v=3;}
+  if(v===2){await add('privacyRequests');await add('domainClaims');await client.query('CREATE UNIQUE INDEX IF NOT EXISTS domain_claims_domain_uq ON edumora."domainClaims"(domain)');v=3;}
   if(v===3){await add('schoolEvents');await add('eventRegistrations');await addEventConstraints(client);v=4;}
   if(v===4){await client.query('ALTER TABLE edumora."saasInvoices" ADD COLUMN IF NOT EXISTS "baseAmount" double precision, ADD COLUMN IF NOT EXISTS "creditAmount" double precision, ADD COLUMN IF NOT EXISTS "expectedPeriodEnd" text, ADD COLUMN IF NOT EXISTS "expectedPlan" text');v=5;}
   if(v===5){
@@ -103,6 +153,7 @@ export async function createRelationalSchema(client:PoolClient){
   if(v===7){await client.query('ALTER TABLE edumora."schoolEvents" ADD COLUMN IF NOT EXISTS "ticketPrice" double precision');v=8;}
   if(v===8){await add('workspacePreferences');v=9;}
   if(v===9){await add('canteenPayments');await add('calendarExceptions');v=10;}
+  if(v===10){await applySchemaV11Hardening(client);v=11;}
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS workspace_pref_unique ON edumora."workspacePreferences" ("tenantId","schoolId","userId")');
@@ -150,7 +201,8 @@ export async function createRelationalSchema(client:PoolClient){
  }
  await client.query('CREATE UNIQUE INDEX ON edumora."domainClaims"(domain)');
  await addEventConstraints(client);
- await client.query('INSERT INTO edumora.schema_version VALUES (1,10)');
+ await applySchemaV11Hardening(client);
+ await client.query('INSERT INTO edumora.schema_version VALUES (1,11)');
  await client.query('REVOKE INSERT, UPDATE, DELETE ON edumora."tenantAddons" FROM '+role);
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');
@@ -171,26 +223,75 @@ export async function enterTenantScope(client:PoolClient,tenantId:string){
  await client.query("SELECT set_config('edumora.tenant_id',$1,true)",[tenantId]);
  await client.query('SET LOCAL ROLE '+role);
 }
+const snapshotPositions=new WeakMap<Snapshot,Record<string,Map<string,number>>>();
 export async function readRelational(client:PoolClient,tenantScope=false,collections?:ReadonlySet<string>):Promise<Snapshot>{
  // Read each entity table; database policy limits its rows when tenant role is active.
  const entries:Array<[string,any[]]>=[];
+ const posTables:Record<string,Map<string,number>>={};
  for(const name of Object.keys(schema)){
   if(collections&&!collections.has(name)||tenantScope&&privateTables.has(name)){entries.push([name,[]]);continue;}
-  const result=await client.query('SELECT '+columns(name).map(ident).join(',')+' FROM '+table(name)+' ORDER BY "_position",'+schema[name].key.map(ident).join(','));
-  entries.push([name,result.rows]);
+  const result=await client.query('SELECT '+columns(name).map(ident).join(',')+',"_position" AS "__edumora_pos" FROM '+table(name)+' ORDER BY "_position",'+schema[name].key.map(ident).join(','));
+  const posMap=new Map<string,number>();
+  const rows=result.rows.map((r:any)=>{
+   const pos=Number(r.__edumora_pos);
+   delete r.__edumora_pos;
+   posMap.set(key(name,r),pos);
+   return r;
+  });
+  posTables[name]=posMap;
+  entries.push([name,rows]);
  }
- return Object.fromEntries(entries);
+ const snap=Object.fromEntries(entries);
+ snapshotPositions.set(snap,posTables);
+ return snap;
+}
+function assignPositions(name:string,next:any[],prior:Map<string,{row:any;pos:number}>):number[]{
+ // Preserve existing _position values for surviving rows when their relative order is unchanged,
+ // turning .unshift() and .push() into O(1) SQL writes instead of O(N) full-table rewrites.
+ const surviving:Array<{idx:number;pos:number}>=[];
+ for(let i=0;i<next.length;i++){
+  const prev=prior.get(key(name,next[i]));
+  if(prev)surviving.push({idx:i,pos:prev.pos});
+ }
+ if(surviving.length===0)return next.map((_,i)=>i);
+ let monotonic=true;
+ for(let s=1;s<surviving.length;s++){
+  if(surviving[s].pos<=surviving[s-1].pos){monotonic=false;break;}
+ }
+ if(!monotonic)return next.map((_,i)=>i);
+ const out=new Array<number>(next.length);
+ for(const s of surviving)out[s.idx]=s.pos;
+ // Fill newly prepended rows before the first surviving row
+ const first=surviving[0];
+ for(let i=0;i<first.idx;i++)out[i]=first.pos-(first.idx-i);
+ // Fill newly inserted rows between surviving rows if integer gap permits
+ for(let s=1;s<surviving.length;s++){
+  const a=surviving[s-1],b=surviving[s];
+  const gapCount=b.idx-a.idx-1;
+  if(gapCount>0){
+   if(b.pos-a.pos<=gapCount)return next.map((_,i)=>i);
+   for(let j=1;j<=gapCount;j++)out[a.idx+j]=a.pos+j;
+  }
+ }
+ // Fill newly appended rows after the last surviving row
+ const last=surviving[surviving.length-1];
+ for(let i=last.idx+1;i<next.length;i++)out[i]=last.pos+(i-last.idx);
+ return out;
 }
 export async function writeRelational(client:PoolClient,before:Snapshot,after:Snapshot,collections?:ReadonlySet<string>){
+ const posTables=snapshotPositions.get(before);
  for(const [name,spec] of Object.entries(schema)){
   if(collections&&!collections.has(name))continue;
   const old=before[name]||[],next=after[name]||[];
-  const prior=new Map(old.map((row,i)=>[key(name,row),{row,i}]));
+  const posMap=posTables?.[name];
+  const prior=new Map(old.map((row,i)=>{const k=key(name,row);return [k,{row,pos:posMap?.get(k)??i}];}));
+  const targetPos=assignPositions(name,next,prior);
   const keys=new Set<string>();
-  for(const [position,row] of next.entries()){
+  for(const [idx,row] of next.entries()){
    const k=key(name,row);if(keys.has(k))throw Error('Duplicate key in '+name);keys.add(k);
+   const position=targetPos[idx];
    const previous=prior.get(k);
-   if(previous&&JSON.stringify(previous.row)===JSON.stringify(row)&&previous.i===position)continue;
+   if(previous&&JSON.stringify(previous.row)===JSON.stringify(row)&&previous.pos===position)continue;
    const cols=columns(name);
    if(Object.keys(row).some(c=>!cols.includes(c)))throw Error('Unknown persisted field: '+name);
    const values=cols.map(c=>spec.fields[c][0]==='jsonb'&&row[c]!=null?JSON.stringify(row[c]):row[c]??null);

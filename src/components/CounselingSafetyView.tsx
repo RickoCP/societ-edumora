@@ -43,23 +43,60 @@ export default function CounselingSafetyView({
   });
 
   const isTeacher = userRole === 'HOMEROOM_TEACHER' || userRole === 'TEACHER';
+  const canTriageReports = ['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(userRole);
+
+  const [submittingBullying, setSubmittingBullying] = useState(false);
+  const [updatingReportId, setUpdatingReportId] = useState<string | null>(null);
+
+  const handleUpdateReportStatus = async (reportId: string, status: 'INVESTIGATING' | 'RESOLVED') => {
+    if (updatingReportId) return;
+    setUpdatingReportId(reportId);
+    try {
+      const res = await fetch(`/api/v1/schools/${encodeURIComponent(schoolId)}/wellbeing/reports/${encodeURIComponent(reportId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify(`Status laporan TPPK diubah menjadi ${status}.`, 'success');
+        onRefresh();
+      } else {
+        notify(json.error?.message || 'Gagal memperbarui status laporan', 'error');
+      }
+    } catch {
+      notify('Koneksi ke server gagal', 'error');
+    } finally {
+      setUpdatingReportId(null);
+    }
+  };
 
   const handleReportBullying = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingBullying) return;
+    setSubmittingBullying(true);
     try {
-      const res = await fetch(`/api/v1/schools/${schoolId}/wellbeing/report`, {
+      const res = await fetch(`/api/v1/schools/${encodeURIComponent(schoolId)}/wellbeing/report`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify(newBullyingReport),
       });
+      const json = await res.json().catch(() => ({}));
       if (res.ok) {
-        notify('Laporan pengaduan berhasil dikirim secara anonim dan dienkripsi.', 'success');
+        notify('Laporan pengaduan berhasil dikirim dan tercatat di TPPK.', 'success');
         setShowBullyingModal(false);
         setNewBullyingReport({ incidentType: 'VERBAL', incidentDetails: '', severity: 'MEDIUM', isAnonymous: true });
         onRefresh();
+      } else {
+        notify(json.error?.message || 'Gagal mengirim laporan pengaduan', 'error');
       }
     } catch {
       notify('Gagal mengirim laporan', 'error');
+    } finally {
+      setSubmittingBullying(false);
     }
   };
 
@@ -206,7 +243,9 @@ export default function CounselingSafetyView({
                   </span>
                 </div>
                 <div className="p-6 space-y-4">
-                  {counselingCases.map(c => (
+                  {counselingCases.length === 0 ? (
+                    <p className="text-xs text-slate-500 italic">Belum ada kasus konseling aktif.</p>
+                  ) : counselingCases.map(c => (
                     <div key={c.id} className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
                       <div className="flex items-center justify-between">
                         <span className="font-bold text-slate-900 text-sm">{c.caseTitle}</span>
@@ -215,7 +254,7 @@ export default function CounselingSafetyView({
                         </span>
                       </div>
                       <div className="text-slate-500 text-[11px]">
-                        Siswa Terkait: <strong className="text-slate-800">{c.studentName || 'Kenji Pratama'}</strong>
+                        Siswa Terkait: <strong className="text-slate-800">{c.studentName || c.studentId || 'Siswa'}</strong>
                       </div>
                       <div className="p-3 bg-white rounded-lg border border-slate-200 text-slate-700 italic">
                         "{c.confidentialNotes}"
@@ -235,10 +274,12 @@ export default function CounselingSafetyView({
                   <span>Catatan Karakter &amp; Prestasi Adab</span>
                 </h3>
                 <div className="space-y-3">
-                  {behaviorRecords.map(b => (
+                  {behaviorRecords.length === 0 ? (
+                    <p className="text-xs text-slate-500 italic">Belum ada catatan karakter siswa.</p>
+                  ) : behaviorRecords.map(b => (
                     <div key={b.id} className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-xs">
                       <div className="flex items-center justify-between font-semibold">
-                        <span className="text-slate-900">{b.studentName || 'Kenji Pratama'}</span>
+                        <span className="text-slate-900">{b.studentName || b.studentId || 'Siswa'}</span>
                         <span className="font-mono font-bold text-emerald-700">+{b.points} Poin</span>
                       </div>
                       <p className="mt-1 text-slate-600 text-[11px]">{b.description}</p>
@@ -265,24 +306,52 @@ export default function CounselingSafetyView({
             </div>
           </div>
           <div className="p-6 divide-y divide-slate-100">
-            {bullyingReports.map(rep => (
+            {bullyingReports.length === 0 ? (
+              <p className="text-xs text-slate-500 italic">Belum ada laporan perundungan yang masuk.</p>
+            ) : bullyingReports.map(rep => (
               <div key={rep.id} className="py-4 first:pt-0 last:pb-0 text-xs space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-slate-900 uppercase">Kategori: {rep.incidentType}</span>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
                       Tingkat Keparahan: {rep.severity}
                     </span>
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                    Status: {rep.status}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                      rep.status === 'RESOLVED' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
+                      rep.status === 'INVESTIGATING' ? 'bg-amber-50 text-amber-700 border-amber-200' :
+                      'bg-indigo-50 text-indigo-700 border-indigo-200'
+                    }`}>
+                      Status: {rep.status}
+                    </span>
+                    {canTriageReports && rep.status === 'REPORTED' && (
+                      <button
+                        type="button"
+                        disabled={updatingReportId === rep.id}
+                        onClick={() => void handleUpdateReportStatus(rep.id, 'INVESTIGATING')}
+                        className="px-2.5 py-1 text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white rounded-lg disabled:opacity-50 cursor-pointer"
+                      >
+                        Investigasi
+                      </button>
+                    )}
+                    {canTriageReports && rep.status !== 'RESOLVED' && (
+                      <button
+                        type="button"
+                        disabled={updatingReportId === rep.id}
+                        onClick={() => void handleUpdateReportStatus(rep.id, 'RESOLVED')}
+                        className="px-2.5 py-1 text-[11px] font-semibold bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg disabled:opacity-50 cursor-pointer"
+                      >
+                        Selesaikan
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div className="p-3 bg-slate-50 rounded-lg border border-slate-200 text-slate-700">
                   {rep.incidentDetails}
                 </div>
                 <div className="text-[11px] text-slate-400 font-mono flex items-center gap-2">
-                  <span>Pelapor: {rep.isAnonymous ? 'Anonim (Dilindungi)' : rep.complainantName}</span>
+                  <span>Pelapor: {rep.isAnonymous ? 'Anonim (Dilindungi)' : rep.complainantName || 'Teridentifikasi'}</span>
                   <span>·</span>
                   <span>Dilaporkan: {new Date(rep.reportedAt).toLocaleString('id-ID')}</span>
                 </div>
@@ -314,20 +383,27 @@ export default function CounselingSafetyView({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-slate-500">Jumlah Siswa Terhitung Selamat:</span>
-                  <span className="font-mono font-bold text-emerald-700">{drill.totalAccounted} / {drill.totalPresent} Jiwa (100%)</span>
+                  <span className="font-mono font-bold text-emerald-700">
+                    {drill.totalAccounted} / {drill.totalPresent} Jiwa ({drill.totalPresent > 0 ? Math.min(100, Math.round((drill.totalAccounted / drill.totalPresent) * 100)) : 0}%)
+                  </span>
                 </div>
               </div>
 
               {/* Headcount Progress Bar */}
-              <div>
-                <div className="flex justify-between text-xs mb-1 font-semibold text-slate-700">
-                  <span>Tally Headcount Lapangan</span>
-                  <span className="font-mono text-emerald-700">100% Selesai</span>
-                </div>
-                <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
-                  <div className="bg-emerald-600 h-2.5 rounded-full w-full transition-all duration-500" />
-                </div>
-              </div>
+              {(() => {
+                const pct = drill.totalPresent > 0 ? Math.min(100, Math.round((drill.totalAccounted / drill.totalPresent) * 100)) : 0;
+                return (
+                  <div>
+                    <div className="flex justify-between text-xs mb-1 font-semibold text-slate-700">
+                      <span>Tally Headcount Lapangan</span>
+                      <span className="font-mono text-emerald-700">{pct}% Terverifikasi</span>
+                    </div>
+                    <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
+                      <div className="bg-emerald-600 h-2.5 rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
+                    </div>
+                  </div>
+                );
+              })()}
 
               <p className="text-[11px] text-slate-500">
                 Didukung roster offline-first untuk memastikan absensi fisik dapat dicocokkan seketika tanpa koneksi internet saat darurat.
@@ -348,10 +424,12 @@ export default function CounselingSafetyView({
           </div>
 
           <div className="space-y-4">
-            {inclusivePlans.map(iep => (
+            {inclusivePlans.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">Belum ada rencana IEP inklusi yang terdaftar.</p>
+            ) : inclusivePlans.map(iep => (
               <div key={iep.id} className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-3">
                 <div className="flex items-center justify-between font-bold text-slate-900">
-                  <span>Siswa: {iep.studentName || 'Nadia Salsabila'}</span>
+                  <span>Siswa: {iep.studentName || iep.studentId}</span>
                   <span className="text-[10px] font-mono text-slate-500">Tinjau Ulang: {iep.reviewDate}</span>
                 </div>
                 <div className="text-slate-700">
@@ -382,10 +460,12 @@ export default function CounselingSafetyView({
               <HeartPulse className="w-4 h-4 text-rose-600" />
               <span>Profil Medis &amp; Peringatan Alergi Siswa (M27)</span>
             </h3>
-            {healthProfiles.map(h => (
+            {healthProfiles.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">Belum ada profil medis siswa yang tercatat.</p>
+            ) : healthProfiles.map(h => (
               <div key={h.id} className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
                 <div className="flex justify-between font-bold text-slate-900">
-                  <span>{h.studentName || 'Kenji Pratama'}</span>
+                  <span>{h.studentName || h.studentId}</span>
                   <span className="font-mono text-rose-700">Golongan Darah: {h.bloodType}</span>
                 </div>
                 <div className="text-slate-700">
@@ -401,10 +481,12 @@ export default function CounselingSafetyView({
 
           <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
             <h3 className="text-sm font-bold text-slate-900">Kunjungan Klinik UKS Terakhir</h3>
-            {clinicVisits.map(v => (
+            {clinicVisits.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">Belum ada catatan kunjungan klinik UKS.</p>
+            ) : clinicVisits.map(v => (
               <div key={v.id} className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-xs space-y-2">
                 <div className="flex justify-between font-semibold text-slate-900">
-                  <span>{v.studentName || 'Kenji Pratama'}</span>
+                  <span>{v.studentName || v.studentId}</span>
                   <span className="text-[10px] text-slate-400 font-mono">{new Date(v.visitedAt).toLocaleDateString('id-ID')}</span>
                 </div>
                 <div className="text-slate-600">Keluhan: <strong>{v.complaint}</strong></div>
@@ -424,29 +506,45 @@ export default function CounselingSafetyView({
                 <ShieldAlert className="w-5 h-5 text-rose-600" />
                 <span>Pos Pengaduan Ramah Anak</span>
               </h2>
-              <button onClick={() => setShowBullyingModal(false)} className="text-slate-400 hover:text-slate-600 text-xs">
+              <button type="button" onClick={() => setShowBullyingModal(false)} className="text-slate-400 hover:text-slate-600 text-xs">
                 Tutup
               </button>
             </div>
             <form onSubmit={handleReportBullying} className="mt-4 space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Bentuk Perundungan</label>
-                <select
-                  value={newBullyingReport.incidentType}
-                  onChange={e => setNewBullyingReport({ ...newBullyingReport, incidentType: e.target.value })}
-                  className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                >
-                  <option value="VERBAL">Verbal (Ejekan, Penghinaan Fisik)</option>
-                  <option value="PHYSICAL">Fisik (Pemukulan, Dorongan)</option>
-                  <option value="CYBER">Siber (Media Sosial, WhatsApp Group)</option>
-                  <option value="SOCIAL">Sosial (Pengucilan, Diskriminasi)</option>
-                </select>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Bentuk Perundungan</label>
+                  <select
+                    value={newBullyingReport.incidentType}
+                    onChange={e => setNewBullyingReport({ ...newBullyingReport, incidentType: e.target.value })}
+                    className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
+                  >
+                    <option value="VERBAL">Verbal (Ejekan, Penghinaan)</option>
+                    <option value="PHYSICAL">Fisik (Pemukulan, Dorongan)</option>
+                    <option value="CYBER">Siber (Media Sosial, WA)</option>
+                    <option value="SOCIAL">Sosial (Pengucilan, Diskriminasi)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Tingkat Keparahan</label>
+                  <select
+                    value={newBullyingReport.severity}
+                    onChange={e => setNewBullyingReport({ ...newBullyingReport, severity: e.target.value })}
+                    className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
+                  >
+                    <option value="LOW">Rendah</option>
+                    <option value="MEDIUM">Sedang</option>
+                    <option value="HIGH">Tinggi</option>
+                    <option value="CRITICAL">Kritis / Mendesak</option>
+                  </select>
+                </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Rincian Peristiwa &amp; Lokasi *</label>
                 <textarea
                   required
+                  minLength={5}
                   rows={4}
                   value={newBullyingReport.incidentDetails}
                   onChange={e => setNewBullyingReport({ ...newBullyingReport, incidentDetails: e.target.value })}
@@ -455,14 +553,21 @@ export default function CounselingSafetyView({
                 />
               </div>
 
-              <div className="p-3 bg-emerald-50 rounded-lg border border-emerald-200 text-[11px] text-emerald-800 flex items-center gap-2">
+              <label className="flex items-center gap-2 p-3 bg-emerald-50 rounded-lg border border-emerald-200 text-[11px] text-emerald-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newBullyingReport.isAnonymous}
+                  onChange={e => setNewBullyingReport({ ...newBullyingReport, isAnonymous: e.target.checked })}
+                  className="rounded border-emerald-400 text-emerald-700"
+                />
                 <EyeOff className="w-4 h-4 text-emerald-700 shrink-0" />
-                <span>Identitas Anda dijamin 100% anonim dan dilindungi undang-undang.</span>
-              </div>
+                <span>Kirim secara anonim (identitas pelapor disembunyikan dari daftar laporan).</span>
+              </label>
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
                 <button
                   type="button"
+                  disabled={submittingBullying}
                   onClick={() => setShowBullyingModal(false)}
                   className="px-3.5 py-2 text-xs font-medium text-slate-600 hover:bg-slate-100 rounded-lg"
                 >
@@ -470,9 +575,10 @@ export default function CounselingSafetyView({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-xs"
+                  disabled={submittingBullying}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded-lg shadow-xs"
                 >
-                  Kirim Pengaduan Terlindungi
+                  {submittingBullying ? 'Mengirim…' : 'Kirim Pengaduan Terlindungi'}
                 </button>
               </div>
             </form>

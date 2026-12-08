@@ -55,7 +55,7 @@ export default function StudentParentPortalView({
   // Parent Portal State
   const [parentData, setParentData] = useState<any>(null);
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
-  const [customLimit, setCustomLimit] = useState<number>(30000);
+  const [customLimit, setCustomLimit] = useState<number>(25000);
 
   // AI Pedagogical Advisor State (M29, M47)
   const [aiSubject, setAiSubject] = useState('Matematika');
@@ -366,7 +366,7 @@ export default function StudentParentPortalView({
                             <div className="flex items-center justify-between text-xs">
                               <span className="text-slate-600">Batas Pengeluaran Harian:</span>
                               <span className="font-bold text-slate-900 font-mono">
-                                {formatIDR(wallet?.dailySpendingLimit || 25000)} / hari
+                                {formatIDR(wallet?.dailySpendingLimit ?? 0)} / hari
                               </span>
                             </div>
 
@@ -386,8 +386,10 @@ export default function StudentParentPortalView({
                                 <option value={50000}>Rp 50.000 / hari (Fleksibel)</option>
                               </select>
                               <button
+                                type="button"
+                                disabled={!wallet}
                                 onClick={() => wallet && handleUpdateDailyLimit(wallet.id)}
-                                className="px-3 py-2 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-900 rounded-lg shadow-xs"
+                                className="px-3 py-2 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-900 disabled:opacity-50 rounded-lg shadow-xs"
                               >
                                 Terapkan Limit
                               </button>
@@ -400,11 +402,17 @@ export default function StudentParentPortalView({
                               <QrCode className="w-4 h-4 text-indigo-600" />
                               <div>
                                 <div className="font-semibold text-slate-800">Kartu Pintar Siswa (NFC/QR)</div>
-                                <div className="text-[11px] text-slate-500 font-mono">UID: {card?.nfcUid || '04:A2:8B:F1:C9'}</div>
+                                <div className="text-[11px] text-slate-500 font-mono">UID: {card?.cardUid || 'Belum diterbitkan'}</div>
                               </div>
                             </div>
-                            <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                              Aktif &amp; Terlindungi
+                            <span className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
+                              card?.status === 'ACTIVE'
+                                ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
+                                : card?.status === 'BLOCKED'
+                                  ? 'text-rose-700 bg-rose-50 border-rose-200'
+                                  : 'text-slate-600 bg-slate-100 border-slate-200'
+                            }`}>
+                              {card?.status === 'ACTIVE' ? 'Aktif & Terlindungi' : card?.status === 'BLOCKED' ? 'Dibekukan' : 'Belum Aktif'}
                             </span>
                           </div>
                         </div>
@@ -421,40 +429,53 @@ export default function StudentParentPortalView({
                         </div>
 
                         {parentData?.upcomingConferences && parentData.upcomingConferences.length > 0 ? (
-                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                            {parentData.upcomingConferences.map((conf: any) => (
-                              <div
-                                key={conf.id}
-                                className="p-3.5 rounded-lg border border-slate-200 bg-slate-50 flex flex-col justify-between gap-3 text-xs"
-                              >
-                                <div>
-                                  <div className="flex items-center justify-between">
-                                    <span className="font-bold text-slate-900">{conf.teacherName}</span>
-                                    <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
-                                      {conf.status}
-                                    </span>
+                          <div className="space-y-3">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Topik Diskusi Konsultasi</label>
+                              <input
+                                type="text"
+                                value={conferenceTopic}
+                                onChange={(e) => setConferenceTopic(e.target.value)}
+                                className="w-full text-xs p-2 bg-slate-50 border border-slate-200 rounded-lg"
+                                placeholder="Tuliskan topik yang ingin dibahas bersama wali kelas"
+                              />
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                              {parentData.upcomingConferences.map((conf: any) => (
+                                <div
+                                  key={conf.id}
+                                  className="p-3.5 rounded-lg border border-slate-200 bg-slate-50 flex flex-col justify-between gap-3 text-xs"
+                                >
+                                  <div>
+                                    <div className="flex items-center justify-between">
+                                      <span className="font-bold text-slate-900">{conf.teacherName || 'Wali Kelas'}</span>
+                                      <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
+                                        {conf.status}
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2">
+                                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                                      <span>{conf.scheduledTime || `${conf.scheduledDate || ''} ${conf.startTime || ''}`}</span>
+                                    </div>
+                                    <div className="text-xs text-slate-700 mt-2 italic bg-white p-2 rounded border border-slate-100">
+                                      "{conf.topic || conf.discussionTopic || 'Konsultasi Perkembangan Belajar'}"
+                                    </div>
                                   </div>
-                                  <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2">
-                                    <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                                    <span>{conf.scheduledDate} ({conf.startTime} - {conf.endTime})</span>
-                                  </div>
-                                  <div className="text-xs text-slate-700 mt-2 italic bg-white p-2 rounded border border-slate-100">
-                                    "{conf.discussionTopic}"
-                                  </div>
-                                </div>
 
-                                <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
-                                  <span className="text-[11px] text-slate-500">Lokasi: Ruang Konsultasi BK</span>
-                                  <button
-                                    onClick={() => handleBookConference(conf.id)}
-                                    disabled={bookingId === conf.id}
-                                    className="px-3 py-1 text-xs font-semibold text-indigo-600 bg-white border border-indigo-200 hover:bg-indigo-50 rounded shadow-2xs"
-                                  >
-                                    {bookingId === conf.id ? 'Memproses...' : 'Konfirmasi Jadwal'}
-                                  </button>
+                                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between">
+                                    <span className="text-[11px] text-slate-500">Siswa: {conf.studentName}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleBookConference(conf.id)}
+                                      disabled={bookingId === conf.id || conf.status === 'COMPLETED'}
+                                      className="px-3 py-1 text-xs font-semibold text-indigo-600 bg-white border border-indigo-200 hover:bg-indigo-50 disabled:opacity-50 rounded shadow-2xs"
+                                    >
+                                      {bookingId === conf.id ? 'Memproses...' : conf.status === 'SCHEDULED' ? 'Perbarui Topik' : conf.status === 'COMPLETED' ? 'Selesai' : 'Konfirmasi Jadwal'}
+                                    </button>
+                                  </div>
                                 </div>
-                              </div>
-                            ))}
+                              ))}
+                            </div>
                           </div>
                         ) : (
                           <p className="text-xs text-slate-500 py-3">Belum ada sesi konsultasi terbuka.</p>
@@ -482,7 +503,7 @@ export default function StudentParentPortalView({
             {planModules.includes('M06')&&<div className="rounded-lg border p-3 space-y-2"><div className="flex justify-between"><h2 className="font-semibold">Jadwal pelajaran</h2><button className="text-sm underline" onClick={()=>onNavigate?.('timetables')}>Selengkapnya</button></div>{studentData.schedule?.length?studentData.schedule.slice(0,5).map((t:any)=><p className="text-sm" key={t.id}>{t.dayOfWeek} · {t.startTime}–{t.endTime} · {t.roomName}</p>):<p className="text-sm">Belum ada jadwal.</p>}</div>}
             {planModules.includes('M09')&&<div className="rounded-lg border p-3 space-y-2"><div className="flex justify-between"><h2 className="font-semibold">Tugas belajar</h2><button className="text-sm underline" onClick={()=>onNavigate?.('lms')}>Buka LMS</button></div>{studentData.assignments?.length?studentData.assignments.slice(0,5).map((a:any)=><div className="text-sm" key={a.id}>{a.title} · {a.submission?'Terkirim':'Belum dikirim'}<p className="text-xs text-slate-500">{a.dueDate}</p></div>):<p className="text-sm">Tidak ada tugas.</p>}</div>}
             {planModules.includes('M10')&&<div className="rounded-lg border p-3 space-y-2"><div className="flex justify-between"><h2 className="font-semibold">Ujian</h2><button className="text-sm underline" onClick={()=>onNavigate?.('cbt')}>Buka ujian</button></div>{studentData.cbtExams?.length?studentData.cbtExams.map((exam:any)=><p className="text-sm" key={exam.id}>{exam.title} · {exam.isActive?'Aktif':'Tidak aktif'}</p>):<p className="text-sm">Belum ada ujian.</p>}</div>}
-            {demo&&<div><button className="rounded-lg border px-3 py-2 text-sm" onClick={()=>setShowPractice(!showPractice)}>{showPractice?'Tutup latihan demo':'Teman Belajar (simulasi demo)'}</button>{showPractice&&<StudentTemanBelajarView notify={notify}/>}</div>}
+            {demo&&<div><button className="rounded-lg border px-3 py-2 text-sm" onClick={()=>setShowPractice(!showPractice)}>{showPractice?'Tutup latihan demo':'Teman Belajar (simulasi demo)'}</button>{showPractice&&<StudentTemanBelajarView studentName={studentData.student?.fullName||userName} studentMeta={studentData.student?.nis?`NIS ${studentData.student.nis}`:undefined} onNavigateTab={onNavigate} notify={notify}/>}</div>}
           </section>}
           {/* TAB 3: EDUMORA AI PEDAGOGICAL ADVISOR (M29 & M47) */}
           {activeTab === 'ai_advisor' && planModules.includes('M29') && (

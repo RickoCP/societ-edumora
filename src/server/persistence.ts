@@ -35,7 +35,8 @@ export async function initializeStorage():Promise<RequestHandler>{
  }
  const relational=env.config.EDUMORA_STORAGE_MODE==='relational';
  if(!relational&&(env.profile==='production'||process.env.EDUMORA_ALLOW_TRANSITIONAL_STORAGE!=='true'))throw new Error('Enable relational staging or explicitly opt into compatibility storage');
- const pool=new Pool({connectionString:url,max:5,connectionTimeoutMillis:5000});
+ const poolMax=Math.max(5,Number(process.env.EDUMORA_DB_POOL_MAX)||15);
+ const pool=new Pool({connectionString:url,max:poolMax,connectionTimeoutMillis:5000});
  const migrationPool=env.config.EDUMORA_MIGRATION_DATABASE_URL?new Pool({connectionString:env.config.EDUMORA_MIGRATION_DATABASE_URL,max:1,connectionTimeoutMillis:5000}):pool;
  const managed=process.env.EDUMORA_SCHEMA_MANAGED==='true';
  if(managed&&(!relational||!process.env.EDUMORA_RUNTIME_DB_ROLE||process.env.EDUMORA_MIGRATION_DATABASE_URL))throw Error('Managed schema requires only a dedicated runtime login');
@@ -73,7 +74,7 @@ export async function initializeStorage():Promise<RequestHandler>{
  if(relational){
   const runtime=await pool.connect();try{await assertRuntimeLogin(runtime);
     if(dedicatedTenant()){await runtime.query('BEGIN');try{await enterControlScope(runtime);await assertDedicatedCell(runtime);}finally{await runtime.query('ROLLBACK');}}
-    if(managed){await runtime.query('BEGIN');try{await enterControlScope(runtime);const v=await runtime.query('SELECT version FROM edumora.schema_version WHERE id=1');if(v.rows[0]?.version!==10)throw Error('Database migration required');}finally{await runtime.query('ROLLBACK');}}
+    if(managed){await runtime.query('BEGIN');try{await enterControlScope(runtime);const v=await runtime.query('SELECT version FROM edumora.schema_version WHERE id=1');if(v.rows[0]?.version!==11)throw Error('Database migration required');}finally{await runtime.query('ROLLBACK');}}
   }finally{runtime.release();}
  }
  probe=async()=>{const c=await pool.connect();try{await c.query('BEGIN');if(relational){await enterControlScope(c);await assertDedicatedCell(c);await c.query('SELECT version FROM edumora.schema_version WHERE id=1');}else await c.query('SELECT id FROM edumora_state WHERE id=1');}finally{await c.query('ROLLBACK').catch(()=>{});c.release();}};
@@ -83,6 +84,7 @@ export async function initializeStorage():Promise<RequestHandler>{
   let connection;let before:Snapshot={};let selected:ReadonlySet<string>|undefined;
   try{
    connection=await pool.connect();
+   const publicRead=req.method==='GET'&&/^\/(public\/(sites|domain)\/|saas\/plans$|modules$|auth\/config$|auth\/sso\/config$)/.test(req.path);
    const tenantData=!/^\/saas\/invoices\/[^/]+\/reconcile$/.test(req.path)&&/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|teacher-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices|privacy|addons|addon-catalog|ai-usage|billing|entitlements|onboarding|integrations)(?:\/|$))/.test(req.path);
    await connection.query('BEGIN');
    if(relational)await enterControlScope(connection);
@@ -94,11 +96,14 @@ export async function initializeStorage():Promise<RequestHandler>{
     if(confirmed!==candidate){await connection.query('ROLLBACK');connection.release();return res.status(401).json({error:{code:'INVALID_SESSION'}});}
     await connection.query('SELECT pg_advisory_xact_lock(hashtextextended($1,81372))',[candidate]);
     await enterTenantScope(connection,candidate);
+   }else if(relational&&publicRead){
+    await connection.query('SELECT pg_advisory_xact_lock_shared(82733001)');
    }else await connection.query('SELECT pg_advisory_xact_lock(82733001)');
    if(relational){
     // Dedicated routes declare their required aggregate collections. Other legacy
     // handlers still use compatibility hydration until migrated individually.
-    if(candidate&&req.method==='GET')selected=readAggregate(req.path);
+    if(publicRead)selected=new Set(['tenants','plans','subscriptions','schools','schoolWebsites','domainClaims','admissionPeriods','modules']);
+    else if(candidate&&req.method==='GET')selected=readAggregate(req.path);
     if(candidate&&/^\/schools\/[^/]+\/events(?:\/|$)/.test(req.path))selected=new Set(['tenants','plans','subscriptions','tenantAddons','users','memberships','persistedSessions','schools','students','guardians','studentGuardians','schoolEvents','eventRegistrations','invoices','auditLogs']);
     before=await readRelational(connection,!!candidate,selected);
    }
@@ -112,6 +117,7 @@ export async function initializeStorage():Promise<RequestHandler>{
   if(res.destroyed){await connection.query('ROLLBACK').catch(()=>{});connection.release();return;}
   const requestDb=createRequestDatabase(before);
   const dbClient=connection;const originalEnd=res.end.bind(res);let ended=false;
+  const isReadOnlyMethod=req.method==='GET'||req.method==='HEAD';
   // A disconnected client never leaves a database transaction idle or commits a half mutation.
   res.once('close',()=>{
    if(ended)return;ended=true;
@@ -122,6 +128,7 @@ export async function initializeStorage():Promise<RequestHandler>{
    void (async()=>{
     try{
      if(res.statusCode>=500){await dbClient.query('ROLLBACK');}
+     else if(isReadOnlyMethod){await dbClient.query('ROLLBACK');}
      else{if(relational)await writeRelational(dbClient,before,snapshot(requestDb),selected);else await dbClient.query('UPDATE edumora_state SET payload=$1,updated_at=now() WHERE id=1',[JSON.stringify(snapshot(requestDb))]);await dbClient.query('COMMIT');}
      (originalEnd as any)(...args);
     }catch{

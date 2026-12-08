@@ -53,19 +53,21 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
   if(!module||!planFor(auth.tenantId).modules.includes(module)){deny(res,403,'PLAN_REQUIRED','Modul tidak tersedia pada paket.');return false;}
   const admin=['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(auth.role)||(demoMode()&&auth.role==='PLATFORM_SUPER_ADMIN');
   const teacher=['TEACHER','HOMEROOM_TEACHER'].includes(auth.role);
-  const teacherRead=['overview','subjects','classrooms','timetables','announcements','lms','students','attendance','assessments','grades','report-cards','cbt'].includes(segment)&&req.method==='GET';
-  const teacherWrite=['attendance','assessments','grades','lms'].includes(segment)&&req.method==='POST';
+  const teacherRead=['overview','subjects','classrooms','timetables','announcements','lms','students','attendance','assessments','grades','report-cards','cbt','events'].includes(segment)&&req.method==='GET';
+  const teacherWrite=(['attendance','assessments','grades','lms'].includes(segment)&&req.method==='POST')||(segment==='cbt'&&['POST','PATCH'].includes(req.method)&&!path.endsWith('/start')&&!path.endsWith('/save')&&!path.endsWith('/submit'))||(segment==='report-cards'&&req.method==='POST'&&path.endsWith('/report-cards'));
   const ownRead=['students','invoices','report-cards'].includes(segment)&&req.method==='GET'&&['PARENT_GUARDIAN','STUDENT'].includes(auth.role);
   const parentInfo=auth.role==='PARENT_GUARDIAN'&&segment==='announcements'&&req.method==='GET';
+  const parentConference=auth.role==='PARENT_GUARDIAN'&&segment==='parent-conferences'&&(req.method==='GET'||(req.method==='POST'&&/\/parent-conferences\/[^/]+\/book$/.test(path)));
+  const wellbeingReport=['STUDENT','PARENT_GUARDIAN','TEACHER','HOMEROOM_TEACHER'].includes(auth.role)&&segment==='wellbeing'&&req.method==='POST'&&path.endsWith('/wellbeing/report');
   const learnerRead=auth.role==='STUDENT'&&['lms','timetables','cbt','announcements'].includes(segment)&&req.method==='GET';
-  const learner=auth.role==='STUDENT'&&segment==='cbt'&&/\/(start|save|submit)$/.test(path);
+  const learner=(auth.role==='STUDENT'&&segment==='cbt'&&/\/(start|save|submit)$/.test(path))||(auth.role==='STUDENT'&&segment==='lms'&&req.method==='POST'&&/\/lms\/assignments\/[^/]+\/submit$/.test(path));
   const eventLearner=segment==='events'&&['STUDENT','PARENT_GUARDIAN'].includes(auth.role)&&(req.method==='GET'||req.method==='POST'&&path.endsWith('/register')||req.method==='PATCH'&&/\/registrations\/[^/]+$/.test(path));
   const inbox=segment==='workspace'&&/\/workspace\/inbox$/.test(path)&&['GET','PATCH'].includes(req.method);
-  const finance=auth.role==='FINANCE_OFFICER'&&(segment==='invoices'&&path.endsWith('/invoices')&&['GET','POST'].includes(req.method)||segment==='students'&&path.endsWith('/students')&&req.method==='GET');
+  const finance=auth.role==='FINANCE_OFFICER'&&(segment==='invoices'&&(path.endsWith('/invoices')&&['GET','POST'].includes(req.method)||/\/invoices\/[^/]+\/pay$/.test(path)&&req.method==='POST')||segment==='students'&&path.endsWith('/students')&&req.method==='GET');
   const librarian=auth.role==='LIBRARIAN'&&segment==='library';
   const canteen=auth.role==='CANTEEN_OPERATOR'&&(segment==='canteen'||segment==='wallets'&&req.method==='GET'&&path.endsWith('/wallets'));
   const learnerServices=auth.role==='STUDENT'&&(segment==='library'&&req.method==='GET'&&(/\/library\/(books|my-loans)$/.test(path))||segment==='canteen'&&(req.method==='GET'&&/\/canteen\/(items|me|payment-config|payments)$/.test(path)||req.method==='POST'&&(/\/canteen\/(order|checkout|payments\/[^/]+\/reconcile)$/.test(path))));
-  if(!admin&&!finance&&!parentInfo&&!inbox&&!librarian&&!canteen&&!learnerServices&&!eventLearner&&!(teacher&&(teacherRead||teacherWrite))&&!learner&&!ownRead&&!learnerRead){deny(res,403,'FORBIDDEN_ROLE','Hak akses tidak mencukupi.');return false;}
+  if(!admin&&!finance&&!parentInfo&&!parentConference&&!wellbeingReport&&!inbox&&!librarian&&!canteen&&!learnerServices&&!eventLearner&&!(teacher&&(teacherRead||teacherWrite))&&!learner&&!ownRead&&!learnerRead){deny(res,403,'FORBIDDEN_ROLE','Hak akses tidak mencukupi.');return false;}
   const inScope=(row:any)=>row&&row.tenantId===auth.tenantId&&row.schoolId===schoolId;
   for(const [key,collection] of Object.entries(collectionNames)){
    const value=req.params[key]??req.body?.[key];
@@ -75,9 +77,9 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
    if(!valid){deny(res,400,'INVALID_REFERENCE','Referensi tidak berada dalam sekolah aktif.');return false;}
   }
   if(segment==='cbt'&&path.endsWith('/submit')&&auth.role!=='STUDENT'){deny(res,403,'FORBIDDEN_ROLE','Hanya siswa yang dapat mengirim ujian.');return false;}
-  if(teacher&&segment==='cbt'&&req.params.id&&!classAccess(auth,db.examPapers.find(e=>e.id===req.params.id)?.classroomId||'')){deny(res,403,'FORBIDDEN_CLASS','Kelas tidak ditugaskan.');return false;}
-  if(teacher&&teacherWrite&&!path.endsWith('/attendance/offline-batch')){
-   const classroomIds=[req.body?.classroomId,db.attendanceSessions.find(x=>x.id===req.body?.sessionId)?.classroomId,db.assessments.find(x=>x.id===req.body?.assessmentId)?.classroomId].filter(Boolean);
+  if(teacher&&segment==='cbt'&&req.params.id&&!path.includes('/questions/')){const ex=db.examPapers.find(e=>e.id===req.params.id);if(ex&&!classAccess(auth,ex.classroomId)){deny(res,403,'FORBIDDEN_CLASS','Kelas tidak ditugaskan.');return false;}}
+  if(teacher&&teacherWrite&&!path.endsWith('/attendance/offline-batch')&&!path.includes('/cbt/questions')&&!path.includes('/lms/submissions/')){
+   const classroomIds=[req.body?.classroomId,db.attendanceSessions.find(x=>x.id===req.body?.sessionId)?.classroomId,db.assessments.find(x=>x.id===req.body?.assessmentId)?.classroomId,db.students.find(x=>x.id===req.body?.studentId)?.classroomId,req.params.id&&segment==='cbt'?db.examPapers.find(x=>x.id===req.params.id)?.classroomId:undefined].filter(Boolean);
    if(!classroomIds.length||new Set(classroomIds).size!==1||classroomIds.some(id=>!classAccess(auth,id))){deny(res,403,'FORBIDDEN_CLASS','Kelas tidak ditugaskan.');return false;}
   }
   if(segment==='attendance'&&req.method==='POST'&&path.endsWith('/sessions')&&(!req.body?.classroomId||!['DAILY_MORNING','SUBJECT'].includes(req.body?.sessionType||'DAILY_MORNING'))){deny(res,400,'INVALID_ATTENDANCE','Kelas atau tipe sesi tidak valid.');return false;}
@@ -91,9 +93,9 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
    if(!student||!assessment||student.classroomId!==assessment.classroomId||typeof req.body?.score!=='number'||!Number.isFinite(req.body.score)||req.body.score<0||req.body.score>assessment.maxScore){deny(res,400,'INVALID_GRADE','Nilai atau kelas tidak valid.');return false;}
   }
   const id=req.params.id;
-  const resolvedCollection:keyof typeof db|undefined=segment==='hr'&&path.includes('/employees/')?'employees':segment==='library'&&path.includes('/books/')?'books':segment==='canteen'&&path.includes('/items/')?'canteenItems':segment==='facilities'&&path.includes('/reserve/')?'facilityReservations':segment==='lms'&&path.includes('/modules/')?'courseModules':segment==='assets'?'assetItems':segment==='students'?'students':segment==='timetables'?'timetableSlots':segment==='announcements'?'announcements':objectCollections[segment];
+  const resolvedCollection:keyof typeof db|undefined=segment==='hr'&&path.includes('/employees/')?'employees':segment==='library'&&path.includes('/books/')?'books':segment==='canteen'&&path.includes('/items/')?'canteenItems':segment==='facilities'&&path.includes('/reserve/')?'facilityReservations':segment==='lms'&&path.includes('/modules/')?'courseModules':segment==='lms'&&path.includes('/assignments/')?'assignments':segment==='lms'&&path.includes('/submissions/')?'assignmentSubmissions':segment==='cbt'&&path.includes('/questions/')?'questions':segment==='subjects'?'subjects':segment==='assessments'?'assessments':segment==='wellbeing'&&path.includes('/reports/')?'bullyingReports':segment==='assets'?'assetItems':segment==='students'?'students':segment==='timetables'?'timetableSlots':segment==='announcements'?'announcements':objectCollections[segment];
   if(id&&resolvedCollection&&!(db[resolvedCollection] as any[]).some(r=>r.id===id&&inScope(r))){deny(res,404,'NOT_FOUND','Data tidak ditemukan.');return false;}
-  if(learner){
+  if(learner&&segment==='cbt'){
    const student=db.students.find(s=>s.userId===auth.user.id&&inScope(s));
    const exam=db.examPapers.find(e=>e.id===id&&inScope(e));
    if(!student||!exam||student.status!=='ACTIVE'||student.classroomId!==exam.classroomId||(req.body?.studentId&&req.body.studentId!==student.id)){deny(res,403,'FORBIDDEN_EXAM','Ujian tidak tersedia.');return false;}

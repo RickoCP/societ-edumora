@@ -38,12 +38,33 @@ export default function CanteenWalletView({
   smartCards,
   onRefresh,
 }: CanteenWalletViewProps) {
+  const canManageMenu = ['YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'CANTEEN_OPERATOR', 'PLATFORM_SUPER_ADMIN'].includes(userRole);
   const [selectedStudentId, setSelectedStudentId] = useState<string>(wallets[0]?.studentId || '');
-  const [topupAmount, setTopupAmount] = useState<number>(50000);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showAddItemModal, setShowAddItemModal] = useState(false);
   const [newItemForm, setNewItemForm] = useState({ name: '', price: 10000, stock: 20, category: 'SNACK' });
   const [editingItem, setEditingItem] = useState<any | null>(null);
+  const [showTxModal, setShowTxModal] = useState(false);
+  const [walletTxs, setWalletTxs] = useState<any[]>([]);
+  const [loadingTxs, setLoadingTxs] = useState(false);
+
+  const loadWalletTransactions = async (studentId: string) => {
+    if (!token || !studentId) return;
+    setShowTxModal(true);
+    setLoadingTxs(true);
+    try {
+      const res = await fetch(`/api/v1/schools/${schoolId}/wallets/${encodeURIComponent(studentId)}/transactions`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.ok) setWalletTxs(Array.isArray(j.data) ? j.data : []);
+      else notify(j.error?.message || 'Gagal memuat riwayat transaksi', 'error');
+    } catch {
+      notify('Koneksi server gagal', 'error');
+    } finally {
+      setLoadingTxs(false);
+    }
+  };
 
   const handleCreateCanteenItem = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -293,13 +314,24 @@ export default function CanteenWalletView({
             </div>
           </div>
 
-          <div className="mt-6 pt-4 border-t border-[#EADBCE]/60 dark:border-[#2D2B59]">
-            <div className="text-xs font-serif font-bold text-[#19183F] dark:text-white mb-2.5">Top-up Saldo Cepat</div>
+          <div className="mt-6 pt-4 border-t border-[#EADBCE]/60 dark:border-[#2D2B59] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="text-xs font-serif font-bold text-[#19183F] dark:text-white">Top-up Saldo Cepat</div>
+              {activeWallet && (
+                <button
+                  type="button"
+                  onClick={() => void loadWalletTransactions(activeWallet.studentId)}
+                  className="text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 underline underline-offset-2 cursor-pointer"
+                >
+                  Riwayat Mutasi
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-3 gap-2">
               {[25000, 50000, 100000].map(amt => (
                 <button
                   key={amt}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || !activeWallet}
                   onClick={() => handleTopup(amt)}
                   className="px-3 py-2 bg-[#FBF8F1] dark:bg-[#100F24] hover:bg-[#19183F] hover:text-white border border-[#EADBCE] dark:border-[#2D2B59] rounded-xl text-xs font-mono font-bold transition-all text-[#19183F] dark:text-white text-center disabled:opacity-50 cursor-pointer shadow-xs"
                 >
@@ -373,19 +405,23 @@ export default function CanteenWalletView({
                 <span className="text-[10px] font-mono font-bold text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 px-2 py-0.5 rounded-md">
                   KASIR
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setShowAddItemModal(true)}
-                  className="px-2.5 py-1 bg-[#19183F] dark:bg-[#B48228] text-white hover:bg-[#252355] rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer inline-flex items-center gap-1"
-                >
-                  <Plus className="w-3 h-3 text-[#DFBF73] dark:text-white" />
-                  <span>Menu</span>
-                </button>
+                {canManageMenu && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAddItemModal(true)}
+                    className="px-2.5 py-1 bg-[#19183F] dark:bg-[#B48228] text-white hover:bg-[#252355] rounded-lg text-xs font-bold transition-all shadow-xs cursor-pointer inline-flex items-center gap-1"
+                  >
+                    <Plus className="w-3 h-3 text-[#DFBF73] dark:text-white" />
+                    <span>Menu</span>
+                  </button>
+                )}
               </div>
             </div>
 
             <div className="mt-4 space-y-2.5 max-h-[220px] overflow-y-auto pr-1">
-              {canteenItems.map((item: any) => (
+              {canteenItems.length === 0 ? (
+                <p className="text-xs text-stone-500 italic py-4 text-center">Belum ada menu kantin tersedia.</p>
+              ) : canteenItems.map((item: any) => (
                 <div key={item.id} data-record-id={item.id} className="p-3 bg-[#FBF8F1] dark:bg-[#100F24] hover:bg-[#F4EFE6] dark:hover:bg-[#1B193A] rounded-xl border border-[#EADBCE] dark:border-[#2D2B59] flex items-center justify-between text-xs transition-colors gap-2">
                   <div className="flex items-center gap-2.5 min-w-0">
                     <div className="w-10 h-10 rounded-xl bg-white dark:bg-stone-800 flex items-center justify-center shrink-0 border border-stone-200/80 shadow-2xs">
@@ -401,43 +437,47 @@ export default function CanteenWalletView({
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setEditingItem(item)}
-                      title="Edit Menu"
-                      className="p-1 rounded-lg text-stone-500 hover:text-[#19183F] hover:bg-[#EADBCE]/50 dark:hover:bg-[#2D2B59] cursor-pointer"
-                    >
-                      <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    {confirmDeleteItemId === item.id ? (
-                      <div className="flex items-center gap-1">
+                    {canManageMenu && (
+                      <>
                         <button
                           type="button"
-                          onClick={() => handleDeleteCanteenItem(item.id, item.name)}
-                          className="px-2 py-1 text-[10px] font-bold bg-rose-600 text-white rounded-md"
+                          onClick={() => setEditingItem(item)}
+                          title="Edit Menu"
+                          className="p-1 rounded-lg text-stone-500 hover:text-[#19183F] hover:bg-[#EADBCE]/50 dark:hover:bg-[#2D2B59] cursor-pointer"
                         >
-                          Hapus
+                          <Pencil className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteItemId(null)}
-                          className="px-2 py-1 text-[10px] font-medium border border-stone-300 rounded-md"
-                        >
-                          Batal
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteItemId(item.id)}
-                        title="Hapus Menu"
-                        className="p-1 rounded-lg text-stone-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                        {confirmDeleteItemId === item.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteCanteenItem(item.id, item.name)}
+                              className="px-2 py-1 text-[10px] font-bold bg-rose-600 text-white rounded-md"
+                            >
+                              Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteItemId(null)}
+                              className="px-2 py-1 text-[10px] font-medium border border-stone-300 rounded-md"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteItemId(item.id)}
+                            title="Hapus Menu"
+                            className="p-1 rounded-lg text-stone-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </>
                     )}
                     <button
-                      disabled={isSubmitting || item.stock <= 0}
+                      disabled={isSubmitting || item.stock <= 0 || !activeWallet}
                       onClick={() => handleBuyItem(item)}
                       className="px-2.5 py-1.5 bg-[#19183F] dark:bg-[#252355] hover:bg-[#232152] text-white rounded-xl text-xs font-semibold transition-colors shadow-xs disabled:opacity-40 cursor-pointer border border-[#B48228]/40"
                     >
@@ -454,6 +494,40 @@ export default function CanteenWalletView({
           </div>
         </div>
       </div>
+
+      {/* Modal: Riwayat Mutasi Dompet */}
+      {showTxModal && (
+        <div role="dialog" aria-modal="true" aria-label="Riwayat Mutasi Dompet" className="fixed inset-0 z-50 bg-[#19183F]/70 dark:bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-lg w-full p-6 border border-[#e8e3d8] dark:border-slate-800 space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">Riwayat Mutasi Dompet</h2>
+                <p className="text-xs text-stone-500">{activeWallet?.studentName || 'Siswa'}</p>
+              </div>
+              <button type="button" onClick={() => setShowTxModal(false)} className="p-1.5 rounded-lg border cursor-pointer"><X className="w-4 h-4" /></button>
+            </div>
+            {loadingTxs ? (
+              <p className="text-xs text-stone-500 py-4 text-center">Memuat riwayat mutasi…</p>
+            ) : walletTxs.length === 0 ? (
+              <p className="text-xs text-stone-500 italic py-4 text-center">Belum ada transaksi tercatat.</p>
+            ) : (
+              <div className="max-h-72 overflow-y-auto divide-y divide-stone-200 dark:divide-slate-800 text-xs">
+                {walletTxs.map(tx => (
+                  <div key={tx.id} className="py-2.5 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="font-semibold text-stone-900 dark:text-slate-100">{tx.description || tx.type}</div>
+                      <div className="text-[11px] text-stone-500 font-mono">{tx.timestamp ? new Date(tx.timestamp).toLocaleString('id-ID') : ''}</div>
+                    </div>
+                    <span className={`font-mono font-bold tabular-nums ${tx.type === 'TOPUP' ? 'text-emerald-700' : 'text-rose-600'}`}>
+                      {tx.type === 'TOPUP' ? '+' : '-'}Rp {Number(tx.amount || 0).toLocaleString('id-ID')}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Modal: Tambah Menu Kantin */}
       {showAddItemModal && (
@@ -473,6 +547,19 @@ export default function CanteenWalletView({
                   onChange={e => setNewItemForm({ ...newItemForm, name: e.target.value })}
                   className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Kategori</label>
+                <select
+                  value={newItemForm.category}
+                  onChange={e => setNewItemForm({ ...newItemForm, category: e.target.value })}
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100"
+                >
+                  <option value="FOOD">Makanan Berat</option>
+                  <option value="BEVERAGE">Minuman</option>
+                  <option value="SNACK">Camilan Sehat</option>
+                  <option value="STATIONERY">Alat Tulis / Koperasi</option>
+                </select>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -509,9 +596,10 @@ export default function CanteenWalletView({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-[#19183F] dark:bg-[#B48228] hover:bg-[#252355] rounded-xl shadow-xs cursor-pointer"
+                  disabled={isSubmitting}
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#19183F] dark:bg-[#B48228] hover:bg-[#252355] disabled:opacity-50 rounded-xl shadow-xs cursor-pointer"
                 >
-                  Tambah Menu
+                  {isSubmitting ? 'Menyimpan…' : 'Tambah Menu'}
                 </button>
               </div>
             </form>
@@ -536,6 +624,19 @@ export default function CanteenWalletView({
                   onChange={e => setEditingItem({ ...editingItem, name: e.target.value })}
                   className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 focus:outline-none"
                 />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-slate-300 mb-1">Kategori</label>
+                <select
+                  value={editingItem.category || 'SNACK'}
+                  onChange={e => setEditingItem({ ...editingItem, category: e.target.value })}
+                  className="w-full text-xs p-2.5 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100"
+                >
+                  <option value="FOOD">Makanan Berat</option>
+                  <option value="BEVERAGE">Minuman</option>
+                  <option value="SNACK">Camilan Sehat</option>
+                  <option value="STATIONERY">Alat Tulis / Koperasi</option>
+                </select>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -572,9 +673,10 @@ export default function CanteenWalletView({
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 text-xs font-bold text-white bg-[#19183F] dark:bg-[#B48228] hover:bg-[#252355] rounded-xl shadow-xs cursor-pointer"
+                  disabled={isSubmitting}
+                  className="px-4 py-2 text-xs font-bold text-white bg-[#19183F] dark:bg-[#B48228] hover:bg-[#252355] disabled:opacity-50 rounded-xl shadow-xs cursor-pointer"
                 >
-                  Simpan Perubahan
+                  {isSubmitting ? 'Menyimpan…' : 'Simpan Perubahan'}
                 </button>
               </div>
             </form>

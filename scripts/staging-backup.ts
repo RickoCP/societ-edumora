@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { Pool } from 'pg';
-import {createRelationalSchema,hasRelational,readRelational,writeRelational} from '../src/server/storage/relational.ts';
+import {createRelationalSchema,enterControlScope,hasRelational,readRelational,writeRelational} from '../src/server/storage/relational.ts';
 const magic=Buffer.from('EDUMORA-STAGING-1\n');
 function key(){
  const value=process.env.EDUMORA_BACKUP_KEY||'';
@@ -34,7 +34,7 @@ async function main(){
    try{
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     let payload;
-    if(await hasRelational(client))payload=await readRelational(client);
+    if(await hasRelational(client)){await enterControlScope(client);payload=await readRelational(client);}
     else{const r=await client.query('SELECT payload FROM edumora_state WHERE id=1');if(r.rowCount!==1)throw Error('No staging state found');payload=r.rows[0].payload;}
     await client.query('COMMIT');
     await writeFile(filename,encryptBackup(payload,secret),{flag:'wx',mode:0o600});

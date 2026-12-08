@@ -484,6 +484,8 @@ export interface Employee {
   tenantId: string;
   schoolId: string;
   userId: string;
+  fullName?: string;
+  email?: string;
   nip: string;
   position: string;
   employmentType: 'PERMANENT' | 'CONTRACT' | 'HONORER';
@@ -1154,6 +1156,9 @@ export class RelationalDatabase {
     description: string,
     referenceId: string
   ): { success: boolean; newBalance?: number; error?: string } {
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      return { success: false, error: 'Nominal transaksi tidak valid' };
+    }
     const wallet = this.walletAccounts.find(w => w.schoolId === schoolId && w.studentId === studentId);
     if (!wallet) return { success: false, error: 'Dompet digital siswa tidak ditemukan' };
     if (wallet.isFrozen) return { success: false, error: 'Dompet digital siswa sedang dibekukan oleh wali murid/sekolah' };
@@ -1184,12 +1189,14 @@ export class RelationalDatabase {
     amount: number,
     referenceId: string
   ): { success: boolean; newBalance?: number; error?: string } {
-    if (amount <= 0) return { success: false, error: 'Nominal top-up harus lebih besar dari nol' };
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > 50_000_000) {
+      return { success: false, error: 'Nominal top-up harus berupa bilangan bulat rupiah yang valid (> 0 dan <= Rp 50.000.000)' };
+    }
     let wallet = this.walletAccounts.find(w => w.schoolId === schoolId && w.studentId === studentId);
     const now = new Date().toISOString();
     if (!wallet) {
-      const student = this.students.find(s => s.id === studentId);
-      if (!student) return { success: false, error: 'Siswa tidak ditemukan' };
+      const student = this.students.find(s => s.id === studentId && s.schoolId === schoolId);
+      if (!student) return { success: false, error: 'Siswa tidak ditemukan pada sekolah ini' };
       wallet = {
         id: `wal_${crypto.randomUUID()}`,
         tenantId: student.tenantId,
@@ -1228,17 +1235,26 @@ export class RelationalDatabase {
     date: string,
     startTime: string,
     endTime: string,
-    excludeReservationId?: string
+    excludeReservationId?: string,
+    schoolId?: string
   ): { hasClash: boolean; reason?: string } {
+    const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!timeRegex.test(startTime) || !timeRegex.test(endTime)) {
+      return { hasClash: true, reason: 'Format jam harus HH:MM (00:00 - 23:59).' };
+    }
     const toMinutes = (timeStr: string) => {
       const [h, m] = timeStr.split(':').map(Number);
       return h * 60 + m;
     };
     const reqStart = toMinutes(startTime);
     const reqEnd = toMinutes(endTime);
+    if (reqStart >= reqEnd) {
+      return { hasClash: true, reason: 'Jam selesai harus lebih besar dari jam mulai.' };
+    }
 
     const conflicting = this.facilityReservations.find(r =>
       r.facilityId === facilityId &&
+      (!schoolId || r.schoolId === schoolId) &&
       r.date === date &&
       r.status === 'APPROVED' &&
       (!excludeReservationId || r.id !== excludeReservationId) &&
@@ -1265,8 +1281,8 @@ export class RelationalDatabase {
     if (!book) return { success: false, error: 'Buku tidak ditemukan' };
     if (book.availableCopies <= 0) return { success: false, error: 'Semua eksemplar buku sedang dipinjam' };
 
-    const student = this.students.find(s => s.id === studentId);
-    if (!student) return { success: false, error: 'Siswa tidak ditemukan' };
+    const student = this.students.find(s => s.id === studentId && s.schoolId === schoolId && s.tenantId === book.tenantId);
+    if (!student) return { success: false, error: 'Siswa tidak ditemukan pada sekolah ini' };
 
     book.availableCopies -= 1;
     const now = new Date();
@@ -1287,12 +1303,12 @@ export class RelationalDatabase {
     return { success: true, loan };
   }
 
-  public returnBook(loanId: string): { success: boolean; fine: number; error?: string } {
-    const loan = this.bookLoans.find(l => l.id === loanId);
+  public returnBook(loanId: string, schoolId?: string): { success: boolean; fine: number; error?: string } {
+    const loan = this.bookLoans.find(l => l.id === loanId && (!schoolId || l.schoolId === schoolId));
     if (!loan) return { success: false, fine: 0, error: 'Data peminjaman tidak ditemukan' };
     if (loan.status === 'RETURNED') return { success: false, fine: 0, error: 'Buku sudah dikembalikan sebelumnya' };
 
-    const book = this.books.find(b => b.id === loan.bookId);
+    const book = this.books.find(b => b.id === loan.bookId && b.schoolId === loan.schoolId && b.tenantId === loan.tenantId);
     if (book) {
       book.availableCopies = Math.min(book.totalCopies, book.availableCopies + 1);
     }
