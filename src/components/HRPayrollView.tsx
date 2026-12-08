@@ -87,8 +87,10 @@ export default function HRPayrollView({
     }
   };
 
+  const [confirmDeleteEmpId, setConfirmDeleteEmpId] = useState<string | null>(null);
+
   const handleDeleteEmployee = async (empId: string, empName: string) => {
-    if (!confirm(`Hapus pegawai "${empName}"?`)) return;
+    setConfirmDeleteEmpId(null);
     if (!token) return;
     try {
       const res = await fetch(`/api/v1/schools/${schoolId}/hr/employees/${empId}`, {
@@ -268,14 +270,33 @@ export default function HRPayrollView({
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteEmployee(emp.id, emp.name)}
-                            title="Hapus Pegawai"
-                            className="p-1 rounded-lg text-stone-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          {confirmDeleteEmpId === emp.id ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteEmployee(emp.id, emp.name)}
+                                className="px-2 py-1 text-[10px] font-bold bg-rose-600 text-white rounded-md"
+                              >
+                                Hapus
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteEmpId(null)}
+                                className="px-2 py-1 text-[10px] font-medium border border-stone-300 rounded-md"
+                              >
+                                Batal
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteEmpId(emp.id)}
+                              title="Hapus Pegawai"
+                              className="p-1 rounded-lg text-stone-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>

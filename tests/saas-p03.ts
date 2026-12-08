@@ -26,8 +26,9 @@ try{
  for(const role of [{name:'teacher',token:teacher},{name:'student',token:student},{name:'parent',token:parent}]){
   for(const {path,method} of routes){
    const segment=path.split('/')[3];
-   const allowed=role.name==='teacher'?(method==='GET'&&['overview','subjects','classrooms','timetables','announcements','lms','students','attendance','assessments','grades','report-cards','cbt'].includes(segment))||(method==='POST'&&['attendance','assessments','grades','lms'].includes(segment)):
-     (method==='GET'&&['students','invoices','report-cards','events',...(role.name==='student'?['lms','timetables','cbt','announcements']:[])].includes(segment))||(segment==='events'&&(path.endsWith('/register')||path.includes('/registrations/'))) || role.name==='student'&&segment==='cbt'&&path.endsWith('/submit');
+   const inbox=segment==='workspace'&&/\/workspace\/inbox$/.test(path)&&['GET','PATCH'].includes(method);
+   const allowed=inbox||(role.name==='teacher'?(method==='GET'&&['overview','subjects','classrooms','timetables','announcements','lms','students','attendance','assessments','grades','report-cards','cbt'].includes(segment))||(method==='POST'&&['attendance','assessments','grades','lms'].includes(segment)):
+     (method==='GET'&&['students','invoices','report-cards','events','announcements',...(role.name==='student'?['lms','timetables','cbt']:[])].includes(segment))||(segment==='events'&&(path.endsWith('/register')||path.includes('/registrations/')))||(role.name==='student'&&segment==='cbt'&&/\/(start|save|submit)$/.test(path))||(role.name==='student'&&segment==='library'&&method==='GET'&&/\/library\/(books|my-loans)$/.test(path))||(role.name==='student'&&segment==='canteen'&&(method==='GET'&&/\/canteen\/(items|me|payment-config|payments)$/.test(path)||method==='POST'&&/\/canteen\/(order|checkout|payments\/:paymentId\/reconcile)$/.test(path))));
    if(allowed)continue;
    const target=path.replace(':schoolId',school).replace(/:[A-Za-z0-9_]+/g,'invalid-object');const r=await fetch(base+target,{method,headers:{Authorization:'Bearer '+role.token,'Content-Type':'application/json'},...(method!=='GET'?{body:'{}'}:{})});assert.equal(r.status,403,role.name+' '+method+' '+path);roleDenied++;
   }

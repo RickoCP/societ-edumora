@@ -100,8 +100,11 @@ export default function LibraryAssetsView({
     }
   };
 
+  const [confirmDeleteBookId, setConfirmDeleteBookId] = useState<string | null>(null);
+  const [confirmDeleteAssetId, setConfirmDeleteAssetId] = useState<string | null>(null);
+
   const handleDeleteBook = async (bookId: string, bookTitle: string) => {
-    if (!confirm(`Hapus buku "${bookTitle}" dari katalog perpustakaan?`)) return;
+    setConfirmDeleteBookId(null);
     if (!token) return;
     try {
       const res = await fetch(`/api/v1/schools/${schoolId}/library/books/${bookId}`, {
@@ -145,7 +148,7 @@ export default function LibraryAssetsView({
   };
 
   const handleDeleteAsset = async (assetId: string, assetName: string) => {
-    if (!confirm(`Hapus aset "${assetName}" dari registri sarpras?`)) return;
+    setConfirmDeleteAssetId(null);
     if (!token) return;
     try {
       const res = await fetch(`/api/v1/schools/${schoolId}/assets/${assetId}`, {
@@ -333,14 +336,33 @@ export default function LibraryAssetsView({
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteBook(b.id, b.title)}
-                          title="Hapus Buku"
-                          className="p-1 rounded-lg text-stone-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {confirmDeleteBookId === b.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteBook(b.id, b.title)}
+                              className="px-2 py-1 text-[10px] font-bold bg-rose-600 text-white rounded-md"
+                            >
+                              Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteBookId(null)}
+                              className="px-2 py-1 text-[10px] font-medium border border-stone-300 rounded-md"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteBookId(b.id)}
+                            title="Hapus Buku"
+                            className="p-1 rounded-lg text-stone-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                         <button
                           disabled={isSubmitting || b.availableCopies <= 0}
                           onClick={() => handleBorrow(b.id)}
@@ -409,14 +431,33 @@ export default function LibraryAssetsView({
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteAsset(a.id, a.name)}
-                          title="Hapus Aset"
-                          className="p-1 rounded-lg text-stone-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {confirmDeleteAssetId === a.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteAsset(a.id, a.name)}
+                              className="px-2 py-1 text-[10px] font-bold bg-rose-600 text-white rounded-md"
+                            >
+                              Hapus
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteAssetId(null)}
+                              className="px-2 py-1 text-[10px] font-medium border border-stone-300 rounded-md"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteAssetId(a.id)}
+                            title="Hapus Aset"
+                            className="p-1 rounded-lg text-stone-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

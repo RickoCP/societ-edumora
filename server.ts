@@ -51,7 +51,7 @@ async function startServer() {
   const proxyHops=Number(process.env.EDUMORA_TRUST_PROXY_HOPS||0);
   if(Number.isInteger(proxyHops)&&proxyHops>0&&proxyHops<=3)app.set('trust proxy',proxyHops);
   app.get('/api/v1/schools/:schoolId/workspace/inbox/stream',rateLimiter,inboxStream);
-  app.use('/api/v1',(req,res,next)=>{if(req.method!=='GET')res.once('finish',()=>{if(res.statusCode<400)signalInbox();});next();});
+  app.use('/api/v1',(req,res,next)=>{if(req.method!=='GET')res.once('finish',()=>{if(res.statusCode<400)signalInbox((req as any).auth?.tenantId);});next();});
   app.use('/api/v1', (_req,res,next)=>{res.setHeader('Cache-Control','no-store');next();},rateLimiter,storage,apiRouter);
   app.use('/api/v1', (_req,res)=>res.status(404).json({error:{code:'NOT_FOUND'}}));
   app.use('/api/v1', (err:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>{

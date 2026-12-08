@@ -21,10 +21,16 @@ try{
   const target=path.replace(':schoolId',schoolId).replace(/:[A-Za-z0-9_]+/g,'unknown-object');
   const body=['POST','PUT','PATCH','DELETE'].includes(method)?{}:undefined;
   const unauth=await call(target,method,body);assert.equal(unauth.status,401,'Unauthenticated '+method+' '+path);await unauth.text();
-  const segment=path.split('/')[3],module=schoolModulePolicy[segment];assert(module,'Unmapped route '+path);
-  if(!defaultPlans[0].modules.includes(module)){const locked=await call(target,method,body,isolatedToken);assert.equal(locked.status,403,method+' '+path);assert.equal((await locked.json()).error.code,'PLAN_REQUIRED',method+' '+path);planDenied++;}
+  const segment=path.split('/')[3],module=schoolModulePolicy[segment];
+  if(segment!=='data-tools'){
+   assert(module,'Unmapped route '+path);
+   if(!defaultPlans[0].modules.includes(module)){const locked=await call(target,method,body,isolatedToken);assert.equal(locked.status,403,method+' '+path);assert.equal((await locked.json()).error.code,'PLAN_REQUIRED',method+' '+path);planDenied++;}
+  }
   const cross=await call(target,method,body,token);assert.equal(cross.status,403,'Cross-tenant '+method+' '+path);await cross.text();
  }
+ // Verify data-tools enforces per-dataset module entitlements for BASIC plan.
+ const lockedExport=await call('/schools/'+schoolId+'/data-tools/export/knowledgeDocuments','GET',undefined,isolatedToken);assert.equal(lockedExport.status,403,'BASIC plan data-tools export knowledgeDocuments');await lockedExport.text();planDenied++;
+ const lockedBulk=await call('/schools/'+schoolId+'/data-tools/bulk/canteenItems','POST',{ids:['x'],action:'HIDE'},isolatedToken);assert.equal(lockedBulk.status,403,'BASIC plan data-tools bulk canteenItems');await lockedBulk.text();planDenied++;
  console.log('BASIC plan denied '+planDenied+' unavailable route actions.');
  console.log('Route-wide security: '+routes.length+' school endpoint/method combinations rejected unauthenticated and foreign-tenant requests ('+(routes.length*2)+' assertions).');
 }finally{server.close();await once(server,'close');}

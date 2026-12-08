@@ -2,6 +2,7 @@ import {db} from './db.ts';
 import {deny,planFor} from './scope.ts';
 import type {AuthContext} from './auth.ts';
 import type {Router,RequestHandler} from 'express';
+import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 // Explicit export projections: no credentials, private narrative, health details,
 // exam answers, documents, contact data, payment URLs or raw integration payloads.
@@ -25,8 +26,15 @@ const actions:Record<string,string[]>={announcements:['PIN','UNPIN'],canteenItem
 const roleAllowed=(a:AuthContext,key:string)=>['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(a.role)||a.role==='LIBRARIAN'&&['books','bookLoans'].includes(key)||a.role==='CANTEEN_OPERATOR'&&['canteenItems','canteenOrders','canteenPayments'].includes(key)||a.role==='FINANCE_OFFICER'&&key==='invoices';
 const allowed=(a:AuthContext,key:string)=>Object.hasOwn(registry,key)&&roleAllowed(a,key)&&planFor(a.tenantId).modules.includes(registry[key][0]);
 const rows=(a:AuthContext,schoolId:string,key:string)=>((db as any)[key] as Record<string,any>[]).filter(r=>r.tenantId===a.tenantId&&r.schoolId===schoolId);
+const importable=new Set(['books','canteenItems']);
+const bookImportRow=z.object({title:z.string().trim().min(1).max(160),author:z.string().trim().min(1).max(120),isbn:z.string().trim().min(3).max(40),category:z.string().trim().min(1).max(60).default('Umum'),publisher:z.string().trim().max(120).default('Sekolah'),shelfLocation:z.string().trim().max(60).default('Rak Umum'),totalCopies:z.coerce.number().int().min(1).max(500)});
+const canteenImportRow=z.object({name:z.string().trim().min(1).max(120),category:z.string().trim().min(1).max(60).default('Makanan'),price:z.coerce.number().int().min(500).max(1000000),stock:z.coerce.number().int().min(0).max(5000)});
 export function attachDataTools(router:Router,auth:RequestHandler){
- router.get('/schools/:schoolId/data-tools/catalog',auth,(req,res)=>{const a=(req as any).auth as AuthContext;return res.json({data:Object.entries(registry).filter(([k])=>allowed(a,k)).map(([key,[module,fields]])=>({key,module,fields:fields.split(' '),actions:actions[key]||[],count:rows(a,req.params.schoolId,key).length}))});});
+ router.get('/schools/:schoolId/data-tools/catalog',auth,(req,res)=>{
+  const a=(req as any).auth as AuthContext;
+  if(!Object.keys(registry).some(k=>roleAllowed(a,k)))return deny(res,403,'FORBIDDEN','Akses pusat ekspor ditolak.');
+  return res.json({data:Object.entries(registry).filter(([k])=>allowed(a,k)).map(([key,[module,fields]])=>({key,module,fields:fields.split(' '),actions:actions[key]||[],importable:importable.has(key),count:rows(a,req.params.schoolId,key).length}))});
+ });
  router.get('/schools/:schoolId/data-tools/export/:key',auth,(req,res)=>{const a=(req as any).auth as AuthContext;const {schoolId,key}=req.params;if(!allowed(a,key))return deny(res,403,'FORBIDDEN','Ekspor tidak tersedia.');
  const p=z.coerce.number().int().min(0).max(1000000).default(0).safeParse(req.query.offset);if(!p.success)return deny(res,400,'INVALID_OFFSET','Offset tidak valid.');
  const all=rows(a,schoolId,key),fields=registry[key][1].split(' ');const data=all.slice(p.data,p.data+500).map(row=>fields.map(f=>typeof row[f]==='string'||typeof row[f]==='number'||typeof row[f]==='boolean'?String(row[f]):''));
@@ -41,4 +49,40 @@ export function attachDataTools(router:Router,auth:RequestHandler){
  db.addAuditLog({tenantId:a.tenantId,schoolId,userId:a.user.id,userName:a.user.name,action:'WORKSPACE_BULK_'+action,resource:key,resourceId:schoolId,details:{ids}});
  return res.json({data:{count:chosen.length,action,preview:false}});
  });
+ router.post('/schools/:schoolId/data-tools/import/:key',auth,(req,res)=>{
+  const a=(req as any).auth as AuthContext;const {schoolId,key}=req.params;
+  if(!importable.has(key)||!allowed(a,key))return deny(res,403,'FORBIDDEN','Impor tidak tersedia untuk data ini.');
+  const payload=z.object({rows:z.array(z.record(z.string(),z.unknown())).min(1).max(200),confirm:z.boolean().default(false)}).safeParse(req.body);
+  if(!payload.success)return deny(res,400,'INVALID_IMPORT','Format baris impor tidak valid (1–200 baris).');
+  const validRows:any[]=[];const errors:{row:number;message:string}[]=[];const seenKeys=new Set<string>();
+  const existingBooks=new Set(db.books.filter(b=>b.tenantId===a.tenantId&&b.schoolId===schoolId).map(b=>b.isbn.toLowerCase()));
+  const existingItems=new Set(db.canteenItems.filter(i=>i.tenantId===a.tenantId&&i.schoolId===schoolId).map(i=>i.name.toLowerCase()));
+  payload.data.rows.forEach((raw,idx)=>{
+   if(key==='books'){
+    const parsed=bookImportRow.safeParse(raw);
+    if(!parsed.success){errors.push({row:idx+1,message:'Kolom buku tidak valid (title, author, isbn, totalCopies).'});return;}
+    const dupKey=parsed.data.isbn.toLowerCase();
+    if(existingBooks.has(dupKey)||seenKeys.has(dupKey)){errors.push({row:idx+1,message:'ISBN duplikat: '+parsed.data.isbn});return;}
+    seenKeys.add(dupKey);validRows.push(parsed.data);
+   }else{
+    const parsed=canteenImportRow.safeParse(raw);
+    if(!parsed.success){errors.push({row:idx+1,message:'Kolom produk kantin tidak valid (name, price 500–1000000, stock).'});return;}
+    const dupKey=parsed.data.name.toLowerCase();
+    if(existingItems.has(dupKey)||seenKeys.has(dupKey)){errors.push({row:idx+1,message:'Nama produk sudah terdaftar: '+parsed.data.name});return;}
+    seenKeys.add(dupKey);validRows.push(parsed.data);
+   }
+  });
+  if(!payload.data.confirm)return res.json({data:{preview:true,validCount:validRows.length,errorCount:errors.length,errors,sample:validRows.slice(0,10)}});
+  if(errors.length||!validRows.length)return deny(res,409,'IMPORT_VALIDATION_FAILED','Perbaiki baris yang bermasalah sebelum menyimpan impor.');
+  for(const item of validRows){
+   if(key==='books'){
+    db.books.push({id:'book_'+randomUUID(),tenantId:a.tenantId,schoolId,title:item.title,author:item.author,isbn:item.isbn,category:item.category,publisher:item.publisher,shelfLocation:item.shelfLocation,totalCopies:item.totalCopies,availableCopies:item.totalCopies});
+   }else{
+    db.canteenItems.push({id:'item_'+randomUUID(),tenantId:a.tenantId,schoolId,name:item.name,category:item.category,price:item.price,stock:item.stock,isAvailable:true});
+   }
+  }
+  db.addAuditLog({tenantId:a.tenantId,schoolId,userId:a.user.id,userName:a.user.name,action:'WORKSPACE_IMPORT',resource:key,resourceId:schoolId,details:{importedCount:validRows.length}});
+  return res.status(201).json({data:{preview:false,importedCount:validRows.length}});
+ });
 }
+

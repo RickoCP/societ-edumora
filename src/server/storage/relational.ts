@@ -106,7 +106,9 @@ export async function createRelationalSchema(client:PoolClient){
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS workspace_pref_unique ON edumora."workspacePreferences" ("tenantId","schoolId","userId")');
- await createListIndexes(client);
+  await client.query('CREATE INDEX IF NOT EXISTS calendar_exceptions_date ON edumora."calendarExceptions" ("tenantId","schoolId",date)');
+  await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS canteen_pending_unique ON edumora."canteenPayments" ("tenantId","schoolId","studentId") WHERE status='PENDING'`);
+  await createListIndexes(client);
   await client.query('REVOKE INSERT, UPDATE, DELETE ON edumora."tenantAddons" FROM '+role);
   await client.query('UPDATE edumora.schema_version SET version=$1 WHERE id=1',[v]);await configureControlRole(client);await inboxTriggers(client);return;
  }
@@ -153,6 +155,8 @@ export async function createRelationalSchema(client:PoolClient){
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS workspace_pref_unique ON edumora."workspacePreferences" ("tenantId","schoolId","userId")');
+ await client.query('CREATE INDEX IF NOT EXISTS calendar_exceptions_date ON edumora."calendarExceptions" ("tenantId","schoolId",date)');
+ await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS canteen_pending_unique ON edumora."canteenPayments" ("tenantId","schoolId","studentId") WHERE status='PENDING'`);
  await createListIndexes(client);await configureControlRole(client);await inboxTriggers(client);
 }
 export async function lookupTenantScope(client:PoolClient,authorization:string|undefined):Promise<string|null>{

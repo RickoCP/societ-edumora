@@ -42,9 +42,10 @@ export default function FacilitiesBudgetView({
     endTime: '11:00',
   });
   const [clashError, setClashError] = useState<string | null>(null);
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
 
   const handleCancelReservation = async (reservationId: string, facilityName: string) => {
-    if (!confirm(`Batalkan reservasi fasilitas ${facilityName}?`)) return;
+    setConfirmCancelId(null);
     if (!token) return;
     try {
       const res = await fetch(`/api/v1/schools/${schoolId}/facilities/reserve/${reservationId}`, {
@@ -200,14 +201,33 @@ export default function FacilitiesBudgetView({
                             <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
                               {res.status}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => handleCancelReservation(res.id, fac?.name || 'Fasilitas')}
-                              title="Batalkan Reservasi"
-                              className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {confirmCancelId === res.id ? (
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCancelReservation(res.id, fac?.name || 'Fasilitas')}
+                                  className="px-2 py-1 text-[10px] font-bold bg-rose-600 text-white rounded-md"
+                                >
+                                  Batalkan
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmCancelId(null)}
+                                  className="px-2 py-1 text-[10px] font-medium border border-slate-300 rounded-md"
+                                >
+                                  Tutup
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmCancelId(res.id)}
+                                title="Batalkan Reservasi"
+                                className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg cursor-pointer transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>

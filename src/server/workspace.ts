@@ -14,7 +14,10 @@ export const messages=(a:AuthContext,schoolId:string)=>{
 export const getPref=(a:AuthContext,schoolId:string)=>db.workspacePreferences.find(p=>p.tenantId===a.tenantId&&p.schoolId===schoolId&&p.userId===a.user.id);
 export function inboxSnapshot(a:AuthContext,schoolId:string){
  const pref=getPref(a,schoolId);
- return {entries:messages(a,schoolId).map(m=>({...m,read:pref?.readIds.includes(m.id)||false})),preferences:pref?.channels||{EMAIL:true,WHATSAPP:true,PUSH:true}};
+ const isAdmin=['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','PLATFORM_SUPER_ADMIN'].includes(a.role);
+ const outbox=isAdmin?db.broadcastOutbox.filter(b=>b.tenantId===a.tenantId&&b.schoolId===schoolId):[];
+ const deliverySummary=isAdmin?{queued:outbox.filter(b=>b.status==='QUEUED').length,sent:outbox.filter(b=>b.status==='SENT').length,failed:outbox.filter(b=>b.status==='FAILED').length,suppressed:outbox.filter(b=>b.status==='SUPPRESSED').length}:null;
+ return {entries:messages(a,schoolId).map(m=>({...m,read:pref?.readIds.includes(m.id)||false})),preferences:pref?.channels||{EMAIL:true,WHATSAPP:true,PUSH:true},deliverySummary};
 }
 export function attachWorkspaceRoutes(router:Router,auth:RequestHandler){
  router.post('/schools/:schoolId/grades/bulk',auth,(req,res)=>{

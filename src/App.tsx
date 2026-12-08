@@ -5,6 +5,8 @@ const Inbox=lazy(()=>import('./components/WorkspacePanels.tsx').then(m=>({defaul
 const StudentDetailDialog=lazy(()=>import('./components/StudentDetailDialog.tsx'));
 const ServiceWorkspace=lazy(()=>import('./components/WorkspacePanels.tsx').then(m=>({default:m.ServiceWorkspace})));
 const AnalyticsPanel=lazy(()=>import('./components/AnalyticsPanel.tsx'));
+const CbtWorkspace=lazy(()=>import('./features/cbt/CbtWorkspace.tsx'));
+import ErrorBoundary from './components/ErrorBoundary.tsx';
 import {openVault,vaultScope,type OfflineItem} from './lib/offline-vault.ts';
 /**
  * @license
@@ -632,19 +634,12 @@ export default function App() {
     maxScore: 100,
   });
 
-  // Interactive CBT Exam State
-  const [activeCbtExam, setActiveCbtExam] = useState<ExamPaperItem | null>(null);
-  const [cbtTokenInput, setCbtTokenInput] = useState('');
-  const [cbtTokens,setCbtTokens]=useState<Record<string,string>>({});
-  const [cbtDeadline,setCbtDeadline]=useState(0);
-  const [cbtRemaining,setCbtRemaining]=useState(0);
-  const [cbtQuestionIndex,setCbtQuestionIndex]=useState(0);
-  const [cbtSubmitting,setCbtSubmitting]=useState(false);
-
-  const [cbtQuestions, setCbtQuestions] = useState<{ id: string; prompt: string; options: string[] }[]>([]);
-  const [cbtAnswers, setCbtAnswers] = useState<Record<string, number>>({});
-  const [cbtResult, setCbtResult] = useState<{ autoScore: number } | null>(null);
-  useEffect(()=>{if(!cbtDeadline||!activeCbtExam||cbtResult)return;const tick=()=>setCbtRemaining(Math.max(0,Math.ceil((cbtDeadline-Date.now())/1000)));tick();const t=window.setInterval(tick,1000);return()=>clearInterval(t);},[cbtDeadline,activeCbtExam,cbtResult]);
+  // Inline confirmation states (zero window.confirm in iframe)
+  const [confirmClearOffline, setConfirmClearOffline] = useState(false);
+  const [pendingOfflineAction, setPendingOfflineAction] = useState<{
+    message: string;
+    run: () => Promise<void>;
+  } | null>(null);
 
   // Adversarial test runner state
   const [testResults, setTestResults] = useState<{ name: string; passed: boolean; message: string }[] | null>(null);
@@ -694,9 +689,9 @@ export default function App() {
         setRoleDropdownOpen(false);
 
   };
-  const loginDefaultUser = async (email: string, password?:string, mfaCode?:string) => {
+  const loginDefaultUser = async (email: string, password?:string, mfaCode?:string, skipOfflinePrompt=false) => {
     if(!password&&!demo)return;
-    if(token){if(syncingAttendance||vaultBusy){notify('Tunggu proses presensi selesai.','error');return;}if(offlineAttendance.length&&!window.confirm(vaultReady?'Beralih akun? Arsip terenkripsi tetap tersimpan.':'Beralih akun dan buang antrean sementara?'))return;await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum beralih akun.','error');return;}}
+    if(token){if(syncingAttendance||vaultBusy){notify('Tunggu proses presensi selesai.','error');return;}if(offlineAttendance.length&&!skipOfflinePrompt){setPendingOfflineAction({message:vaultReady?'Beralih akun? Arsip presensi terenkripsi tetap tersimpan aman di perangkat ini.':'Presensi belum tersinkron. Beralih akun dan buang antrean sementara?',run:async()=>{await loginDefaultUser(email,password,mfaCode,true);}});return;}await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum beralih akun.','error');return;}}
     schoolRequest.current?.abort();
     setLoading(true);
     try {
@@ -723,9 +718,9 @@ export default function App() {
     schoolRequest.current?.abort();
     const controller=new AbortController();schoolRequest.current=controller;
     const scope=authToken+':'+activeContext?.tenantId+':'+schoolId+':'+activeContext?.role;
-    if(scopeKey.current!==scope){scopeKey.current=scope;dataCache.current.clear();setDetailStudent(null);setSelectedSessionId('');setClassFilter('');setInvoiceFilter('');setGradeAssessment('');setCbtTokens({});setCbtTokenInput('');setShowNewInvoiceModal(false);setShowAddSlotModal(false);setShowAddStudentModal(false);
-    setClassroomOptions([]);setNewStudentForm(f=>({...f,classroomId:''}));setMetrics(null);setSchoolWebsite(null);setActiveCbtExam(null);setCbtAnswers({});setCbtResult(null);
-    setStudents([]);setAttendanceSessions([]);setInvoices([]);setAuditLogs([]);setSubjects([]);setTimetables([]);setAssessments([]);setGrades([]);setReportCards([]);setCourseModules([]);setAssignments([]);setExams([]);setAnnouncements([]);setPpdbApplications([]);setWallets([]);setCanteenItems([]);setSmartCards([]);setEmployees([]);setStaffAttendances([]);setLeaveRequests([]);setPayrollSlips([]);setLibraryBooks([]);setAssetItems([]);setCounselingCases([]);setBehaviorRecords([]);setTransportRoutes([]);setHealthProfiles([]);setClinicVisits([]);setFacilities([]);setFacilityReservations([]);setDocuments([]);setEmergencyDrills([]);setBullyingReports([]);setInclusivePlans([]);setAccreditationStandards([]);setBudgetPlans([]);setCbtQuestions([]);}
+    if(scopeKey.current!==scope){scopeKey.current=scope;dataCache.current.clear();setDetailStudent(null);setSelectedSessionId('');setClassFilter('');setInvoiceFilter('');setGradeAssessment('');setShowNewInvoiceModal(false);setShowAddSlotModal(false);setShowAddStudentModal(false);
+    setClassroomOptions([]);setNewStudentForm(f=>({...f,classroomId:''}));setMetrics(null);setSchoolWebsite(null);
+    setStudents([]);setAttendanceSessions([]);setInvoices([]);setAuditLogs([]);setSubjects([]);setTimetables([]);setAssessments([]);setGrades([]);setReportCards([]);setCourseModules([]);setAssignments([]);setExams([]);setAnnouncements([]);setPpdbApplications([]);setWallets([]);setCanteenItems([]);setSmartCards([]);setEmployees([]);setStaffAttendances([]);setLeaveRequests([]);setPayrollSlips([]);setLibraryBooks([]);setAssetItems([]);setCounselingCases([]);setBehaviorRecords([]);setTransportRoutes([]);setHealthProfiles([]);setClinicVisits([]);setFacilities([]);setFacilityReservations([]);setDocuments([]);setEmergencyDrills([]);setBullyingReports([]);setInclusivePlans([]);setAccreditationStandards([]);setBudgetPlans([]);}
     if(!schoolId){setLoading(false);return;}
     if(!force&&Date.now()-(dataCache.current.get(tab)||0)<30000){setLoading(false);setDataErrors([]);return;}
     if(force)dataCache.current.clear();else dataCache.current.delete(tab);setLoading(true);setDataErrors([]);
@@ -1134,69 +1129,7 @@ export default function App() {
       if(el){el.scrollIntoView({block:'center'});el.classList.add('record-highlight');window.setTimeout(()=>el.classList.remove('record-highlight'),2200);}
     },300);return()=>clearTimeout(timer);
   },[recordTarget,currentTab,loading,students,reportCards,invoices,announcements,timetables,assignments,exams]);
-  // Action: CBT Start Exam Simulation
-  const handleStartCbtExam = async (exam: ExamPaperItem) => {
-    if (!token || !activeContext?.schoolId) return;
-    setCbtResult(null);
-    setCbtAnswers({});setCbtQuestionIndex(0);
-    const examToken=activeContext.role==='STUDENT'?cbtTokens[exam.id]?.trim():exam.token;
-    if(!examToken&&activeContext.role!=='STUDENT'){notify('Token ujian tidak tersedia.','error');return;}setCbtTokenInput(examToken||'');
-
-    try {
-      const learner=activeContext.role==='STUDENT';
-      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/cbt/exams/${exam.id}/${learner?'start':'questions?token='+encodeURIComponent(examToken||'')}`, {
-        method:learner?'POST':'GET', headers: { Authorization: `Bearer ${token}`, ...(learner?{'Content-Type':'application/json'}:{}) }, ...(learner?{body:JSON.stringify({token:examToken})}:{})
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setActiveCbtExam(exam);
-        setCbtQuestions(data.data.questions);setCbtAnswers(data.data.answers||{});
-        if(data.data.isFinalized)setCbtResult(data.data);
-        const ms=learner?Date.parse(data.data.deadlineAt)-Date.parse(data.data.serverNow):exam.durationMinutes*60000;setCbtRemaining(Math.max(0,Math.ceil(ms/1000)));setCbtDeadline(Date.now()+ms);
-      } else {
-        notify(data.error?.message || 'Gagal memulai ujian CBT', 'error');
-      }
-    } catch {
-      notify('Koneksi ujian terputus', 'error');
-    }
-  };
-
-  const saveCbtAnswer=async(questionId:string,option:number)=>{
-    if(activeContext?.role!=='STUDENT'){setCbtAnswers(a=>({...a,[questionId]:option}));return;}
-    if(!activeCbtExam||cbtSubmitting||cbtRemaining<=0)return;
-    setCbtSubmitting(true);
-    try{
-      const r=await fetch('/api/v1/schools/'+activeContext.schoolId+'/cbt/exams/'+activeCbtExam.id+'/save',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({answers:{[questionId]:option}})});
-      const j=await r.json();if(!r.ok)throw Error(j.error?.message||'Jawaban belum tersimpan');
-      setCbtAnswers(j.data.answers);if(j.data.isFinalized)setCbtResult(j.data);
-    }catch(e){notify(e instanceof Error?e.message:'Jawaban belum tersimpan','error');}finally{setCbtSubmitting(false);}
-  };
-  // Action: CBT Submit Exam
-  const handleSubmitCbtExam = async () => {
-    if (!token || !activeContext?.schoolId || !activeCbtExam || cbtSubmitting || activeContext.role!=='STUDENT') return;
-    setCbtSubmitting(true);
-    try {
-      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/cbt/exams/${activeCbtExam.id}/submit`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          answers: cbtAnswers, token: cbtTokenInput || activeCbtExam.token,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setCbtResult(data.data);
-        notify(`Ujian berhasil disubmit! Nilai otomatis: ${data.data.autoScore}/100`);
-      } else {
-        notify(data.error?.message || 'Gagal submit ujian', 'error');
-      }
-    } catch {
-      notify('Koneksi ujian gagal', 'error');
-    }finally{setCbtSubmitting(false);}
-  };
+  // CBT engine extracted to lazy-loaded src/features/cbt/CbtWorkspace.tsx
 
   // Action: Run Adversarial Security Tests
   const handleRunAdversarialTests = async () => {
@@ -1223,11 +1156,11 @@ export default function App() {
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(val);
   };
 
-  const switchSchool=async(tenantId:string,schoolId:string|null,role:string)=>{
+  const switchSchool=async(tenantId:string,schoolId:string|null,role:string,skipOfflinePrompt=false)=>{
     if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}
+    if(offlineAttendance.length&&!skipOfflinePrompt){setPendingOfflineAction({message:vaultReady?'Pindah konteks? Arsip presensi terenkripsi tetap tersimpan aman di perangkat ini.':'Presensi belum tersinkron. Pindah konteks dan buang antrean sementara?',run:async()=>{await switchSchool(tenantId,schoolId,role,true);}});return;}
     schoolRequest.current?.abort();setLoading(true);
     try{
-      if(offlineAttendance.length&&!window.confirm(vaultReady?'Pindah konteks? Arsip terenkripsi tetap tersimpan.':'Presensi belum tersinkron. Pindah konteks dan buang antrean?'))return;
       await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum pindah.','error');return;}
       const r=await fetch('/api/v1/auth/switch-context',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({tenantId,schoolId,role})});
       const j=await r.json();if(!r.ok)throw new Error(j.error?.message||'Konteks ditolak');
@@ -1235,9 +1168,9 @@ export default function App() {
       if(activeContext?.tenantId===tenantId&&activeContext?.role===role)setPlanModules(planModules);
     }catch(err){notify(err instanceof Error?err.message:'Gagal berpindah','error');}finally{setLoading(false);}
   };
-  const logout=async()=>{if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}if(offlineAttendance.length&&!window.confirm(vaultReady?'Keluar? Arsip terenkripsi tetap tersimpan.':'Presensi belum tersinkron. Keluar dan buang antrean?'))return;await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum keluar.','error');return;}vault.current=null;setVaultReady(false);setOfflineAttendance([]);schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);setPlanModules(null);history.replaceState(null,'',window.location.pathname);updateCurrentTab('overview');loadSchoolData('',null);}};
-  if(!token)return <Suspense fallback={<p className="p-4">Memuat Edumora…</p>}><TenantLogin onLogin={loginDefaultUser} onSso={completeLogin} demo={demo}/></Suspense>;
-  if(saasOpen&&activeContext)return <Suspense fallback={<p className="p-4">Memuat workspace…</p>}><SaaSPanel key={activeContext.tenantId+':'+activeContext.role} token={token} role={activeContext?.role||''} onClose={()=>setSaasOpen(false)} onLogout={logout}/></Suspense>;
+  const logout=async(skipOfflinePrompt=false)=>{if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}if(offlineAttendance.length&&!skipOfflinePrompt){setPendingOfflineAction({message:vaultReady?'Keluar dari sesi? Arsip presensi terenkripsi tetap tersimpan aman.':'Presensi belum tersinkron. Keluar dan buang antrean sementara?',run:async()=>{await logout(true);}});return;}await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum keluar.','error');return;}vault.current=null;setVaultReady(false);setOfflineAttendance([]);schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);setPlanModules(null);history.replaceState(null,'',window.location.pathname);updateCurrentTab('overview');loadSchoolData('',null);}};
+  if(!token)return <ErrorBoundary title="Halaman masuk Edumora"><Suspense fallback={<p className="p-4">Memuat Edumora…</p>}><TenantLogin onLogin={loginDefaultUser} onSso={completeLogin} demo={demo}/></Suspense></ErrorBoundary>;
+  if(saasOpen&&activeContext)return <ErrorBoundary title="Workspace & Langganan"><Suspense fallback={<p className="p-4">Memuat workspace…</p>}><SaaSPanel key={activeContext.tenantId+':'+activeContext.role} token={token} role={activeContext?.role||''} onClose={()=>setSaasOpen(false)} onLogout={()=>void logout()}/></Suspense></ErrorBoundary>;
   return (
     <div className="min-h-screen bg-[#fdfbf7] dark:bg-[#0b0f17] text-stone-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
       {/* PWA Offline / Installation Banner */}
@@ -1249,6 +1182,35 @@ export default function App() {
         onClose={() => setThemeModalOpen(false)}
         currentSchoolName={activeContext?.schoolName || 'Workspace sekolah'}
       />
+
+      {pendingOfflineAction && (
+        <div role="dialog" aria-modal="true" aria-label="Konfirmasi antrean presensi offline" className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
+          <div className="w-full max-w-md space-y-3 rounded-2xl border border-[#e8e3d8] bg-white p-5 shadow-xl dark:border-slate-800 dark:bg-[#141c28]">
+            <h2 className="font-serif text-base font-bold text-stone-900 dark:text-white">Konfirmasi perpindahan konteks</h2>
+            <p className="text-xs text-stone-600 dark:text-slate-300">{pendingOfflineAction.message}</p>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingOfflineAction(null)}
+                className="rounded-xl border border-stone-300 px-3.5 py-2 text-xs font-medium dark:border-slate-700"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = pendingOfflineAction;
+                  setPendingOfflineAction(null);
+                  void action.run();
+                }}
+                className="rounded-xl bg-indigo-950 px-3.5 py-2 text-xs font-semibold text-white dark:bg-indigo-600"
+              >
+                Lanjutkan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Toast Notification */}
       {notification && (
@@ -1679,7 +1641,7 @@ export default function App() {
                       <h2 className="text-sm font-semibold">Workspace & akun</h2>
                       {availableMemberships.map(m=><button key={m.id} className="w-full border rounded-lg px-3 py-2 text-left text-sm" onClick={()=>switchSchool(m.tenantId,m.schoolId,m.role)}>{m.schoolName||m.tenantName} · {roleLabels[m.role]||m.role}</button>)}
                       {currentRole==='YAYASAN_ADMIN'&&<select aria-label="Pilih sekolah" className="w-full border rounded-lg p-2" value={activeContext?.schoolId||''} onChange={e=>switchSchool(activeContext!.tenantId,e.target.value||null,currentRole)}><option value="">Yayasan</option>{schoolOptions.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select>}
-                      <div className="flex flex-wrap gap-2"><button className="border rounded-lg px-3 py-2 text-sm" onClick={()=>{setIsBottomSheetOpen(false);setSaasOpen(true);}}>{['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN'].includes(currentRole)?'Workspace & Langganan':'Pengaturan akun & Bantuan'}</button><button className="border rounded-lg px-3 py-2 text-sm" onClick={logout}>Keluar</button></div>
+                      <div className="flex flex-wrap gap-2"><button className="border rounded-lg px-3 py-2 text-sm" onClick={()=>{setIsBottomSheetOpen(false);setSaasOpen(true);}}>{['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN'].includes(currentRole)?'Workspace & Langganan':'Pengaturan akun & Bantuan'}</button><button className="border rounded-lg px-3 py-2 text-sm" onClick={()=>void logout()}>Keluar</button></div>
                     </section>
                     {demo&&<div>
                       <div className="text-[11px] font-mono font-bold text-stone-400 dark:text-slate-500 uppercase tracking-wider mb-2">
@@ -2050,134 +2012,18 @@ export default function App() {
             )}
 
             {/* VIEW: CBT EXAMINATION ENGINE (M10) */}
-            {entitled(currentTab) && currentTab === 'cbt' && (
-              <div className="space-y-6">
-                <div>
-                  <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                    Ujian berbasis komputer
-                  </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Ujian berbasis komputer dengan proteksi token dan koreksi otomatis. Pengingat waktu berjalan pada perangkat ini.
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {exams.map(exam => (
-                    <div key={exam.id} data-record-id={exam.id} className="bg-white p-5 rounded-lg border border-slate-200 shadow-xs flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-bold text-indigo-700">{exam.subjectName}</span>
-                          <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-200">
-                            {exam.isActive?'AKTIF':'NONAKTIF'}
-                          </span>
-                        </div>
-                        <div className="text-sm font-bold text-slate-900 mt-2">{exam.title}</div>
-                        <div className="text-xs text-slate-500 mt-0.5">{exam.classroomName} · {exam.durationMinutes} Menit</div>
-
-                        <div className="mt-3 p-2.5 bg-slate-50 rounded border border-slate-200 flex items-center justify-between text-xs">
-                          <span className="text-slate-500 font-medium">Token Akses:</span>
-                          {activeContext?.role==='STUDENT'?<input aria-label={'Token ujian '+exam.title} type="password" autoComplete="off" value={cbtTokens[exam.id]||''} onChange={e=>setCbtTokens(v=>({...v,[exam.id]:e.target.value}))} className="min-w-0 w-28 rounded border p-2" placeholder="Token guru"/>:<span className="font-mono font-bold text-indigo-700 tracking-wider">{exam.token}</span>}
-                        </div>
-                      </div>
-
-                      <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between">
-                        <span className="text-[11px] text-slate-400 font-mono">{exam.questionsCount} Butir Soal</span>
-                        <button
-                          disabled={!exam.isActive&&!(exam as any).myAttempt} onClick={() => handleStartCbtExam(exam)}
-                          className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded text-xs font-semibold shadow-xs transition-colors"
-                        >
-                          {activeContext?.role==='STUDENT'?'Mulai ujian':'Pratinjau soal'}
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Live CBT Simulator Modal / Interface */}
-                {activeCbtExam && (
-                  <div role="dialog" aria-modal="true" aria-label="Ujian" className="fixed inset-0 z-[60] bg-white dark:bg-slate-900 overflow-y-auto p-3 sm:p-6">
-                    <div className="max-w-3xl mx-auto w-full space-y-3">
-                      <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-                        <div>
-                          <div className="text-[11px] font-bold text-indigo-600 uppercase tracking-wider">{activeContext?.role==='STUDENT'?'Ujian berlangsung':'Pratinjau soal'}</div>
-                          <h2 className="text-base font-bold text-slate-900 mt-0.5">{activeCbtExam.title}</h2>
-                        </div>
-                        <button
-                          onClick={() => {if(cbtResult||activeContext?.role!=='STUDENT'||confirm('Keluar? Jawaban yang tersimpan dapat dilanjutkan sebelum batas waktu.'))setActiveCbtExam(null);}}
-                          className="text-xs font-semibold text-slate-400 hover:text-slate-600"
-                        >
-                          Tutup
-                        </button>
-                      </div>
-
-                      {cbtResult ? (
-                        <div className="py-8 text-center space-y-3">
-                          <CheckCircle2 className="w-12 h-12 text-emerald-600 mx-auto" />
-                          <h3 className="text-lg font-bold text-slate-900">Ujian Berhasil Disubmit</h3>
-                          <div className="text-3xl font-mono font-bold text-emerald-600 tabular-nums">
-                            {cbtResult.autoScore} / 100
-                          </div>
-                          <p className="text-xs text-slate-500">
-                            Hasil jawaban telah dikoreksi otomatis oleh server dan dicatat ke audit log.
-                          </p>
-                          <button
-                            onClick={() => {if(cbtResult||activeContext?.role!=='STUDENT'||confirm('Keluar? Jawaban yang tersimpan dapat dilanjutkan sebelum batas waktu.'))setActiveCbtExam(null);}}
-                            className="mt-3 px-4 py-2 bg-slate-900 text-white rounded-lg text-xs font-semibold"
-                          >
-                            Kembali ke Portal
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="mt-4 space-y-4">
-                          <div className="flex justify-between items-center"><span className="text-sm">Soal {cbtQuestionIndex+1}/{cbtQuestions.length}</span><span role="status" className="font-mono font-bold">{Math.floor(cbtRemaining/60)}:{String(cbtRemaining%60).padStart(2,'0')}</span></div>
-                          <div className="flex flex-wrap gap-2">{cbtQuestions.map((q,i)=><button aria-label={'Soal '+(i+1)} aria-current={i===cbtQuestionIndex?'step':undefined} className={'touch-target border rounded-md '+(i===cbtQuestionIndex?'bg-indigo-900 text-white':cbtAnswers[q.id]!==undefined?'bg-emerald-100 text-emerald-900':'')} key={q.id} onClick={()=>setCbtQuestionIndex(i)}>{i+1}</button>)}</div>
-                          {cbtQuestions.map((q, qIdx) => qIdx===cbtQuestionIndex&&(
-                            <div key={q.id} className="p-4 bg-slate-50 rounded-lg border border-slate-200">
-                              <div className="text-xs font-bold text-slate-900 mb-2">
-                                Soal No. {qIdx + 1}: {q.prompt}
-                              </div>
-                              <div className="space-y-1.5">
-                                {q.options.map((opt, optIdx) => (
-                                  <label
-                                    key={optIdx}
-                                    className={`flex items-center gap-2.5 p-2 rounded border text-xs cursor-pointer transition-colors ${
-                                      cbtAnswers[q.id] === optIdx
-                                        ? 'bg-indigo-50 border-indigo-300 text-indigo-900 font-medium'
-                                        : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-700'
-                                    }`}
-                                  >
-                                    <input
-                                      type="radio"
-                                      name={`question_${q.id}`}
-                                      checked={cbtAnswers[q.id] === optIdx}
-                                      disabled={cbtSubmitting||cbtRemaining<=0} onChange={() => void saveCbtAnswer(q.id,optIdx)}
-                                      className="text-indigo-600"
-                                    />
-                                    <span>{opt}</span>
-                                  </label>
-                                ))}
-                              </div>
-                            </div>
-                          ))}
-
-                          <div className="flex justify-between gap-2"><button className="border rounded-lg px-4 py-2" disabled={cbtQuestionIndex===0} onClick={()=>setCbtQuestionIndex(i=>i-1)}>Sebelumnya</button><button className="border rounded-lg px-4 py-2" disabled={cbtQuestionIndex===cbtQuestions.length-1} onClick={()=>setCbtQuestionIndex(i=>i+1)}>Berikutnya</button></div>
-                          <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                            <span className="text-xs text-slate-500">
-                              Tersimpan {Object.keys(cbtAnswers).length} dari {cbtQuestions.length} butir {cbtRemaining===0?' · Waktu habis, kirim hasil':''}
-                            </span>
-                            {activeContext?.role==='STUDENT'&&<button disabled={cbtSubmitting}
-                              onClick={()=>{if(confirm('Kirim jawaban ujian?'))void handleSubmitCbtExam();}}
-                              className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
-                            >
-                              Kirim Jawaban &amp; Selesai
-                            </button>}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
+            {entitled(currentTab) && currentTab === 'cbt' && activeContext?.schoolId && (
+              <ErrorBoundary title="Ujian berbasis komputer">
+                <Suspense fallback={<div className="rounded-2xl border border-stone-200 bg-white p-6 text-xs text-stone-500 dark:border-slate-800 dark:bg-[#141c28]">Memuat modul ujian CBT…</div>}>
+                  <CbtWorkspace
+                    token={token}
+                    schoolId={activeContext.schoolId}
+                    role={activeContext.role}
+                    exams={exams}
+                    notify={notify}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             )}
 
             {entitled(currentTab)&&currentTab==='events'&&activeContext?.schoolId&&<EventsPanel token={token} schoolId={activeContext.schoolId} role={activeContext.role}/>}
@@ -2561,7 +2407,7 @@ export default function App() {
                 </div>
 
                 {planModules?.includes('M49')&&<div className="border rounded-xl p-3 space-y-2"><p className="font-semibold text-sm">Arsip presensi offline terenkripsi</p><p className="text-xs">Opsional pada perangkat pribadi. Gunakan frasa sandi khusus minimal 16 karakter, bukan sandi akun. Arsip berlaku maksimal 72 jam dan hanya dapat dibuka setelah masuk kembali ke konteks yang sama.</p>{!vaultReady&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();const f=e.currentTarget;const pass=String(new FormData(f).get('phrase'));f.reset();void unlockOffline(pass);}}><label className="text-xs">Frasa sandi arsip<input name="phrase" type="password" autoComplete="off" minLength={16} maxLength={256} required className="block border rounded p-2"/></label><button disabled={vaultBusy} className="border rounded p-2">Aktifkan / pulihkan arsip</button></form>}{vaultReady&&<p className="text-xs">Arsip aktif; antrean disimpan terenkripsi di perangkat ini.</p>}{vaultError&&<p role="alert" className="text-xs text-red-600">{vaultError}</p>}</div>}
-                {offlineAttendance.length>0&&<div className="border rounded-xl p-3 bg-amber-50 text-amber-950 space-y-2"><p role="status" className="text-sm font-semibold">{offlineAttendance.length} presensi belum tersinkron</p><p className="text-xs">{vaultReady?'Arsip terenkripsi aktif.':'Hanya tersimpan di memori tab. Jangan tutup atau pindah sekolah sebelum sinkron.'} Konflik tidak menimpa catatan server.</p><div className="flex flex-wrap gap-2"><button disabled={syncingAttendance} onClick={syncAttendance} className="border rounded-lg px-3 py-2">Sinkronkan</button><button disabled={syncingAttendance} onClick={()=>{if(window.confirm('Buang seluruh presensi sementara?'))setOfflineAttendance([]);}} className="border rounded-lg px-3 py-2">Buang antrean</button></div></div>}
+                {offlineAttendance.length>0&&<div className="border rounded-xl p-3 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-100 border-amber-300 dark:border-amber-800 space-y-2"><p role="status" className="text-sm font-semibold">{offlineAttendance.length} presensi belum tersinkron</p><p className="text-xs">{vaultReady?'Arsip terenkripsi aktif.':'Hanya tersimpan di memori tab. Jangan tutup atau pindah sekolah sebelum sinkron.'} Konflik tidak menimpa catatan server.</p><div className="flex flex-wrap items-center gap-2"><button type="button" disabled={syncingAttendance} onClick={syncAttendance} className="border rounded-lg px-3 py-2 text-xs font-semibold bg-white dark:bg-slate-900">Sinkronkan</button>{confirmClearOffline?(<div className="flex items-center gap-2 text-xs"><span>Buang seluruh antrean sementara?</span><button type="button" disabled={syncingAttendance} onClick={()=>{setOfflineAttendance([]);setConfirmClearOffline(false);}} className="rounded-lg bg-rose-600 px-3 py-1.5 font-semibold text-white">Ya, buang</button><button type="button" onClick={()=>setConfirmClearOffline(false)} className="rounded-lg border px-3 py-1.5">Batal</button></div>):(<button type="button" disabled={syncingAttendance} onClick={()=>setConfirmClearOffline(true)} className="border rounded-lg px-3 py-2 text-xs font-medium">Buang antrean</button>)}</div></div>}
                 {attendanceSessions.length===0&&<p className="border rounded-lg p-4 text-sm">Belum ada sesi presensi yang tersedia.</p>}
                 {attendanceSessions.length>0&&<label className="block text-sm font-medium">Sesi presensi<select className="block mt-1 w-full border rounded-lg p-2" value={activeSession?.id||''} onChange={e=>setSelectedSessionId(e.target.value)}>{attendanceSessions.map(a=><option key={a.id} value={a.id}>{a.date} · {a.classroomName} · {a.sessionType}</option>)}</select></label>}
                 {activeSession && (

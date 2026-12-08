@@ -13,15 +13,19 @@ export function canteenPaymentConfigured(){
 function provider(){const key=process.env.MIDTRANS_SERVER_KEY;if(!key)throw Error('MIDTRANS_NOT_CONFIGURED');const live=process.env.MIDTRANS_ENV==='production';return {app:'https://app'+(live?'':'.sandbox')+'.midtrans.com',api:'https://api'+(live?'':'.sandbox')+'.midtrans.com',headers:{Authorization:'Basic '+Buffer.from(key+':').toString('base64'),'Content-Type':'application/json',Accept:'application/json'}};}
 export function applyCanteenStatus(order:CanteenPayment,data:Record<string,unknown>){
  if(data.order_id!==order.id||Number(data.gross_amount)!==order.amount||(data.currency!==undefined&&data.currency!=='IDR'))throw Error('PROVIDER_MISMATCH');
+ const prev=order.status;
  const state=String(data.transaction_status||'');order.providerStatus=state;order.checkedAt=new Date().toISOString();
- if(['refund','partial_refund','chargeback','partial_chargeback'].includes(state)){order.status='REVIEW';return;}
+ const recordTransition=(action:string)=>{
+  db.addAuditLog({tenantId:order.tenantId,schoolId:order.schoolId,userId:'SYSTEM_PAYMENT',userName:'Midtrans Reconciler',action,resource:'canteenPayment',resourceId:order.id,details:{previousStatus:prev,nextStatus:order.status,providerStatus:state,amount:order.amount}});
+ };
+ if(['refund','partial_refund','chargeback','partial_chargeback'].includes(state)){order.status='REVIEW';if(prev!=='REVIEW')recordTransition('CANTEEN_PAYMENT_REVIEW');return;}
  if(state==='settlement'||state==='capture'&&data.fraud_status==='accept'){
-  if(order.status==='PENDING'){order.status='PAID';order.paidAt=new Date().toISOString();}
-  else if(order.status!=='PAID')order.status='REVIEW'; // late settlement after release requires manual reconciliation
+  if(order.status==='PENDING'){order.status='PAID';order.paidAt=new Date().toISOString();recordTransition('CANTEEN_PAYMENT_PAID');}
+  else if(order.status!=='PAID'){order.status='REVIEW';if(prev!=='REVIEW')recordTransition('CANTEEN_PAYMENT_REVIEW');} // late settlement after release requires manual reconciliation
  }else if(['expire','cancel','deny','failure'].includes(state)&&order.status==='PENDING'){
   for(const line of order.items){const item=db.canteenItems.find(i=>i.id===line.itemId&&i.tenantId===order.tenantId&&i.schoolId===order.schoolId);if(item)item.stock+=line.qty;}
-  order.status='CANCELLED';order.releasedAt=new Date().toISOString();
- }else if(state==='capture'&&data.fraud_status==='deny'&&order.status==='PENDING')order.status='REVIEW';
+  order.status='CANCELLED';order.releasedAt=new Date().toISOString();recordTransition('CANTEEN_PAYMENT_CANCELLED');
+ }else if(state==='capture'&&data.fraud_status==='deny'&&order.status==='PENDING'){order.status='REVIEW';recordTransition('CANTEEN_PAYMENT_REVIEW');}
 }
 export async function reconcileCanteen(order:CanteenPayment,send=fetch){
  const p=provider();const response=await send(p.api+'/v2/'+encodeURIComponent(order.id)+'/status',{headers:p.headers,redirect:'error',signal:AbortSignal.timeout(8000)});
@@ -41,9 +45,27 @@ export async function createCanteenCheckout(order:CanteenPayment,send=fetch){
 }
 export function attachCanteenPaymentRoutes(router:Router,auth:RequestHandler){
  const visible=(req:Request,o:CanteenPayment)=>{const a=(req as any).auth as AuthContext;return o.tenantId===a.tenantId&&o.schoolId===req.params.schoolId&&(a.role==='STUDENT'?ownsStudent(a,o.studentId):['CANTEEN_OPERATOR','SCHOOL_ADMIN','SCHOOL_PRINCIPAL','YAYASAN_ADMIN'].includes(a.role));};
- router.get('/schools/:schoolId/canteen/payment-config',auth,(req,res)=>res.json({data:{enabled:canteenPaymentConfigured()}}));
+ router.get('/schools/:schoolId/canteen/payment-config',auth,(req,res)=>res.json({data:{enabled:canteenPaymentConfigured(),mode:canteenPaymentConfigured()?(process.env.MIDTRANS_ENV==='production'?'PRODUCTION':'SANDBOX'):demoMode()?'DEMO_WALLET':'NOT_CONFIGURED'}}));
  router.get('/schools/:schoolId/canteen/buyers',auth,(req,res)=>{const a=(req as any).auth as AuthContext;if(!['CANTEEN_OPERATOR','SCHOOL_ADMIN','SCHOOL_PRINCIPAL','YAYASAN_ADMIN'].includes(a.role))return deny(res,403,'FORBIDDEN','Akses ditolak.');return res.json({data:db.students.filter(s=>s.tenantId===a.tenantId&&s.schoolId===req.params.schoolId&&s.status==='ACTIVE').map(s=>({studentId:s.id,studentName:s.fullName}))});});
  router.get('/schools/:schoolId/canteen/payments',auth,(req,res)=>res.json({data:db.canteenPayments.filter(o=>visible(req,o)).map(({items,...o})=>({...o,items}))}));
+ router.get('/schools/:schoolId/canteen/report',auth,(req,res)=>{
+  const a=(req as any).auth as AuthContext;const schoolId=req.params.schoolId;
+  if(!['CANTEEN_OPERATOR','SCHOOL_ADMIN','SCHOOL_PRINCIPAL','YAYASAN_ADMIN'].includes(a.role))return deny(res,403,'FORBIDDEN','Akses laporan kantin ditolak.');
+  const payments=db.canteenPayments.filter(o=>o.tenantId===a.tenantId&&o.schoolId===schoolId);
+  const walletOrders=db.canteenOrders.filter(o=>o.tenantId===a.tenantId&&o.schoolId===schoolId);
+  const byStatus={PAID:{count:0,amount:0},PENDING:{count:0,amount:0},CANCELLED:{count:0,amount:0},REVIEW:{count:0,amount:0}};
+  const itemCounts=new Map<string,{itemId:string;name:string;qty:number;revenue:number}>();
+  for(const p of payments){
+   const bucket=byStatus[p.status];if(bucket){bucket.count++;bucket.amount+=p.amount;}
+   if(p.status==='PAID'){for(const l of p.items){const cur=itemCounts.get(l.itemId)||{itemId:l.itemId,name:l.name,qty:0,revenue:0};cur.qty+=l.qty;cur.revenue+=l.price*l.qty;itemCounts.set(l.itemId,cur);}}
+  }
+  const walletTotal=walletOrders.reduce((s,o)=>s+o.totalAmount,0);
+  for(const o of walletOrders){
+   for(const l of o.items){const item=db.canteenItems.find(i=>i.id===l.itemId&&i.tenantId===a.tenantId&&i.schoolId===schoolId);const cur=itemCounts.get(l.itemId)||{itemId:l.itemId,name:item?.name||l.itemId,qty:0,revenue:0};cur.qty+=l.qty;cur.revenue+=l.price*l.qty;itemCounts.set(l.itemId,cur);}
+  }
+  const topItems=[...itemCounts.values()].sort((x,y)=>y.revenue-x.revenue).slice(0,10);
+  return res.json({data:{gateway:byStatus,wallet:{count:walletOrders.length,amount:walletTotal},totalSettledAmount:byStatus.PAID.amount+walletTotal,topItems,gatewayEnabled:canteenPaymentConfigured()}});
+ });
  router.post('/schools/:schoolId/canteen/checkout',auth,async(req,res)=>{
   const a=(req as any).auth as AuthContext;const schoolId=req.params.schoolId;
   if(!canteenPaymentConfigured())return deny(res,503,'PAYMENT_NOT_CONFIGURED','Checkout kantin belum diaktifkan.');

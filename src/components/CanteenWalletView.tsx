@@ -96,8 +96,10 @@ export default function CanteenWalletView({
     }
   };
 
+  const [confirmDeleteItemId, setConfirmDeleteItemId] = useState<string | null>(null);
+
   const handleDeleteCanteenItem = async (itemId: string, itemName: string) => {
-    if (!confirm(`Hapus menu kantin "${itemName}"?`)) return;
+    setConfirmDeleteItemId(null);
     if (!token) return;
     try {
       const res = await fetch(`/api/v1/schools/${schoolId}/canteen/items/${itemId}`, {
@@ -407,14 +409,33 @@ export default function CanteenWalletView({
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteCanteenItem(item.id, item.name)}
-                      title="Hapus Menu"
-                      className="p-1 rounded-lg text-stone-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    {confirmDeleteItemId === item.id ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCanteenItem(item.id, item.name)}
+                          className="px-2 py-1 text-[10px] font-bold bg-rose-600 text-white rounded-md"
+                        >
+                          Hapus
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteItemId(null)}
+                          className="px-2 py-1 text-[10px] font-medium border border-stone-300 rounded-md"
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteItemId(item.id)}
+                        title="Hapus Menu"
+                        className="p-1 rounded-lg text-stone-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     <button
                       disabled={isSubmitting || item.stock <= 0}
                       onClick={() => handleBuyItem(item)}
