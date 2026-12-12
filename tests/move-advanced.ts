@@ -24,6 +24,16 @@ const login=async(email:string)=>(await request('/auth/login',200,undefined,{ema
 function crew(role:string,id:string){db.users.push({id,email:id+'@test.invalid',name:id,passwordHash:'not-used',isActive:true,createdAt:new Date().toISOString()});db.memberships.push({id:'mem-'+id,tenantId,schoolId,userId:id,role,status:'ACTIVE',createdAt:new Date().toISOString()});return sessionStore.createSession(id,tenantId,schoolId,role);}
 const data=(event:object,sequence=Date.now())=>({sequence,at:Date.now(),event});
 try{
+ // Isolate Move collections in this deterministic contract fixture.
+ db.pickupZones=db.pickupZones.filter(r=>r.schoolId!==schoolId);
+ db.pickupSlots=db.pickupSlots.filter(r=>r.schoolId!==schoolId);
+ db.pickupRequests=[];
+ db.shuttleTrips=[];
+ db.moveDevices=db.moveDevices.filter(r=>r.schoolId!==schoolId);
+ db.moveDeviceEvents=db.moveDeviceEvents.filter(r=>r.schoolId!==schoolId);
+ db.moveFares=db.moveFares.filter(r=>r.schoolId!==schoolId);
+ db.movePayments=db.movePayments.filter(r=>r.schoolId!==schoolId);
+ db.moveTrafficEstimates=[];
  const admin=await login('kepala.sd@yayasannusantara.org'),parent=await login('ortu.sarah@gmail.com'),teacher=await login('guru.budi@yayasannusantara.org'),other=await login('kepala@mandiriharapan.sch.id'),driver=crew('SHUTTLE_DRIVER','advanced-driver'),wrongDriver=crew('SHUTTLE_DRIVER','advanced-wrong'),assistant=crew('SHUTTLE_ASSISTANT','advanced-assistant'),officer=crew('PICKUP_OFFICER','advanced-officer');
  const zone=await request(root+'/zones',201,admin,{name:'IoT A',capacity:3});
  await request(root+'/settings',200,admin,{schoolLocation:{latitude:-6.3,longitude:107.3},radiusMeters:200,averageSpeedKmh:20,trafficEnabled:true});

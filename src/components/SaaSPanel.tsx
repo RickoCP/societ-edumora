@@ -64,6 +64,9 @@ const DEMO_ACCOUNTS = [
   { email: 'staf.tu@yayasannusantara.org', label: 'Staf TU', role: 'School Admin' },
   { email: 'guru.budi@yayasannusantara.org', label: 'Wali Kelas', role: 'Guru 5A' },
   { email: 'ortu.sarah@gmail.com', label: 'Orang Tua', role: 'Wali Siswa' },
+  { email: 'satpam.move@yayasannusantara.org', label: 'Petugas Move', role: 'Gerbang & Antrean' },
+  { email: 'supir.slamet@yayasannusantara.org', label: 'Pengemudi Shuttle', role: 'Armada 01' },
+  { email: 'pendamping.rini@yayasannusantara.org', label: 'Pendamping Bus', role: 'Manifest Shuttle' },
   { email: 'kenji@siswa.yayasannusantara.org', label: 'Siswa SD', role: 'Portal Siswa' },
   { email: 'kepala@mandiriharapan.sch.id', label: 'Tenant B Mandiri', role: 'Isolasi Tenant' },
 ];

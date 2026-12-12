@@ -17,7 +17,17 @@ export async function createRateLimiter():Promise<RequestHandler>{
  };
  return async(req,res,next)=>{
   if(req.method==='POST'&&/^\/move-devices\/[^/]+\/telemetry$/.test(req.path)){
-   try{const hits=await count(digest('device:'+req.path+':'+req.ip));if(hits>120){res.setHeader('Retry-After','60');return res.status(429).json({error:{code:'RATE_LIMIT',message:'Telemetri terlalu sering.'}});}return next();}catch{return res.status(503).json({error:{code:'RATE_LIMIT_UNAVAILABLE',message:'Layanan telemetri tidak tersedia.'}});}
+   try{
+    const hits=await count(digest('device:'+req.path+':'+req.ip));
+    const ipHits=await count(digest('device-ip:'+req.ip));
+    if(hits>120||ipHits>600){res.setHeader('Retry-After','60');return res.status(429).json({error:{code:'RATE_LIMIT',message:'Telemetri terlalu sering.'}});}
+    // Track repeated unauthorized attempts per IP to stop credential brute-force.
+    const failKey=digest('device-authfail:'+req.ip);
+    const prevFail=local.get(failKey);
+    if(!client&&prevFail&&prevFail.until>Date.now()&&prevFail.count>=25){res.setHeader('Retry-After','60');return res.status(429).json({error:{code:'RATE_LIMIT',message:'Terlalu banyak kegagalan autentikasi perangkat.'}});}
+    res.on('finish',()=>{if(res.statusCode===401)void count(failKey).catch(()=>{});});
+    return next();
+   }catch{return res.status(503).json({error:{code:'RATE_LIMIT_UNAVAILABLE',message:'Layanan telemetri tidak tersedia.'}});}
   }
   if(req.method!=='POST'||(!/^\/(auth\/(login|request-verification|request-reset|reset-password|verify-email|accept-invite|mfa\/enable|mfa\/setup|sso\/(challenge|link|login|authorize|exchange|unlink))|saas\/register)$/.test(req.path)&&!/^\/public\/sites\/[^/]+\/[^/]+\/admissions$/.test(req.path)))return next();
   try{

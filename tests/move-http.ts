@@ -24,6 +24,11 @@ const crew=(role:string,id:string)=>{
  return sessionStore.createSession(id,tenantId,schoolId,role);
 };
 try{
+ // Isolate Move collections for sch_sd_nusantara in this deterministic unit/HTTP fixture.
+ db.pickupZones=db.pickupZones.filter(r=>r.schoolId!==schoolId);
+ db.pickupSlots=db.pickupSlots.filter(r=>r.schoolId!==schoolId);
+ db.pickupRequests=db.pickupRequests.filter(r=>r.schoolId!==schoolId);
+ db.shuttleTrips=db.shuttleTrips.filter(r=>r.schoolId!==schoolId);
  const admin=await login('kepala.sd@yayasannusantara.org'),parent=await login('ortu.sarah@gmail.com'),teacher=await login('guru.budi@yayasannusantara.org'),student=await login('kenji@siswa.yayasannusantara.org'),other=await login('kepala@mandiriharapan.sch.id');
  const officer=crew('PICKUP_OFFICER','move-officer'),driver=crew('SHUTTLE_DRIVER','move-driver'),wrongDriver=crew('SHUTTLE_DRIVER','move-wrong-driver'),assistant=crew('SHUTTLE_ASSISTANT','move-assistant');
  const parent2=crew('PARENT_GUARDIAN','move-parent2');const guardianId='move-guardian2';

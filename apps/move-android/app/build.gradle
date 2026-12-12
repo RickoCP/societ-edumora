@@ -1,4 +1,5 @@
 plugins { id 'com.android.application' }
+
 android {
  namespace 'id.edumora.move'
  compileSdk 35
@@ -6,8 +7,39 @@ android {
   applicationId 'id.edumora.move'
   minSdk 26
   targetSdk 35
-  versionCode 1
-  versionName '1.0'
+  versionCode 2
+  versionName '1.1.0'
  }
- compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+
+ signingConfigs {
+  release {
+   def ksPath = System.getenv('EDUMORA_ANDROID_KEYSTORE_PATH')
+   if (ksPath) {
+    storeFile file(ksPath)
+    storePassword System.getenv('EDUMORA_ANDROID_KEYSTORE_PASSWORD')
+    keyAlias System.getenv('EDUMORA_ANDROID_KEY_ALIAS')
+    keyPassword System.getenv('EDUMORA_ANDROID_KEY_PASSWORD')
+   }
+  }
+ }
+
+ buildTypes {
+  debug {
+   applicationIdSuffix '.debug'
+   minifyEnabled false
+  }
+  release {
+   minifyEnabled true
+   shrinkResources true
+   proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+   if (System.getenv('EDUMORA_ANDROID_KEYSTORE_PATH')) {
+    signingConfig signingConfigs.release
+   }
+  }
+ }
+
+ compileOptions {
+  sourceCompatibility JavaVersion.VERSION_17
+  targetCompatibility JavaVersion.VERSION_17
+ }
 }

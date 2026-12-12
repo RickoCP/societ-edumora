@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { RelationalDatabase } from './db.ts';
 import { seedDemoMediaBlob } from './media.ts';
+import { enrichMoveDemoData } from './demo-move-seed.ts';
 
 function isoDay(offsetDays: number): string {
   return new Date(Date.now() + offsetDays * 86400000).toISOString().slice(0, 10);
@@ -2452,4 +2453,7 @@ export function enrichDemoDatabase(db: RelationalDatabase): void {
       });
     }
   }
+
+  // Enrich Edumora Move (Smart Pickup, Shuttle Live GPS, Billing, AI Analytics & IoT Smart Gate)
+  enrichMoveDemoData(db);
 }
