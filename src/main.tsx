@@ -2,13 +2,32 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 
-// Register PWA Service Worker for offline capability & asset caching
-if ('serviceWorker' in navigator && process.env.NODE_ENV !== 'test') {
+// Register PWA Service Worker with cache-busting updates so published builds always load fresh assets
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((err) => {
-      // In dev or non-https iframe, log gracefully
-      console.debug('PWA ServiceWorker registration note:', err?.message || err);
+    if ('caches' in window) {
+      caches.keys().then((keys) => {
+        keys.filter((k) => k.startsWith('edumora-cache-')).forEach((k) => void caches.delete(k));
+      }).catch(() => {});
+    }
+
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !reloaded) {
+        reloaded = true;
+        window.location.reload();
+      }
     });
+
+    navigator.serviceWorker
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
+      .then((reg) => {
+        void reg.update().catch(() => {});
+      })
+      .catch((err) => {
+        console.debug('PWA ServiceWorker registration note:', err?.message || err);
+      });
   });
 }
 

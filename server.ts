@@ -66,23 +66,44 @@ async function startServer() {
     if(!/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/.test(host))return res.sendStatus(404);
     return res.redirect(302,'/api/v1/public/domain/'+encodeURIComponent(host));
   });
-  // Serve static assets from public/ (PWA manifest, icons, service worker)
-  app.use(express.static(path.resolve(__dirname, 'public')));
-
   const distPath = path.resolve(__dirname, 'dist');
   const distIndexPath = path.resolve(distPath, 'index.html');
+  const publicPath = path.resolve(__dirname, 'public');
   const hasDist = fs.existsSync(distIndexPath);
 
   // Serve static dist only when NODE_ENV is production AND dist/index.html actually exists
   const isProduction = process.env.NODE_ENV === 'production' && hasDist;
 
+  const setStaticCacheHeaders = (res: express.Response, filePath: string) => {
+    const base = path.basename(filePath);
+    if (
+      base === 'index.html' ||
+      base === 'sw.js' ||
+      base === 'registerSW.js' ||
+      base === 'manifest.webmanifest' ||
+      filePath.endsWith('.html')
+    ) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+  };
+
   if (isProduction) {
-    // Serve static files from dist directory in production
-    app.use(express.static(distPath));
+    // Serve built dist/ FIRST so VitePWA's generated sw.js, manifest, and hashed bundles take precedence
+    app.use(express.static(distPath, { setHeaders: setStaticCacheHeaders }));
+    app.use(express.static(publicPath, { setHeaders: setStaticCacheHeaders }));
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.sendFile(distIndexPath);
     });
   } else {
+    // Serve static assets from public/ in development mode
+    app.use(express.static(publicPath, { setHeaders: setStaticCacheHeaders }));
     // Development mode or fallback: mount Vite middleware with HMR disabled.
     // Intercept /@vite/client so Vite never opens a failing HMR WebSocket in proxied preview environments,
     // while preserving CSS style injection (updateStyle/removeStyle) and hot-context exports.
