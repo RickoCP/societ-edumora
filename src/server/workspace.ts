@@ -78,11 +78,37 @@ export function attachWorkspaceRoutes(router:Router,auth:RequestHandler){
   const a=(req as any).auth as AuthContext;const schoolId=req.params.schoolId;
   const student=db.students.find(s=>s.tenantId===a.tenantId&&s.schoolId===schoolId&&s.userId===a.user.id&&s.status==='ACTIVE');
   if(a.role!=='STUDENT'||!student)return deny(res,403,'FORBIDDEN','Akses ditolak.');
-  const wallet=planFor(a.tenantId).modules.includes('M12')?db.walletAccounts.find(w=>w.tenantId===a.tenantId&&w.schoolId===schoolId&&w.studentId===student.id):undefined;
-  res.json({data:{studentId:student.id,wallet:wallet?{balance:wallet.balance,dailySpendingLimit:wallet.dailySpendingLimit,isFrozen:wallet.isFrozen}:null}});
+  const modules=planFor(a.tenantId).modules;
+  const wallet=modules.includes('M12')?db.walletAccounts.find(w=>w.tenantId===a.tenantId&&w.schoolId===schoolId&&w.studentId===student.id):undefined;
+  const card=modules.includes('M14')?db.smartCards.find(c=>c.tenantId===a.tenantId&&c.schoolId===schoolId&&c.studentId===student.id):undefined;
+  const classroom=db.classrooms.find(c=>c.id===student.classroomId&&c.schoolId===schoolId);
+  const txs=modules.includes('M12')?db.walletTransactions.filter(t=>t.tenantId===a.tenantId&&t.schoolId===schoolId&&t.studentId===student.id).sort((x,y)=>String(y.createdAt||'').localeCompare(String(x.createdAt||''))):[];
+  const day=(d:string|number)=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Jakarta',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(d));
+  const today=day(Date.now());
+  const spentToday=txs.filter(t=>t.type==='PAYMENT'&&Number.isFinite(Date.parse(t.createdAt))&&day(t.createdAt)===today).reduce((sum,t)=>sum+Number(t.amount||0),0);
+  res.json({data:{
+   studentId:student.id,
+   studentName:student.fullName,
+   nis:student.nis,
+   classroomName:classroom?.name||'',
+   wallet:wallet?{balance:wallet.balance,dailySpendingLimit:wallet.dailySpendingLimit,isFrozen:wallet.isFrozen}:null,
+   spentToday,
+   card:card?{id:card.id,cardUid:card.cardUid,qrToken:card.qrToken,status:card.status}:null,
+   transactions:txs.slice(0,25),
+   policy:{
+    transferEnabled:false,
+    transferNotice:'Transfer saldo antar siswa tidak diaktifkan sesuai kebijakan keamanan sekolah.',
+    topupNotice:'Pengisian saldo dompet dilakukan oleh orang tua atau admin sekolah.',
+   },
+  }});
  });
  router.get('/schools/:schoolId/library/my-loans',auth,(req,res)=>{
   const a=(req as any).auth as AuthContext;
-  res.json({data:db.bookLoans.filter(l=>l.tenantId===a.tenantId&&l.schoolId===req.params.schoolId&&(a.role!=='STUDENT'||ownsStudent(a,l.studentId))).map(l=>({...l,title:db.books.find(b=>b.id===l.bookId&&b.tenantId===a.tenantId&&b.schoolId===req.params.schoolId)?.title||'',studentName:db.students.find(s=>s.id===l.studentId&&s.tenantId===a.tenantId&&s.schoolId===req.params.schoolId)?.fullName||''}))});
+  const schoolId=req.params.schoolId;
+  res.json({data:db.bookLoans.filter(l=>l.tenantId===a.tenantId&&l.schoolId===schoolId&&(a.role!=='STUDENT'||ownsStudent(a,l.studentId))).map(l=>{
+   const book=db.books.find(b=>b.id===l.bookId&&b.tenantId===a.tenantId&&b.schoolId===schoolId);
+   const student=db.students.find(s=>s.id===l.studentId&&s.tenantId===a.tenantId&&s.schoolId===schoolId);
+   return {...l,title:book?.title||'',author:book?.author||'',category:book?.category||'',shelfLocation:book?.shelfLocation||'',studentName:student?.fullName||''};
+  })});
  });
 }

@@ -1,351 +1,492 @@
-import {useCallback,useEffect,useState,type FormEvent} from 'react';
-import {AlertTriangle,BellRing,Cpu,CreditCard,Download,KeyRound,Radio,RefreshCw,ShieldCheck,Wallet} from 'lucide-react';
+import {useState} from 'react';
+import {
+ Award,Bell,Check,CreditCard,Download,ExternalLink,KeyRound,
+ RefreshCw,ShieldCheck,ShieldOff,Wifi,WifiOff
+} from 'lucide-react';
 import {schoolRequest} from '../../services/apiClient.ts';
-import {downloadCsv,formatIdr,moveUi,type Option} from './types.ts';
+import {MoveShuttleBusArt} from './MoveIllustrations.tsx';
+import {downloadCsv,fmtMoney,fmtTime,moveStatusLabel,moveUi,type BillingData,type DevicesData,type Overview} from './types.ts';
 
-function usePanel<T>(token:string,schoolId:string,path:string){
- const [data,setData]=useState<T>(),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
- const load=useCallback(async()=>{try{setData(await schoolRequest<T>(token,schoolId,'transport/move/'+path));}catch(e){setStatus(e instanceof Error?e.message:'Gagal memuat.');}},[token,schoolId,path]);
- useEffect(()=>{void load();const timer=window.setInterval(()=>{if(document.visibilityState==='visible')void load();},10000);return()=>window.clearInterval(timer);},[load]);
- const call=async(subPath:string,body:unknown,method:'POST'|'PATCH'='POST')=>{
-  setBusy(true);setStatus('');
-  try{const r=await schoolRequest<any>(token,schoolId,'transport/move/'+subPath,{method,body});setStatus('Perubahan tersimpan.');await load();return r;}
-  catch(e){setStatus(e instanceof Error?e.message:'Permintaan gagal.');return null;}
-  finally{setBusy(false);}
+type ActFn=<T=unknown>(path:string,method?:'POST'|'PATCH'|'DELETE',body?:unknown,ok?:string)=>Promise<T|undefined>;
+
+const PLAN_BENEFITS=[
+ 'Penjemputan & pengantaran sesuai rute terdaftar',
+ 'Pelacakan armada langsung melalui OpenStreetMap',
+ 'Notifikasi keberangkatan, kedatangan & status siswa',
+ 'Peringatan otomatis apabila sinyal GPS terlambat',
+ 'Dukungan koordinasi petugas sekolah & armada',
+];
+
+export function BillingPanel({
+ data,billing,busy,token,schoolId,act,onNotify
+}:{
+ data:Overview;billing:BillingData|null;busy:boolean;token:string;schoolId:string;act:ActFn;
+ onNotify?:(m:string,t?:'success'|'error')=>void;
+}){
+ const [subTab,setSubTab]=useState<'active'|'plans'|'history'>('active');
+ const [pkgType,setPkgType]=useState<'ROUND_TRIP'|'PICKUP_ONLY'|'DROPOFF_ONLY'>('ROUND_TRIP');
+ const isBillingStaff=data.admin||data.role==='FINANCE_OFFICER';
+
+ if(!billing){
+  return (
+   <div className="space-y-3">
+    <div className="h-28 rounded-3xl bg-violet-100/60 dark:bg-slate-800 animate-pulse"/>
+    <div className="h-44 rounded-3xl bg-slate-100 dark:bg-slate-800 animate-pulse"/>
+   </div>
+  );
+ }
+
+ const startCheckout=async(studentId:string,period:string)=>{
+  const idempotencyKey=`move_${studentId.slice(0,8)}_${period.replace('-','')}_${Date.now().toString(36)}`;
+  await act('billing/checkout','POST',{studentId,period,packageType:pkgType,idempotencyKey},'Tagihan Midtrans Snap disiapkan.');
  };
- return {data,status,busy,call,load};
-}
 
-type Billing={
- enabled:boolean;period:string;safetyNotice?:string;
- recurringEvaluation?:{supported:boolean;reason:string};
- summary?:{totalPaid:number;totalPending:number;totalReview:number;paidCount:number;pendingCount:number;reviewCount:number}|null;
- fares:{id:string;routeId:string;routeName:string;monthlyAmount:number;active:boolean;packages?:{ROUND_TRIP:number;PICKUP_ONLY:number;DROPOFF_ONLY:number}}[];
- enrollments:{studentId:string;studentName:string;routeId:string}[];
- payments:{id:string;studentId:string;studentName:string;routeName?:string;period:string;amount:number;status:string;checkoutState:string;providerStatus?:string;paymentUrl?:string;createdAt?:string;paidAt?:string}[];
-};
-type BillingReport={
- period:string;
- totals:{totalBilled:number;totalPaid:number;totalPending:number;totalReview:number;totalCancelled:number;collectionRatePct:number;invoiceCount:number};
- byRoute:{routeId:string;routeName:string;paid:number;pending:number;review:number;count:number}[];
- items:{id:string;period:string;studentName:string;routeName:string;amount:number;status:string;providerStatus:string;createdAt:string;paidAt:string}[];
-};
-
-export function BillingPanel({token,schoolId,admin,routes}:{token:string;schoolId:string;admin:boolean;routes:{id:string;routeName:string}[]}){
- const {data,status,busy,call,load}=usePanel<Billing>(token,schoolId,'billing');
- const [report,setReport]=useState<BillingReport|null>(null);
- const [reportPeriod,setReportPeriod]=useState('');
- const [pkgChoice,setPkgChoice]=useState<Record<string,'ROUND_TRIP'|'PICKUP_ONLY'|'DROPOFF_ONLY'>>({});
- const statusText:Record<string,string>={PENDING:'Menunggu pembayaran',PAID:'Lunas',CANCELLED:'Dibatalkan',REVIEW:'Perlu rekonsiliasi'};
-
- const loadReport=useCallback(async(per?:string)=>{
-  if(!admin)return;
+ const exportReport=async()=>{
   try{
-   const q=per?`?period=${encodeURIComponent(per)}`:'';
-   setReport(await schoolRequest<BillingReport>(token,schoolId,'transport/move/billing/report'+q));
-  }catch{}
- },[token,schoolId,admin]);
+   const rep=await schoolRequest<{items:{id:string;period:string;studentName:string;routeName:string;amount:number;status:string;providerStatus:string;createdAt:string;paidAt:string}[]}>(token,schoolId,'transport/move/billing/report');
+   downloadCsv(
+    `laporan-shuttle-${billing.period}.csv`,
+    ['Order ID','Periode','Siswa','Rute','Nominal','Status','Status Midtrans','Dibuat','Dibayar'],
+    rep.items.map(i=>[i.id,i.period,i.studentName,i.routeName,i.amount,moveStatusLabel[i.status]||i.status,i.providerStatus,i.createdAt,i.paidAt])
+   );
+   onNotify?.('Laporan keuangan shuttle berhasil diunduh (CSV).','success');
+  }catch(e){
+   onNotify?.(e instanceof Error?e.message:'Gagal mengunduh laporan keuangan.','error');
+  }
+ };
 
- useEffect(()=>{if(admin)void loadReport(reportPeriod||undefined);},[admin,reportPeriod,loadReport]);
+ const pendingPayments=billing.payments.filter(p=>p.status==='PENDING');
 
  return (
   <div className="space-y-4">
-   <section className={moveUi.card}>
-    <div className="flex flex-wrap items-start justify-between gap-2">
-     <div>
-      <h2 className="font-sans text-lg font-bold flex items-center gap-2"><Wallet size={20} className="text-violet-700"/> {admin?'Keuangan & Langganan Shuttle':'Langganan shuttle bulanan'}</h2>
-      <p className="text-sm text-slate-500">Tarif per rute/paket (pulang-pergi, berangkat saja, pulang saja), pembayaran Midtrans, tagihan otomatis, dan laporan pendapatan.</p>
-     </div>
-     <button type="button" className={moveUi.secondary} onClick={()=>{void load();if(admin)void loadReport(reportPeriod||undefined);}}><RefreshCw size={15}/> Muat ulang</button>
-    </div>
-
-    {data?.safetyNotice&&(
-     <p className="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 px-3 py-2">
-      <ShieldCheck size={15} className="text-emerald-600 shrink-0"/> {data.safetyNotice}
+   {/* Header Card inspired by Mockup Screen 4 */}
+   <section className="rounded-3xl border border-indigo-100/90 dark:border-slate-800 bg-gradient-to-br from-white via-violet-50/40 to-indigo-50/60 dark:from-slate-900 dark:via-slate-900 dark:to-violet-950/30 p-4 sm:p-5 flex items-center justify-between gap-3">
+    <div className="min-w-0 space-y-1">
+     <h2 className="font-sans text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+      Langganan Jemputan Sekolah
+     </h2>
+     <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+      Kelola paket transportasi siswa, tagihan bulanan periode {billing.period}, dan pembayaran resmi melalui Midtrans.
      </p>
-    )}
-    {data&&!data.enabled&&<p className="text-sm text-amber-800 dark:text-amber-200 rounded-xl bg-amber-50 dark:bg-amber-950/40 px-3 py-2">Midtrans shuttle belum aktif pada lingkungan ini. Tidak ada transaksi simulasi.</p>}
-    {status&&<p role="status" className="text-sm font-medium text-violet-700 dark:text-violet-300">{status}</p>}
+     <p className="text-[11px] font-semibold text-violet-700 dark:text-violet-300">
+      Gateway Midtrans: {billing.enabled?'Aktif (verifikasi server)':'Mode non-transaksi / belum dikonfigurasi'}
+     </p>
+    </div>
+    <div className="shrink-0">
+     <MoveShuttleBusArt className="w-20 h-16 sm:w-24 sm:h-20"/>
+    </div>
+   </section>
 
-    {!data?<div className="h-32 rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse"/>:(
-     <>
-      {admin&&data.summary&&(
-       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 tabular-nums">
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3"><p className="text-xs text-slate-500">Pendapatan Lunas</p><p className="text-lg font-bold text-emerald-700 dark:text-emerald-300">{formatIdr(data.summary.totalPaid)}</p><p className="text-xs text-slate-500">{data.summary.paidCount} tagihan</p></div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3"><p className="text-xs text-slate-500">Menunggu Bayar</p><p className="text-lg font-bold text-amber-700 dark:text-amber-300">{formatIdr(data.summary.totalPending)}</p><p className="text-xs text-slate-500">{data.summary.pendingCount} tagihan</p></div>
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 col-span-2 sm:col-span-1"><p className="text-xs text-slate-500">Perlu Rekonsiliasi</p><p className="text-lg font-bold text-rose-700 dark:text-rose-300">{formatIdr(data.summary.totalReview)}</p><p className="text-xs text-slate-500">{data.summary.reviewCount} tagihan</p></div>
-       </div>
-      )}
+   {/* Mandatory Child Safety Guarantee */}
+   <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/80 dark:bg-emerald-950/40 px-4 py-3 text-xs text-emerald-950 dark:text-emerald-100 flex items-start gap-2.5">
+    <ShieldCheck size={17} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"/>
+    <span>
+     <b>Perlindungan Keselamatan Siswa:</b> {billing.safetyNotice}
+    </span>
+   </div>
 
-      {admin&&(
-       <div className="grid gap-3 lg:grid-cols-2">
-        <form className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5" onSubmit={async e=>{e.preventDefault();const f=new FormData(e.currentTarget);await call('billing/fares',{routeId:f.get('route'),monthlyAmount:Number(f.get('amount')),active:f.get('active')==='on'});}}>
-         <h3 className="font-sans font-semibold text-sm">Atur tarif bulanan rute (Pulang-Pergi)</h3>
-         <label className="block text-xs font-semibold space-y-1"><span>Rute</span><select name="route" required className={moveUi.input}><option value="">Pilih rute</option>{routes.map(r=><option key={r.id} value={r.id}>{r.routeName}</option>)}</select></label>
-         <label className="block text-xs font-semibold space-y-1"><span>Tarif Pulang-Pergi (Rp/bulan)</span><input className={moveUi.input} type="number" name="amount" min={500} max={10000000} required/></label>
-         <p className="text-xs text-slate-500">Paket sekali jalan (berangkat saja / pulang saja) otomatis 60% dari tarif pulang-pergi.</p>
-         <label className="flex gap-2 items-center text-sm"><input type="checkbox" name="active" defaultChecked/>Aktif</label>
-         <button className={moveUi.primary} disabled={busy}>Simpan tarif</button>
-        </form>
+   {/* Segmented 3-Tab Switcher */}
+   <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-100/90 dark:bg-slate-800/80">
+    {([
+     ['active',`Paket Aktif (${billing.enrollments.length})`],
+     ['plans',`Paket & Tarif (${billing.fares.length})`],
+     ['history',`Riwayat (${billing.payments.length})`],
+    ] as const).map(([key,label])=>(
+     <button
+      key={key}
+      type="button"
+      onClick={()=>setSubTab(key)}
+      className={`min-h-[42px] px-2 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer truncate ${
+       subTab===key
+        ? 'bg-gradient-to-r from-[#5B21B6] to-[#6D28D9] text-white shadow-sm shadow-violet-600/20'
+        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+      }`}
+     >
+      {label}
+     </button>
+    ))}
+   </div>
 
-        <div className="space-y-3 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5">
-         <h3 className="font-sans font-semibold text-sm">Tagihan Massal & Pengingat</h3>
-         <form className="space-y-2" onSubmit={async e=>{e.preventDefault();const f=new FormData(e.currentTarget);await call('billing/generate-monthly',{period:f.get('period'),packageType:f.get('pkg')});void loadReport(reportPeriod||undefined);}}>
-          <div className="grid grid-cols-2 gap-2">
-           <label className="block text-xs font-semibold space-y-1"><span>Periode</span><input className={moveUi.input} type="month" name="period" defaultValue={data.period} required/></label>
-           <label className="block text-xs font-semibold space-y-1"><span>Paket default</span><select className={moveUi.input} name="pkg" defaultValue="ROUND_TRIP"><option value="ROUND_TRIP">Pulang-Pergi</option><option value="PICKUP_ONLY">Berangkat saja</option><option value="DROPOFF_ONLY">Pulang saja</option></select></label>
-          </div>
-          <div className="flex flex-wrap gap-2">
-           <button className={moveUi.primary} disabled={busy}>Terbitkan Tagihan Bulanan</button>
-           <button type="button" className={moveUi.secondary} disabled={busy} onClick={()=>void call('billing/reminders',{period:data.period})}><BellRing size={14}/> Kirim Pengingat</button>
-          </div>
-         </form>
-         {data.recurringEvaluation&&(
-          <p className="text-xs text-slate-500 border-t border-slate-100 dark:border-slate-800 pt-2">
-           <b>Evaluasi Auto-Debit Midtrans:</b> {data.recurringEvaluation.reason}
-          </p>
-         )}
-        </div>
-       </div>
-      )}
-
-      {data.fares.length>0&&(
-       <div className="space-y-1.5">
-        <h3 className="font-sans font-semibold text-sm">Daftar tarif rute</h3>
-        <div className="grid sm:grid-cols-2 gap-2">
-         {data.fares.map(f=>(
-          <div key={f.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 text-xs space-y-1 tabular-nums">
-           <div className="flex justify-between font-semibold text-sm"><span>{f.routeName}</span><span>{f.active?'Aktif':'Nonaktif'}</span></div>
-           <p className="text-slate-600 dark:text-slate-300">PP: <b>{formatIdr(f.monthlyAmount)}</b> · Berangkat/Pulang saja: <b>{formatIdr(f.packages?.PICKUP_ONLY??Math.round(f.monthlyAmount*0.6))}</b></p>
-          </div>
-         ))}
-        </div>
-       </div>
-      )}
-
-      {!admin&&data.enrollments.map(e=>{
-       const fare=data.fares.find(f=>f.routeId===e.routeId);if(!fare)return null;
-       const pkg=pkgChoice[e.studentId]||'ROUND_TRIP';
-       const price=pkg==='ROUND_TRIP'?fare.monthlyAmount:(fare.packages?.[pkg]??Math.round(fare.monthlyAmount*0.6));
+   {/* SUBTAB 1: PAKET AKTIF */}
+   {subTab==='active'&&(
+    <div className="space-y-3.5">
+     {billing.enrollments.length===0?(
+      <div className={`${moveUi.card} text-center py-8`}>
+       <p className="text-sm font-bold text-slate-800 dark:text-slate-200">Belum ada siswa yang terdaftar pada rute shuttle.</p>
+       <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Hubungi sekolah atau lihat daftar tarif rute yang tersedia.</p>
+       <button type="button" onClick={()=>setSubTab('plans')} className={`${moveUi.primary} mt-3`}>Lihat Paket &amp; Tarif</button>
+      </div>
+     ):(
+      billing.enrollments.map(en=>{
+       const fare=billing.fares.find(f=>f.routeId===en.routeId);
+       const currentPay=billing.payments.find(p=>p.studentId===en.studentId&&p.period===billing.period&&p.status!=='CANCELLED');
+       const amount=fare?fare.packages[pkgType]:0;
        return (
-        <form key={e.studentId} className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5" onSubmit={async ev=>{ev.preventDefault();const f=new FormData(ev.currentTarget);await call('billing/checkout',{studentId:e.studentId,period:f.get('period'),packageType:pkg,idempotencyKey:crypto.randomUUID()});}}>
-         <div className="flex justify-between items-baseline gap-2">
-          <b className="text-sm">{e.studentName}</b>
-          <span className="text-sm font-bold font-mono tabular-nums text-violet-700 dark:text-violet-300">{formatIdr(price)}/bulan</span>
-         </div>
-         <p className="text-xs text-slate-500">{fare.routeName}</p>
-         <div className="grid sm:grid-cols-2 gap-2">
-          <label className="block text-xs font-semibold space-y-1">
-           <span>Paket layanan</span>
-           <select className={moveUi.input} value={pkg} onChange={ev=>setPkgChoice(old=>({...old,[e.studentId]:ev.target.value as any}))}>
-            <option value="ROUND_TRIP">Pulang-Pergi ({formatIdr(fare.monthlyAmount)})</option>
-            <option value="PICKUP_ONLY">Berangkat ke sekolah saja ({formatIdr(fare.packages?.PICKUP_ONLY??Math.round(fare.monthlyAmount*0.6))})</option>
-            <option value="DROPOFF_ONLY">Pulang ke rumah saja ({formatIdr(fare.packages?.DROPOFF_ONLY??Math.round(fare.monthlyAmount*0.6))})</option>
-           </select>
-          </label>
-          <label className="block text-xs font-semibold space-y-1"><span>Periode</span><input className={moveUi.input} type="month" name="period" defaultValue={data.period} required/></label>
-         </div>
-         <button disabled={!data.enabled||busy} className={moveUi.primary}><CreditCard size={15}/> Buat tagihan bulanan</button>
-        </form>
-       );
-      })}
-
-      <div className="space-y-2">
-       <h3 className="font-sans font-semibold text-sm">Riwayat tagihan ({data.payments.length})</h3>
-       {!data.payments.length&&<p className="text-sm text-slate-500">Belum ada tagihan.</p>}
-       <div className="grid gap-2.5 sm:grid-cols-2">
-        {data.payments.map(p=>(
-         <div key={p.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
-          <div className="flex justify-between items-start gap-2">
-           <div><b className="text-sm">{p.studentName} · {p.period}</b><p className="text-xs text-slate-500">{p.routeName||'Shuttle'}</p></div>
-           <span className={`text-xs font-semibold ${p.status==='PAID'?'text-emerald-700':p.status==='REVIEW'?'text-rose-700':'text-amber-700'}`}>{statusText[p.status]||p.status}</span>
+        <article key={`${en.studentId}-${en.routeId}`} className={moveUi.card}>
+         <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/35 p-4 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2.5 min-w-0">
+           <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
+            <Award size={19}/>
+           </div>
+           <div className="min-w-0">
+            <p className="text-base font-extrabold text-slate-900 dark:text-white leading-tight">
+             {fare?.routeName||'Rute Shuttle Terdaftar'}
+            </p>
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300 mt-0.5">
+             {en.studentName||'Siswa'} · Periode {billing.period}
+            </p>
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+             Paket: {moveStatusLabel[pkgType]}
+            </p>
+           </div>
           </div>
-          <p className="text-sm font-mono tabular-nums font-bold">{formatIdr(p.amount)}</p>
-          {p.status==='PENDING'&&p.checkoutState==='CREATING'&&<p className="text-xs text-slate-500">Menunggu worker membuat tautan Midtrans Snap.</p>}
-          {p.checkoutState==='UNKNOWN'&&p.status==='PENDING'&&<p className="text-xs text-amber-700">Status checkout belum pasti; gunakan Periksa status atau hubungi sekolah. Jangan membuat transaksi ganda.</p>}
-          <div className="flex flex-wrap gap-2">
-           {p.status==='PENDING'&&p.paymentUrl&&<a className={moveUi.primary} href={p.paymentUrl} target="_blank" rel="noreferrer">Bayar melalui Midtrans</a>}
-           {data.enabled&&<button type="button" className={moveUi.secondary} disabled={busy||p.checkoutState==='CREATING'} onClick={()=>void call('billing/payments/'+p.id+'/reconcile',{})}>Periksa status</button>}
+          <div className="text-right shrink-0">
+           <span className={`inline-block px-2.5 py-0.5 rounded-lg text-[11px] font-bold ${
+            currentPay?.status==='PAID'
+             ? 'bg-emerald-100 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200'
+             : 'bg-amber-100 dark:bg-amber-900/70 text-amber-800 dark:text-amber-200'
+           }`}>
+            {currentPay?moveStatusLabel[currentPay.status]||currentPay.status:'Terdaftar'}
+           </span>
+           <p className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white mt-1.5 tabular-nums">
+            {fare?fmtMoney(amount):'Tarif belum diatur'}
+           </p>
+           {fare&&<p className="text-[11px] text-slate-500 dark:text-slate-400">per bulan</p>}
+          </div>
+         </div>
+
+         {/* Package Type Selector */}
+         {data.parent&&fare&&!currentPay&&(
+          <div className="grid grid-cols-3 gap-1.5">
+           {(['ROUND_TRIP','PICKUP_ONLY','DROPOFF_ONLY'] as const).map(pt=>(
+            <button
+             key={pt}
+             type="button"
+             onClick={()=>setPkgType(pt)}
+             className={`px-2 py-2 rounded-xl border text-center text-[11px] font-bold transition-colors cursor-pointer ${
+              pkgType===pt
+               ? 'border-violet-600 bg-violet-50 dark:bg-violet-950/50 text-violet-800 dark:text-violet-200'
+               : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+             }`}
+            >
+             <span className="block">{moveStatusLabel[pt]}</span>
+             <span className="block font-mono tabular-nums mt-0.5">{fmtMoney(fare.packages[pt])}</span>
+            </button>
+           ))}
+          </div>
+         )}
+
+         <div className="space-y-1.5 px-1">
+          <p className="text-xs font-extrabold text-slate-900 dark:text-white">Detail Layanan</p>
+          <ul className="space-y-1">
+           {PLAN_BENEFITS.map(item=>(
+            <li key={item} className="text-xs text-slate-700 dark:text-slate-300 flex items-start gap-2">
+             <Check size={14} className="text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5"/>
+             <span>{item}</span>
+            </li>
+           ))}
+          </ul>
+         </div>
+
+         <div className="flex flex-wrap gap-2 pt-1">
+          {data.parent&&fare&&!currentPay&&(
+           <button type="button" disabled={busy||!billing.enabled} className={`${moveUi.primary} flex-1`} onClick={()=>void startCheckout(en.studentId,billing.period)}>
+            <CreditCard size={15}/> {billing.enabled?'Bayar via Midtrans':'Midtrans belum diaktifkan'}
+           </button>
+          )}
+          {currentPay?.paymentUrl&&(
+           <a href={currentPay.paymentUrl} target="_blank" rel="noopener noreferrer" className={`${moveUi.primary} flex-1`}>
+            Buka Link Midtrans <ExternalLink size={14}/>
+           </a>
+          )}
+          {currentPay&&currentPay.status==='PENDING'&&(
+           <button type="button" disabled={busy||!billing.enabled} className={moveUi.secondary} onClick={()=>void act(`billing/payments/${currentPay.id}/reconcile`,'POST',{},'Status diverifikasi dari server Midtrans.')}>
+            <RefreshCw size={14}/> Cek Status
+           </button>
+          )}
+          <button type="button" onClick={()=>setSubTab('history')} className={moveUi.secondary}>Riwayat</button>
+         </div>
+        </article>
+       );
+      })
+     )}
+
+     {pendingPayments.length>0&&(
+      <div className="rounded-2xl border border-indigo-100 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5 text-xs text-slate-600 dark:text-slate-300">
+       <b>{pendingPayments.length} tagihan menunggu pembayaran.</b> Anda dapat memeriksa status atau membuka link Midtrans pada tab <b>Riwayat</b>.
+      </div>
+     )}
+    </div>
+   )}
+
+   {/* SUBTAB 2: PAKET & TARIF */}
+   {subTab==='plans'&&(
+    <div className="space-y-4">
+     <div className="grid sm:grid-cols-2 gap-3">
+      {billing.fares.map(fare=>(
+       <article key={fare.id} className={moveUi.card}>
+        <div className="flex items-start justify-between gap-2">
+         <div>
+          <h3 className="font-sans text-base font-extrabold text-slate-900 dark:text-white">{fare.routeName||fare.routeId}</h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{fare.active?'Tarif aktif':'Nonaktif'}</p>
+         </div>
+         <p className="text-base font-extrabold text-violet-700 dark:text-violet-300 tabular-nums text-right">
+          {fmtMoney(fare.monthlyAmount)}<span className="block text-[10.5px] font-medium text-slate-500">/bln (PP)</span>
+         </p>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5 text-[11px] tabular-nums pt-2 border-t border-slate-100 dark:border-slate-800">
+         <div className="rounded-lg bg-slate-50 dark:bg-slate-950 p-2"><p className="text-slate-500">Pulang-Pergi</p><p className="font-bold">{fmtMoney(fare.packages.ROUND_TRIP)}</p></div>
+         <div className="rounded-lg bg-slate-50 dark:bg-slate-950 p-2"><p className="text-slate-500">Jemput saja</p><p className="font-bold">{fmtMoney(fare.packages.PICKUP_ONLY)}</p></div>
+         <div className="rounded-lg bg-slate-50 dark:bg-slate-950 p-2"><p className="text-slate-500">Antar saja</p><p className="font-bold">{fmtMoney(fare.packages.DROPOFF_ONLY)}</p></div>
+        </div>
+       </article>
+      ))}
+      {billing.fares.length===0&&<p className="text-sm text-slate-500">Belum ada tarif rute shuttle yang dikonfigurasi.</p>}
+     </div>
+
+     <p className="text-xs text-slate-500 dark:text-slate-400 px-1">
+      <b>Info Recurring Midtrans:</b> {billing.recurringEvaluation.reason}
+     </p>
+
+     {isBillingStaff&&data.routes.length>0&&(
+      <form className={moveUi.card} onSubmit={e=>{
+       e.preventDefault();
+       const fd=new FormData(e.currentTarget);
+       void act('billing/fares','POST',{
+        routeId:fd.get('routeId'),
+        monthlyAmount:Number(fd.get('monthlyAmount')),
+        active:true
+       },'Tarif bulanan rute disimpan.');
+      }}>
+       <h3 className="font-sans text-base font-extrabold text-slate-900 dark:text-white">Atur Tarif Bulanan Rute (Admin/Keuangan)</h3>
+       <div className="grid sm:grid-cols-3 gap-2.5 items-end">
+        <label className={moveUi.label}>
+         <span>Rute shuttle</span>
+         <select name="routeId" className={moveUi.input} required>
+          {data.routes.map(r=><option key={r.id} value={r.id}>{r.routeName} ({r.busNumber})</option>)}
+         </select>
+        </label>
+        <label className={moveUi.label}>
+         <span>Tarif pulang-pergi / bulan (Rp)</span>
+         <input name="monthlyAmount" type="number" min={500} max={10000000} step={1000} defaultValue={450000} required className={moveUi.input}/>
+        </label>
+        <button type="submit" disabled={busy} className={moveUi.primary}>Simpan tarif</button>
+       </div>
+      </form>
+     )}
+    </div>
+   )}
+
+   {/* SUBTAB 3: RIWAYAT & ADMIN REVENUE */}
+   {subTab==='history'&&(
+    <div className="space-y-4">
+     {isBillingStaff&&billing.summary&&(
+      <section className={moveUi.card}>
+       <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-sans text-base font-extrabold text-slate-900 dark:text-white">Ringkasan Pendapatan Shuttle</h3>
+        <div className="flex flex-wrap gap-2">
+         <button type="button" disabled={busy} className={moveUi.secondary} onClick={()=>void act('billing/generate-monthly','POST',{period:billing.period,packageType:'ROUND_TRIP'},`Tagihan otomatis ${billing.period} diproses.`)}>
+          Terbitkan tagihan {billing.period}
+         </button>
+         <button type="button" disabled={busy} className={moveUi.secondary} onClick={()=>void act('billing/reminders','POST',{period:billing.period},'Pengingat non-punitif dikirim ke wali.')}>
+          <Bell size={14}/> Kirim pengingat
+         </button>
+         <button type="button" className={moveUi.primary} onClick={()=>void exportReport()}>
+          <Download size={14}/> Ekspor CSV
+         </button>
+        </div>
+       </div>
+       <div className="grid grid-cols-3 gap-2.5 text-xs tabular-nums">
+        <div className={moveUi.subCard}><p className="text-slate-500">Lunas ({billing.summary.paidCount})</p><p className="text-base font-extrabold text-emerald-700 dark:text-emerald-400 mt-0.5">{fmtMoney(billing.summary.totalPaid)}</p></div>
+        <div className={moveUi.subCard}><p className="text-slate-500">Menunggu ({billing.summary.pendingCount})</p><p className="text-base font-extrabold text-amber-700 dark:text-amber-300 mt-0.5">{fmtMoney(billing.summary.totalPending)}</p></div>
+        <div className={moveUi.subCard}><p className="text-slate-500">Perlu Review ({billing.summary.reviewCount})</p><p className="text-base font-extrabold text-rose-700 dark:text-rose-300 mt-0.5">{fmtMoney(billing.summary.totalReview)}</p></div>
+       </div>
+      </section>
+     )}
+
+     <section className={moveUi.card}>
+      <h3 className="font-sans text-base font-extrabold text-slate-900 dark:text-white">Riwayat Tagihan &amp; Pembayaran</h3>
+      {billing.payments.length===0?(
+       <p className="text-xs text-slate-500">Belum ada riwayat pembayaran langganan shuttle.</p>
+      ):(
+       <div className="divide-y divide-slate-100 dark:divide-slate-800">
+        {billing.payments.map(pay=>(
+         <div key={pay.id} className="py-3 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+          <div className="space-y-0.5 min-w-0">
+           <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{pay.studentName||'Siswa'} · {pay.period}</p>
+           <p className="text-slate-500 dark:text-slate-400 tabular-nums truncate">
+            {fmtMoney(pay.amount)} · {pay.routeName||pay.routeId} · {pay.providerStatus||pay.checkoutState}
+           </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+           <span className={`px-2.5 py-1 rounded-xl font-bold ${
+            pay.status==='PAID'
+             ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+             : pay.status==='PENDING'
+              ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+              : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+           }`}>
+            {moveStatusLabel[pay.status]||pay.status}
+           </span>
+           {pay.paymentUrl&&(
+            <a href={pay.paymentUrl} target="_blank" rel="noopener noreferrer" className={moveUi.primary}>
+             Bayar <ExternalLink size={12}/>
+            </a>
+           )}
+           {pay.status==='PENDING'&&billing.enabled&&(
+            <button type="button" disabled={busy} className={moveUi.secondary} onClick={()=>void act(`billing/payments/${pay.id}/reconcile`,'POST',{},'Status diverifikasi dari server Midtrans.')}>
+             Rekonsiliasi
+            </button>
+           )}
           </div>
          </div>
         ))}
        </div>
-      </div>
-     </>
-    )}
-   </section>
-
-   {admin&&report&&(
-    <section className={moveUi.card}>
-     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div>
-       <h3 className="font-sans font-bold text-base">Laporan Pendapatan Shuttle</h3>
-       <p className="text-xs text-slate-500 tabular-nums">Rasio pelunasan {report.totals.collectionRatePct}% · {report.totals.invoiceCount} tagihan</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-       <input type="month" value={reportPeriod} onChange={e=>setReportPeriod(e.target.value)} aria-label="Filter periode laporan" className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-xs min-h-[40px]"/>
-       <button type="button" className={moveUi.secondary} onClick={()=>downloadCsv(`laporan-keuangan-shuttle-${report.period}.csv`,['ID','Periode','Siswa','Rute','Nominal','Status','Midtrans','Dibayar'],report.items.map(i=>[i.id,i.period,i.studentName,i.routeName,i.amount,i.status,i.providerStatus,i.paidAt]))}><Download size={14}/> Ekspor CSV</button>
-      </div>
-     </div>
-     {report.byRoute.length>0&&(
-      <div className="overflow-x-auto">
-       <table className="w-full text-xs text-left">
-        <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500"><tr><th className="py-2 pr-3">Rute</th><th className="py-2 pr-3 text-right">Tagihan</th><th className="py-2 pr-3 text-right">Lunas</th><th className="py-2 pr-3 text-right">Pending</th><th className="py-2 text-right">Review</th></tr></thead>
-        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 tabular-nums">
-         {report.byRoute.map(r=><tr key={r.routeId}><td className="py-2 pr-3 font-medium">{r.routeName}</td><td className="py-2 pr-3 text-right">{r.count}</td><td className="py-2 pr-3 text-right text-emerald-700">{formatIdr(r.paid)}</td><td className="py-2 pr-3 text-right text-amber-700">{formatIdr(r.pending)}</td><td className="py-2 text-right text-rose-700">{formatIdr(r.review)}</td></tr>)}
-        </tbody>
-       </table>
-      </div>
-     )}
-    </section>
+      )}
+     </section>
+    </div>
    )}
   </div>
  );
 }
 
-type Device={id:string;name:string;kind:string;active:boolean;routeId?:string;zoneId?:string;viewerUrl?:string;lastSeenAt?:number;healthStatus?:string;ageSeconds?:number|null};
-type DeviceAlert={deviceId:string;deviceName:string;severity:'WARN'|'CRITICAL';message:string};
-type Devices={devices:Device[];alerts?:DeviceAlert[];events:{id:string;deviceName:string;kind:string;at:number;payload:Record<string,unknown>;studentNames?:string[];pickupRefs?:string[]}[]};
-
-const ADMIN_DEVICE_KINDS=['GPS','CCTV','NVR_VMS','RFID','ANPR','PARKING','GATE_BARRIER','MQTT_GATEWAY','ESP32','LED_SIGNAGE'] as const;
-const ZONE_KINDS=new Set(['CCTV','NVR_VMS','RFID','ANPR','PARKING','GATE_BARRIER','MQTT_GATEWAY','ESP32','LED_SIGNAGE']);
-
-export function DevicesPanel({token,schoolId,role,admin,routes,zones}:{token:string;schoolId:string;role:string;admin:boolean;routes:{id:string;routeName:string}[];zones:Option[]}){
- const {data,status,busy,call,load}=usePanel<Devices>(token,schoolId,'devices');
- const [kind,setKind]=useState<string>(admin?'GPS':'NATIVE');
- const [pair,setPair]=useState<{id:string;secret:string;rotated?:boolean}|null>(null);
- const [confirmId,setConfirmId]=useState<string|null>(null);
- const [editingId,setEditingId]=useState<string|null>(null);
-
- const create=async(e:FormEvent<HTMLFormElement>)=>{
-  e.preventDefault();const el=e.currentTarget;const f=new FormData(el);
-  const r=await call('devices',{name:f.get('name'),kind,routeId:f.get('route')||undefined,zoneId:f.get('zone')||undefined,viewerUrl:f.get('viewer')||undefined});
-  if(r?.secret){setPair({id:r.id,secret:r.secret});el.reset();}
- };
-
- const rotateSecret=async(deviceId:string)=>{
-  setConfirmId(null);
-  const r=await call(`devices/${deviceId}/rotate`,{});
-  if(r?.secret)setPair({id:r.id,secret:r.secret,rotated:true});
- };
-
- const healthTone=(s?:string)=>s==='ONLINE'?'text-emerald-700 dark:text-emerald-300':s==='DEGRADED'?'text-amber-700 dark:text-amber-300':s==='OFFLINE'||s==='REVOKED'?'text-rose-700 dark:text-rose-300':'text-slate-500';
+export function DevicesPanel({data,devicesData,busy,act}:{data:Overview;devicesData:DevicesData|null;busy:boolean;act:ActFn}){
+ const [secret,setSecret]=useState<{name:string;token:string}|null>(null);
+ const [kind,setKind]=useState('GPS');
+ const devices=devicesData?.devices||[];
+ const alerts=devicesData?.alerts||[];
+ const events=devicesData?.events||[];
 
  return (
-  <section className={moveUi.card}>
-   <div className="flex flex-wrap items-start justify-between gap-2">
-    <div>
-     <h2 className="font-sans text-lg font-bold flex items-center gap-2"><Cpu size={20} className="text-violet-700"/> Perangkat & Smart School Gate IoT</h2>
-     <p className="text-sm text-slate-500">GPS tracker, Android native, CCTV, NVR/VMS, RFID, ANPR, sensor parkir, palang gerbang, MQTT gateway, ESP32, dan LED signage. Bukti sensor bersifat pendukung dan tidak menggantikan verifikasi fisik petugas.</p>
-    </div>
-    <button type="button" className={moveUi.secondary} onClick={()=>void load()}><RefreshCw size={15}/> Muat ulang</button>
-   </div>
-
-   {status&&<p role="status" className="text-sm font-medium text-violet-700 dark:text-violet-300">{status}</p>}
-
-   {data?.alerts&&data.alerts.length>0&&(
-    <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-3 space-y-1">
-     <p className="text-xs font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5"><AlertTriangle size={14}/> Peringatan Perangkat ({data.alerts.length})</p>
-     {data.alerts.slice(0,5).map((al,i)=><p key={i} className="text-xs text-amber-900 dark:text-amber-200"><b>{al.deviceName}:</b> {al.message}</p>)}
+  <div className="space-y-4">
+   {alerts.length>0&&(
+    <div role="alert" className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 p-3.5 space-y-1 text-xs text-amber-950 dark:text-amber-100">
+     <p className="font-extrabold">Peringatan Perangkat ({alerts.length})</p>
+     {alerts.slice(0,5).map((a,i)=><p key={i}><b>{a.deviceName}:</b> {a.message}</p>)}
     </div>
    )}
 
-   {(admin||role==='SHUTTLE_DRIVER')&&(
-    <form className="space-y-2.5 rounded-xl border border-slate-200 dark:border-slate-800 p-3.5" onSubmit={create}>
-     <h3 className="font-sans font-semibold text-sm">Registrasi perangkat baru</h3>
-     <div className="grid sm:grid-cols-2 gap-2.5">
-      <label className="text-xs font-semibold block space-y-1"><span>Nama perangkat</span><input required name="name" maxLength={100} className={moveUi.input}/></label>
-      <label className="text-xs font-semibold block space-y-1"><span>Jenis perangkat</span><select className={moveUi.input} value={kind} onChange={e=>setKind(e.target.value)}>{(admin?[...ADMIN_DEVICE_KINDS]:['NATIVE']).map(k=><option key={k} value={k}>{k}</option>)}</select></label>
-      {kind==='GPS'&&<label className="text-xs font-semibold block space-y-1 sm:col-span-2"><span>Armada/rute</span><select name="route" required className={moveUi.input}><option value="">Pilih rute</option>{routes.map(r=><option key={r.id} value={r.id}>{r.routeName}</option>)}</select></label>}
-      {ZONE_KINDS.has(kind)&&<label className="text-xs font-semibold block space-y-1 sm:col-span-2"><span>Zona gerbang {kind==='PARKING'?'(wajib)':'(opsional)'}</span><select name="zone" required={kind==='PARKING'} className={moveUi.input}><option value="">Pilih zona</option>{zones.map(z=><option key={z.id} value={z.id}>{z.name}</option>)}</select></label>}
-      {['CCTV','NVR_VMS'].includes(kind)&&<label className="text-xs font-semibold block space-y-1 sm:col-span-2"><span>URL konsol CCTV/NVR HTTPS (opsional, tanpa token/password; tanpa pengenalan wajah)</span><input type="url" name="viewer" className={moveUi.input} placeholder="https://nvr.sekolah.id/live"/></label>}
+   {(data.admin||data.role==='SHUTTLE_DRIVER')&&(
+    <form className={moveUi.card} onSubmit={async e=>{
+     e.preventDefault();
+     const form=e.currentTarget;
+     const fd=new FormData(form);
+     const res=await act<{name:string;secret:string}>('devices','POST',{
+      name:fd.get('name'),
+      kind:fd.get('kind'),
+      routeId:fd.get('routeId')||undefined,
+      zoneId:fd.get('zoneId')||undefined,
+      viewerUrl:fd.get('viewerUrl')||undefined
+     },'Perangkat terdaftar. Simpan token perangkat segera.');
+     if(res?.secret)setSecret({name:res.name,token:res.secret});
+     form.reset();
+    }}>
+     <div>
+      <h2 className="font-sans text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">Registrasi Perangkat IoT &amp; Smart Gate</h2>
+      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+       Integrasi GPS tracker, CCTV IP/NVR (akses terautentikasi tanpa pengenalan wajah anak), RFID, ANPR, sensor parkir, barrier, MQTT, ESP32, dan LED signage.
+      </p>
      </div>
-     <button className={moveUi.primary} disabled={busy}>Daftarkan perangkat</button>
+     <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+      <label className={moveUi.label}><span>Nama perangkat</span><input name="name" required maxLength={100} placeholder="ANPR Gerbang Utama" className={moveUi.input}/></label>
+      <label className={moveUi.label}>
+       <span>Jenis perangkat</span>
+       <select name="kind" value={kind} onChange={e=>setKind(e.target.value)} className={moveUi.input}>
+        {data.role==='SHUTTLE_DRIVER'?(
+         <option value="NATIVE">Native Android Driver App</option>
+        ):(
+         <>
+          <option value="GPS">GPS Tracker Hardware</option>
+          <option value="CCTV">CCTV IP Camera</option>
+          <option value="NVR_VMS">NVR / VMS</option>
+          <option value="RFID">RFID Reader</option>
+          <option value="ANPR">ANPR Camera</option>
+          <option value="PARKING">Parking Occupancy Sensor</option>
+          <option value="GATE_BARRIER">Smart Gate Barrier</option>
+          <option value="MQTT_GATEWAY">MQTT Gateway</option>
+          <option value="ESP32">ESP32 IoT Device</option>
+          <option value="LED_SIGNAGE">LED Digital Signage</option>
+         </>
+        )}
+       </select>
+      </label>
+      {kind==='GPS'&&(
+       <label className={moveUi.label}><span>Rute armada</span><select name="routeId" required className={moveUi.input}>{data.routes.map(r=><option key={r.id} value={r.id}>{r.routeName} ({r.busNumber})</option>)}</select></label>
+      )}
+      {kind!=='GPS'&&kind!=='NATIVE'&&(
+       <label className={moveUi.label}><span>Zona gerbang</span><select name="zoneId" required={kind==='PARKING'} className={moveUi.input}><option value="">Opsional</option>{data.zones.map(z=><option key={z.id} value={z.id}>{z.name}</option>)}</select></label>
+      )}
+      {(kind==='CCTV'||kind==='NVR_VMS')&&(
+       <label className={moveUi.label}><span>URL Konsol HTTPS (opsional)</span><input name="viewerUrl" type="url" placeholder="https://nvr.sekolah.sch.id/cam1" className={moveUi.input}/></label>
+      )}
+     </div>
+     <button type="submit" disabled={busy} className={moveUi.primary}>Daftarkan perangkat</button>
+     {secret&&(
+      <div className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 p-3 text-xs space-y-1">
+       <p className="font-bold text-amber-950 dark:text-amber-200">Bearer Token ({secret.name}) — hanya ditampilkan sekali:</p>
+       <code className="block font-mono break-all select-all text-slate-900 dark:text-white bg-white/80 dark:bg-slate-900 p-2 rounded-lg">{secret.token}</code>
+      </div>
+     )}
     </form>
    )}
 
-   {pair&&(
-    <div className="rounded-xl border border-amber-400 bg-amber-50 text-slate-900 p-3.5 space-y-2">
-     <b className="text-sm">{pair.rotated?'Rahasia perangkat baru setelah rotasi (ditampilkan sekali)':'Rahasia perangkat (ditampilkan sekali)'}</b>
-     <p className="text-xs">Simpan hanya di perangkat atau secret manager tepercaya. Kredensial lama langsung tidak berlaku.</p>
-     <p className="break-all text-xs font-mono">ID: {pair.id}</p>
-     <p className="break-all font-mono text-xs bg-white/80 rounded-lg p-2 border border-amber-200">{pair.secret}</p>
-     <button type="button" className={moveUi.secondary} onClick={()=>setPair(null)}>Tutup rahasia</button>
-    </div>
-   )}
-
-   <div className="space-y-2">
-    <h3 className="font-sans font-semibold text-sm">Daftar perangkat terdaftar ({data?.devices.length||0})</h3>
-    <div className="grid gap-2.5 sm:grid-cols-2">
-     {data?.devices.map(d=>(
-      <div key={d.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
-       <div className="flex items-start justify-between gap-2">
-        <div>
-         <b className="text-sm">{d.name}</b>
-         <p className="text-xs text-slate-500">{d.kind}{d.zoneId?` · ${zones.find(z=>z.id===d.zoneId)?.name||''}`:''}</p>
-        </div>
-        <span className={`text-xs font-semibold flex items-center gap-1 ${healthTone(d.healthStatus)}`}><Radio size={12}/> {d.healthStatus||(d.active?'AKTIF':'DICABUT')}</span>
+   <div className="grid sm:grid-cols-2 gap-3">
+    {devices.map(d=>(
+     <article key={d.id} className={moveUi.card}>
+      <div className="flex items-start justify-between gap-2">
+       <div className="min-w-0">
+        <p className="font-bold text-sm text-slate-900 dark:text-white truncate">{d.name}</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{d.kind} · Seq #{d.lastSequence}{!d.active?' · Dicabut':''}</p>
        </div>
-       <p className="text-xs text-slate-500 tabular-nums">{d.lastSeenAt?`Terakhir aktif: ${new Date(d.lastSeenAt).toLocaleString('id-ID')}`:'Belum menerima telemetri'}</p>
-       {editingId===d.id&&admin&&(
-        <form className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800" onSubmit={async e=>{e.preventDefault();const f=new FormData(e.currentTarget);await call(`devices/${d.id}`,{name:String(f.get('name')||'').trim(),zoneId:ZONE_KINDS.has(d.kind)?(String(f.get('zone')||'')||null):undefined},'PATCH');setEditingId(null);}}>
-         <input name="name" defaultValue={d.name} required maxLength={100} className={moveUi.input}/>
-         {ZONE_KINDS.has(d.kind)&&<select name="zone" defaultValue={d.zoneId||''} className={moveUi.input}><option value="">Tanpa zona</option>{zones.map(z=><option key={z.id} value={z.id}>{z.name}</option>)}</select>}
-         <div className="flex gap-2"><button className={moveUi.primary} disabled={busy}>Simpan</button><button type="button" className={moveUi.secondary} onClick={()=>setEditingId(null)}>Batal</button></div>
-        </form>
-       )}
+       <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg text-[11px] font-bold shrink-0 ${
+        d.healthStatus==='ONLINE'
+         ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+         : d.healthStatus==='DEGRADED'
+          ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+          : 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+       }`}>
+        {d.healthStatus==='ONLINE'?<Wifi size={12}/>:<WifiOff size={12}/>} {moveStatusLabel[d.healthStatus]||d.healthStatus}
+       </span>
+      </div>
+      <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+       Heartbeat terakhir: {fmtTime(d.lastSeenAt)}{d.ageSeconds!==null?` (${d.ageSeconds} dtk lalu)`:''}
+      </p>
+      {d.active&&(data.admin||data.role==='SHUTTLE_DRIVER')&&(
        <div className="flex flex-wrap gap-2">
-        {['CCTV','NVR_VMS'].includes(d.kind)&&d.active&&d.viewerUrl&&<a className={moveUi.secondary} href={d.viewerUrl} target="_blank" rel="noreferrer">Buka konsol terautentikasi</a>}
-        {d.active&&admin&&editingId!==d.id&&<button type="button" className={moveUi.secondary} onClick={()=>setEditingId(d.id)}>Ubah</button>}
-        {d.active&&(admin||role==='SHUTTLE_DRIVER')&&(
-         confirmId===`rot:${d.id}`?(
-          <>
-           <button type="button" className={moveUi.primary} disabled={busy} onClick={()=>void rotateSecret(d.id)}>Ya, rotasi</button>
-           <button type="button" className={moveUi.secondary} onClick={()=>setConfirmId(null)}>Batal</button>
-          </>
-         ):(
-          <button type="button" className={moveUi.secondary} disabled={busy} onClick={()=>setConfirmId(`rot:${d.id}`)}><KeyRound size={14}/> Rotasi Secret</button>
-         )
-        )}
-        {d.active&&(admin||role==='SHUTTLE_DRIVER')&&(
-         confirmId===`rev:${d.id}`?(
-          <>
-           <button type="button" className={moveUi.danger} disabled={busy} onClick={()=>{setConfirmId(null);setPair(null);void call('devices/'+d.id+'/revoke',{});}}>Ya, cabut</button>
-           <button type="button" className={moveUi.secondary} onClick={()=>setConfirmId(null)}>Batal</button>
-          </>
-         ):(
-          <button type="button" className={moveUi.secondary} disabled={busy} onClick={()=>setConfirmId(`rev:${d.id}`)}>Cabut akses</button>
-         )
-        )}
+        <button
+         type="button"
+         disabled={busy}
+         className={moveUi.secondary}
+         onClick={async()=>{
+          const res=await act<{name:string;secret:string}>(`devices/${d.id}/rotate`,'POST',{},'Kredensial perangkat dirotasi.');
+          if(res?.secret)setSecret({name:res.name,token:res.secret});
+         }}
+        >
+         <KeyRound size={14}/> Rotasi kunci
+        </button>
+        <button type="button" disabled={busy} className={moveUi.secondary} onClick={()=>void act(`devices/${d.id}/revoke`,'POST',{},'Perangkat dinonaktifkan.')}>
+         <ShieldOff size={14}/> Cabut akses
+        </button>
        </div>
-      </div>
-     ))}
-    </div>
+      )}
+     </article>
+    ))}
+    {devices.length===0&&<p className="text-sm text-slate-500">Belum ada perangkat IoT yang terdaftar.</p>}
    </div>
 
-   <div className="space-y-2 border-t border-slate-100 dark:border-slate-800 pt-3">
-    <h3 className="font-sans font-semibold text-sm">Log event sensor terbaru (24 jam)</h3>
-    {!data?.events.length&&<p className="text-sm text-slate-500">Belum ada event perangkat.</p>}
-    <div className="grid gap-2 sm:grid-cols-2">
-     {data?.events.slice(0,20).map(e=>(
-      <div key={e.id} className="rounded-xl border border-slate-200 dark:border-slate-800 p-2.5 text-xs space-y-1">
-       <div className="flex justify-between gap-2"><b>{e.deviceName} · {e.kind}</b><span className="text-slate-500 tabular-nums">{new Date(e.at).toLocaleTimeString('id-ID')}</span></div>
-       <p className="text-slate-700 dark:text-slate-300 break-words">
-        {e.kind==='PARKING'?`Sensor parkir: ${e.payload.occupied}/${e.payload.configuredCapacity} kendaraan`:
-         e.kind==='CCTV'?`CCTV: ${String(e.payload.event)}`:
-         e.kind==='NVR_VMS'?`NVR/VMS: ${String(e.payload.event)}${e.payload.channel?` (${e.payload.channel})`:''}`:
-         e.kind==='GATE_BARRIER'?`Palang: ${String(e.payload.state)} (${String(e.payload.trigger)})`:
-         e.kind==='MQTT_GATEWAY'?`MQTT: ${String(e.payload.brokerStatus)} · ${String(e.payload.connectedNodes)} node`:
-         e.kind==='ESP32'?`ESP32 ${String(e.payload.sensorType)}: ${String(e.payload.value)}${e.payload.batteryPct!==undefined?` · bat ${e.payload.batteryPct}%`:''}`:
-         e.kind==='LED_SIGNAGE'?`LED Signage: ${String(e.payload.displayState)} · ${String(e.payload.displayedQueueCount)} antrean`:
-         e.payload.matched?'Cocok dengan data sekolah — tetap wajib verifikasi fisik':'Tidak cocok — perlu tinjauan petugas'}
-       </p>
-       {e.studentNames?.length?<p className="text-slate-500">Siswa: {e.studentNames.join(', ')}</p>:null}
-       {e.pickupRefs?.length?<p className="text-slate-500">Referensi antrean: {e.pickupRefs.join(', ')}</p>:null}
-      </div>
-     ))}
-    </div>
-   </div>
-  </section>
+   {events.length>0&&(
+    <section className={moveUi.card}>
+     <h3 className="font-sans text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">Log Telemetri 24 Jam Terakhir ({events.length})</h3>
+     <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+      {events.slice(0,10).map(ev=>(
+       <div key={ev.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+        <span><b>{ev.deviceName||ev.deviceId}</b> ({ev.kind}) · #{ev.sequence}</span>
+        <span className="text-slate-500 tabular-nums">{fmtTime(ev.at)}</span>
+       </div>
+      ))}
+     </div>
+    </section>
+   )}
+  </div>
  );
 }

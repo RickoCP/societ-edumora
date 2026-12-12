@@ -24,7 +24,7 @@ test('owner workspace, billing quote, privacy and logout',async({page})=>{
  await privacy.locator('form').first().getByRole('button').click();
  await expect(privacy.getByText('Browser E2E test request for my own account')).toBeVisible();
  await page.getByRole('button',{name:'Keluar',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Masuk ke workspace'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Masuk ke Edumora'})).toBeVisible();
 });
 test('school admin opens events and creates activity',async({page})=>{
  await login(page,'kepala.sd@yayasannusantara.org');
@@ -45,7 +45,7 @@ test('mobile platform login and operations panel',async({page})=>{
  await expect(page.getByRole('heading',{name:'Platform Control Center'})).toBeVisible();
  await expect(page.getByText('queuedEmail',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Keluar',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Masuk ke workspace'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Masuk ke Edumora'})).toBeVisible();
 });
 test('school analytics and encrypted offline archive controls',async({page})=>{
  await login(page,'kepala.sd@yayasannusantara.org');

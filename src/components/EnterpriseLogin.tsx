@@ -62,14 +62,12 @@ export default function EnterpriseLogin({
     return j.data;
   };
 
+  const [showSsoMfa, setShowSsoMfa] = useState(false);
+
   if (!enabled && !pending && !message) return null;
 
   return (
-    <section className="space-y-3 rounded-2xl border border-[#e8e3d8] bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#141c28]">
-      <div className="flex items-center gap-2">
-        <ShieldCheck className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-        <h2 className="text-sm font-semibold text-stone-900 dark:text-white">Enterprise SSO</h2>
-      </div>
+    <section className="space-y-3">
       {message && (
         <p
           role="status"
@@ -94,14 +92,20 @@ export default function EnterpriseLogin({
               setPending(null);
               await onComplete(session);
             } catch (err) {
-              setPending(null);
-              setMessage(err instanceof Error ? err.message : 'SSO gagal');
+              const errMsg = err instanceof Error ? err.message : 'SSO gagal';
+              if (/mfa/i.test(errMsg)) {
+                setShowSsoMfa(true);
+                setMessage('Akun ini memerlukan kode MFA untuk menyelesaikan masuk SSO.');
+              } else {
+                setPending(null);
+                setMessage(errMsg);
+              }
             } finally {
               setBusy(false);
             }
           }}
         >
-          <p className="text-xs text-stone-600 dark:text-slate-300">
+          <p className="text-xs text-slate-600 dark:text-slate-300">
             {pending.mode === 'link'
               ? 'Verifikasi akun Edumora untuk menghubungkan identitas.'
               : 'Selesaikan autentikasi SSO.'}
@@ -113,26 +117,36 @@ export default function EnterpriseLogin({
               required
               type="password"
               autoComplete="current-password"
-              placeholder="Password Edumora"
+              placeholder="Kata sandi Edumora"
             />
           )}
-          <input
-            name="mfaCode"
-            className={fieldCls}
-            autoComplete="one-time-code"
-            placeholder="MFA Edumora (jika aktif)"
-          />
-          <div className="flex flex-wrap gap-2">
+          {showSsoMfa ? (
+            <input
+              name="mfaCode"
+              className={fieldCls}
+              autoComplete="one-time-code"
+              placeholder="Masukkan kode MFA Edumora"
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => setShowSsoMfa(true)}
+              className="text-xs font-semibold text-[#5B21B6] hover:underline dark:text-violet-300 cursor-pointer"
+            >
+              Punya kode MFA?
+            </button>
+          )}
+          <div className="flex flex-wrap gap-2 pt-1">
             <button
               disabled={busy}
-              className="inline-flex min-h-[40px] items-center justify-center rounded-xl bg-indigo-950 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 dark:bg-indigo-600"
+              className="inline-flex min-h-[42px] flex-1 items-center justify-center rounded-xl bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] px-4 py-2 text-xs font-bold text-white disabled:opacity-50 cursor-pointer"
             >
               Selesaikan SSO
             </button>
             <button
               type="button"
               onClick={() => setPending(null)}
-              className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-stone-300 px-3.5 py-2 text-xs font-medium dark:border-slate-700"
+              className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold dark:border-slate-700 cursor-pointer"
             >
               Batal
             </button>
@@ -141,7 +155,7 @@ export default function EnterpriseLogin({
       ) : (
         enabled && (
           <form
-            className="space-y-2.5"
+            className="space-y-3"
             onSubmit={async e => {
               e.preventDefault();
               const f = new FormData(e.currentTarget);
@@ -180,8 +194,8 @@ export default function EnterpriseLogin({
               }
             }}
           >
-            <label className="block text-xs font-medium text-stone-700 dark:text-slate-300">
-              Slug workspace
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Slug Workspace Sekolah
               <input
                 required
                 name="slug"
@@ -190,15 +204,18 @@ export default function EnterpriseLogin({
                 className={fieldCls}
               />
             </label>
-            <select name="mode" aria-label="Mode masuk" className={fieldCls}>
-              <option value="login">Masuk SSO</option>
-              <option value="link">Hubungkan akun pertama kali</option>
-            </select>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Mode Autentikasi
+              <select name="mode" aria-label="Mode masuk" className={fieldCls}>
+                <option value="login">Masuk dengan SSO Sekolah</option>
+                <option value="link">Hubungkan akun pertama kali</option>
+              </select>
+            </label>
             <button
               disabled={busy}
-              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-indigo-950 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 dark:bg-indigo-600"
+              className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] px-4 py-2 text-sm font-bold text-white disabled:opacity-50 cursor-pointer"
             >
-              Lanjutkan ke penyedia identitas
+              Lanjutkan ke Penyedia Identitas
             </button>
           </form>
         )

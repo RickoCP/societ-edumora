@@ -8,8 +8,12 @@ const FinanceSppView=lazy(()=>import('./components/FinanceSppView.tsx'));
 import type { FinanceInvoiceItem } from './components/FinanceSppView.tsx';
 const Inbox=lazy(()=>import('./components/WorkspacePanels.tsx').then(m=>({default:m.Inbox})));
 const StudentDetailDialog=lazy(()=>import('./components/StudentDetailDialog.tsx'));
-const ServiceWorkspace=lazy(()=>import('./components/WorkspacePanels.tsx').then(m=>({default:m.ServiceWorkspace})));
+const StudentsView=lazy(()=>import('./components/StudentsView.tsx'));
+const PrincipalHomeDashboard=lazy(()=>import('./components/PrincipalHomeDashboard.tsx'));
 const AnalyticsPanel=lazy(()=>import('./components/AnalyticsPanel.tsx'));
+const AccreditationView=lazy(()=>import('./components/AccreditationView.tsx'));
+const AuditSecurityView=lazy(()=>import('./components/AuditSecurityView.tsx'));
+import type { AuditSecurityMeta } from './components/AuditSecurityView.tsx';
 const CbtWorkspace=lazy(()=>import('./features/cbt/CbtWorkspace.tsx'));
 import type { CbtExamPaperItem } from './features/cbt/CbtWorkspace.tsx';
 const StudentEditModal=lazy(()=>import('./components/AcademicCrudPanels.tsx').then(m=>({default:m.StudentEditModal})));
@@ -502,6 +506,7 @@ export default function App() {
 
   // Overview metrics
   const [metrics, setMetrics] = useState<SchoolOverviewMetrics | null>(null);
+  const [executiveOverview, setExecutiveOverview] = useState<any>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [notification, setNotification] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
@@ -513,6 +518,7 @@ export default function App() {
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
   const [modules, setModules] = useState<ModuleItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
+  const [auditMeta, setAuditMeta] = useState<AuditSecurityMeta | null>(null);
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [timetables, setTimetables] = useState<TimetableSlotItem[]>([]);
   const [timetableTeachers, setTimetableTeachers] = useState<TimetableTeacherOption[]>([]);
@@ -701,8 +707,8 @@ export default function App() {
     const controller=new AbortController();schoolRequest.current=controller;
     const scope=authToken+':'+activeContext?.tenantId+':'+schoolId+':'+activeContext?.role;
     if(scopeKey.current!==scope){scopeKey.current=scope;dataCache.current.clear();setDetailStudent(null);setSelectedSessionId('');setClassFilter('');setInvoiceFilter('');setShowNewInvoiceModal(false);setShowAddSlotModal(false);setShowAddStudentModal(false);
-    setClassroomOptions([]);setNewStudentForm(f=>({...f,classroomId:''}));setMetrics(null);setSchoolWebsite(null);
-    setStudents([]);setAttendanceSessions([]);setInvoices([]);setAuditLogs([]);setSubjects([]);setTimetables([]);setTimetableTeachers([]);setAssessments([]);setGrades([]);setReportCards([]);setCourseModules([]);setAssignments([]);setExams([]);setAnnouncements([]);setPpdbApplications([]);setWallets([]);setCanteenItems([]);setSmartCards([]);setEmployees([]);setStaffAttendances([]);setLeaveRequests([]);setPayrollSlips([]);setLibraryBooks([]);setAssetItems([]);setCounselingCases([]);setBehaviorRecords([]);setTransportRoutes([]);setHealthProfiles([]);setClinicVisits([]);setFacilities([]);setFacilityReservations([]);setDocuments([]);setEmergencyDrills([]);setBullyingReports([]);setInclusivePlans([]);setAccreditationStandards([]);setBudgetPlans([]);}
+    setClassroomOptions([]);setNewStudentForm(f=>({...f,classroomId:''}));setMetrics(null);setExecutiveOverview(null);setSchoolWebsite(null);
+    setStudents([]);setAttendanceSessions([]);setInvoices([]);setAuditLogs([]);setAuditMeta(null);setSubjects([]);setTimetables([]);setTimetableTeachers([]);setAssessments([]);setGrades([]);setReportCards([]);setCourseModules([]);setAssignments([]);setExams([]);setAnnouncements([]);setPpdbApplications([]);setWallets([]);setCanteenItems([]);setSmartCards([]);setEmployees([]);setStaffAttendances([]);setLeaveRequests([]);setPayrollSlips([]);setLibraryBooks([]);setAssetItems([]);setCounselingCases([]);setBehaviorRecords([]);setTransportRoutes([]);setHealthProfiles([]);setClinicVisits([]);setFacilities([]);setFacilityReservations([]);setDocuments([]);setEmergencyDrills([]);setBullyingReports([]);setInclusivePlans([]);setAccreditationStandards([]);setBudgetPlans([]);}
     if(!schoolId){setLoading(false);return;}
     if(!force&&Date.now()-(dataCache.current.get(tab)||0)<30000){setLoading(false);setDataErrors([]);return;}
     if(force)dataCache.current.clear();else dataCache.current.delete(tab);setLoading(true);setDataErrors([]);
@@ -726,6 +732,7 @@ export default function App() {
       if (ovRes.ok) {
         const ovData = await ovRes.json();
         setMetrics(ovData.data.metrics);
+        setExecutiveOverview(ovData.data.executive || null);
       }
 
       // 2. Students & Attendance & Finance
@@ -836,7 +843,11 @@ export default function App() {
 
       // 7. Audit
       const audRes = await scopedFetch(`/api/v1/schools/${targetSchool}/audit-logs`, { headers });
-      if (audRes.ok) setAuditLogs((await audRes.json()).data);
+      if (audRes.ok) {
+        const audJson = await audRes.json();
+        setAuditLogs(audJson.data || []);
+        setAuditMeta(audJson.meta || null);
+      }
     } catch {
       if(!controller.signal.aborted)errors.push('Koneksi sekolah');
     } finally {if(!controller.signal.aborted){setDataErrors([...new Set(errors)]);if(!errors.length)dataCache.current.set(tab,Date.now());setLoading(false);}}
@@ -1574,7 +1585,7 @@ export default function App() {
 
             {/* 2. TOP NAVBAR (DESKTOP & MOBILE) */}
             {(() => {
-              const isModernPurpleRole = currentRole === 'PARENT_GUARDIAN' || teachers.includes(currentRole);
+              const isModernPurpleRole = currentRole === 'PARENT_GUARDIAN' || currentRole === 'STUDENT' || teachers.includes(currentRole) || ['PICKUP_OFFICER','SHUTTLE_DRIVER','SHUTTLE_ASSISTANT','CANTEEN_OPERATOR','LIBRARIAN'].includes(currentRole) || currentTab === 'overview' || currentTab === 'analytics' || currentTab === 'accreditation' || currentTab === 'audit' || currentTab === 'students' || currentTab === 'canteen_wallet' || currentTab === 'library' || (currentTab === 'portals' && !consumers.includes(currentRole));
               return (
             <header
               className={`sticky top-0 z-30 backdrop-blur-md px-4 lg:px-8 py-2.5 lg:py-3 flex items-center justify-between transition-all duration-300 ${
@@ -1746,11 +1757,12 @@ export default function App() {
             </header>
               );
             })()}
-            {activeItems.length>1&&!['events','announcements','attendance','lms','cbt','grading','timetables'].includes(currentTab)&&<div className={`workspace-tabs sticky top-[57px] z-20 bg-white dark:bg-slate-900 border-b px-4 py-2 ${isSidebarCollapsed?'lg:pl-24':'lg:pl-72'}`} aria-label={groupFor(currentTab)?.label}><div className="flex flex-wrap gap-2 items-center">{activeItems.map(i=><button key={i.id} aria-current={currentTab===i.id?'page':undefined} onClick={()=>setCurrentTab(i.id)} className={`px-3 py-2 rounded-md text-sm ${currentTab===i.id?'bg-indigo-950 text-white dark:bg-indigo-600':'text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'}`}>{i.label}</button>)}</div></div>}
+            {activeItems.length>1&&!['events','announcements','attendance','lms','cbt','grading','timetables','transport_move','students','portals'].includes(currentTab)&&<div className={`workspace-tabs sticky top-[57px] z-20 bg-white dark:bg-slate-900 border-b px-4 py-2 ${isSidebarCollapsed?'lg:pl-24':'lg:pl-72'}`} aria-label={groupFor(currentTab)?.label}><div className="flex flex-wrap gap-2 items-center">{activeItems.map(i=><button key={i.id} aria-current={currentTab===i.id?'page':undefined} onClick={()=>setCurrentTab(i.id)} className={`px-3 py-2 rounded-md text-sm ${currentTab===i.id?'bg-indigo-950 text-white dark:bg-indigo-600':'text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'}`}>{i.label}</button>)}</div></div>}
             {/* 3. FIXED MOBILE BOTTOM NAVIGATION BAR (< lg) */}
             <nav aria-label="Navigasi utama" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/98 dark:bg-[#141c28]/98 backdrop-blur-md border-t border-slate-100 dark:border-slate-800 px-2 pt-1.5 pb-[max(8px,env(safe-area-inset-bottom))] flex items-center justify-around gap-1 shadow-[0_-6px_24px_-10px_rgba(79,70,229,0.14)]">
               {finalMobileItems.map(item => {
                 const isParent = currentRole === 'PARENT_GUARDIAN';
+                const isStudent = currentRole === 'STUDENT';
                 const isTeacher = teachers.includes(currentRole);
                 const Icon = isParent
                   ? item.id === 'portals'
@@ -1762,17 +1774,27 @@ export default function App() {
                         : item.id === 'events'
                           ? Calendar
                           : item.icon
-                  : isTeacher
-                    ? item.id === 'overview'
+                  : isStudent
+                    ? item.id === 'portals'
                       ? Home
-                      : item.id === 'attendance'
-                        ? CalendarCheck2
+                      : item.id === 'timetables'
+                        ? Calendar
                         : item.id === 'lms'
                           ? BookOpen
-                          : item.id === 'grading'
-                            ? BarChart3
+                          : item.id === 'cbt'
+                            ? CheckSquare
                             : item.icon
-                    : item.icon;
+                    : isTeacher
+                      ? item.id === 'overview'
+                        ? Home
+                        : item.id === 'attendance'
+                          ? CalendarCheck2
+                          : item.id === 'lms'
+                            ? BookOpen
+                            : item.id === 'grading'
+                              ? BarChart3
+                              : item.icon
+                      : item.icon;
                 const isActive = !isBottomSheetOpen && (currentTab === item.id || (isTeacher && item.id === 'lms' && currentTab === 'cbt'));
                 const mobileLabel =
                   item.id === 'portals' && !consumers.includes(currentRole)
@@ -1798,7 +1820,7 @@ export default function App() {
                       <Icon
                         className={`w-[20px] h-[20px] transition-transform ${
                           isActive
-                            ? `text-[#5746E5] dark:text-indigo-300 ${(isParent && item.id === 'portals') || (isTeacher && item.id === 'overview') ? 'fill-[#5746E5] dark:fill-indigo-300' : ''}`
+                            ? `text-[#5746E5] dark:text-indigo-300 ${((isParent || isStudent) && item.id === 'portals') || (isTeacher && item.id === 'overview') ? 'fill-[#5746E5] dark:fill-indigo-300' : ''}`
                             : 'text-slate-700 dark:text-slate-400'
                         }`}
                       />
@@ -1820,7 +1842,7 @@ export default function App() {
                     : 'text-slate-700 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-300 font-medium'
                 }`}
               >
-                {currentRole === 'PARENT_GUARDIAN' || teachers.includes(currentRole) ? (
+                {currentRole === 'PARENT_GUARDIAN' || currentRole === 'STUDENT' || teachers.includes(currentRole) ? (
                   <LayoutGrid className={`w-[20px] h-[20px] mb-0.5 ${isBottomSheetOpen ? 'text-[#5746E5] dark:text-indigo-300' : 'text-slate-700 dark:text-slate-400'}`} />
                 ) : (
                   <Menu className={`w-[20px] h-[20px] mb-0.5 ${isBottomSheetOpen ? 'text-[#5746E5] dark:text-indigo-300' : 'text-slate-700 dark:text-slate-400'}`} />
@@ -1891,17 +1913,23 @@ export default function App() {
       <main
         className={`transition-all duration-300 min-h-screen px-3 sm:px-5 lg:px-8 py-4 pb-24 lg:pb-10 ${
           (activeContext?.role === 'PARENT_GUARDIAN' && currentTab === 'portals') ||
-          (teachers.includes(activeContext?.role || '') && currentTab === 'overview') ||
+          (activeContext?.role === 'STUDENT' && currentTab === 'portals') ||
+          currentTab === 'overview' ||
           currentTab === 'attendance' ||
           currentTab === 'lms' ||
           currentTab === 'cbt' ||
           currentTab === 'grading' ||
-          currentTab === 'timetables'
+          currentTab === 'timetables' ||
+          currentTab === 'canteen_wallet' ||
+          currentTab === 'library' ||
+          currentTab === 'analytics' ||
+          currentTab === 'accreditation' ||
+          currentTab === 'audit'
             ? 'bg-[#F4F6FD] dark:bg-[#0b0f17]'
             : ''
         } ${isSidebarCollapsed ? 'lg:pl-24' : 'lg:pl-72'}`}
       >
-        {currentTab!=='portals'&&currentTab!=='attendance'&&currentTab!=='lms'&&currentTab!=='cbt'&&currentTab!=='grading'&&currentTab!=='timetables'&&!(teachers.includes(activeContext?.role||'')&&currentTab==='overview')&&entitled('portals')&&!consumers.includes(activeContext?.role||'')&&planModules?.includes('M29')&&<div className="flex justify-end mb-2"><button className="text-xs border rounded-lg px-3 py-2" onClick={()=>{sessionStorage.setItem('edumora.ai.context',ALL_NAV_ITEMS.find(i=>i.id===currentTab)?.label||currentTab);setCurrentTab('portals');}}>Tanya Edumora AI tentang halaman ini</button></div>}
+        {currentTab!=='portals'&&currentTab!=='overview'&&currentTab!=='analytics'&&currentTab!=='accreditation'&&currentTab!=='audit'&&currentTab!=='attendance'&&currentTab!=='lms'&&currentTab!=='cbt'&&currentTab!=='grading'&&currentTab!=='timetables'&&entitled('portals')&&!consumers.includes(activeContext?.role||'')&&planModules?.includes('M29')&&<div className="flex justify-end mb-2"><button className="text-xs border rounded-lg px-3 py-2" onClick={()=>{sessionStorage.setItem('edumora.ai.context',ALL_NAV_ITEMS.find(i=>i.id===currentTab)?.label||currentTab);setCurrentTab('portals');}}>Tanya Edumora AI tentang halaman ini</button></div>}
         {dataErrors.length>0&&<div role="alert" className="mb-3 rounded-lg border border-amber-300 p-3 text-sm">Sebagian data tidak dapat dimuat: {dataErrors.join(", ")}. <button className="underline" onClick={()=>loadSchoolData(token,activeContext?.schoolId||null)}>Coba lagi</button></div>}
         <Suspense fallback={<p role="status" className="p-4 text-sm">Memuat halaman…</p>}>{planModules===null||loading ? (
           <div className="py-20 text-center">
@@ -1914,9 +1942,7 @@ export default function App() {
           <>
             {/* VIEW 1: OVERVIEW & DASHBOARD (MODERN ACADEMIC INSTITUTIONAL COCKPIT) */}
             {entitled(currentTab) && currentTab === 'overview' && (
-              <div className="space-y-6">
-                {activeContext?.schoolId&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','LIBRARIAN','CANTEEN_OPERATOR','FINANCE_OFFICER'].includes(activeContext.role)&&<DataTools key={activeContext.schoolId+activeContext.role} token={token} schoolId={activeContext.schoolId}/>}
-                {activeContext?.schoolId&&planModules?.includes('M28')&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<AnalyticsPanel key={activeContext.schoolId} token={token} schoolId={activeContext.schoolId}/>}
+              <div className="space-y-4">
                 {teachers.includes(activeContext?.role||'') ? (
                   <TeacherPortalPanel
                     token={token}
@@ -1934,169 +1960,53 @@ export default function App() {
                       setCurrentTab('portals');
                     }}
                   />
-                ) : <>
-                 {/* Academic Institution Masthead Banner */}
-                <div className="bg-white dark:bg-[#141c28] border border-[#e8e3d8] dark:border-slate-800 rounded-2xl p-6 shadow-xs relative overflow-hidden">
-                  <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/5 dark:bg-amber-400/5 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none" />
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
-                    <div className="flex items-start sm:items-center gap-4">
-                      <div className="w-14 h-14 rounded-2xl bg-indigo-950 dark:bg-indigo-900 border border-amber-400/40 text-amber-300 flex items-center justify-center font-serif text-2xl font-bold shadow-xs shrink-0">
-                        ED
-                      </div>
-                      <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h1 className="font-serif font-bold text-lg sm:text-xl text-stone-900 dark:text-slate-100 tracking-tight">
-                            {activeContext?.schoolName || 'Workspace sekolah'}
-                          </h1>
-                          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-semibold">
-                            {schoolOptions.find(s=>s.id===activeContext?.schoolId)?.level||'Jenjang belum tersedia'}
-                          </span>
-                          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-                            {demo?'Mode demo':'Workspace aktif'}
-                          </span>
-                        </div>
-                        <p className="text-xs text-stone-500 dark:text-slate-400 mt-1">
-                          NPSN: {schoolOptions.find(s=>s.id===activeContext?.schoolId)?.npsn||'—'} &bull; Naungan {activeContext?.tenantName || '—'}
-                        </p>
-                      </div>
-                    </div>
+                ) : (
+                  <>
+                    <PrincipalHomeDashboard
+                      userName={user?.name}
+                      role={activeContext?.role || 'SCHOOL_PRINCIPAL'}
+                      schoolName={activeContext?.schoolName || 'Sekolah'}
+                      schoolLevel={schoolOptions.find(s => s.id === activeContext?.schoolId)?.level}
+                      npsn={schoolOptions.find(s => s.id === activeContext?.schoolId)?.npsn}
+                      tenantName={activeContext?.tenantName}
+                      demo={demo}
+                      metrics={metrics}
+                      executive={executiveOverview}
+                      ppdbTotal={ppdbApplications.length}
+                      ppdbVerified={ppdbApplications.filter(a => a.status === 'VERIFIED').length}
+                      modulesCount={courseModules.length}
+                      assignmentsFallbackCount={assignments.length}
+                      examsFallbackCount={exams.length}
+                      announcementsFallback={announcements}
+                      websiteDomain={schoolWebsite?.domain}
+                      canAccessTab={t => entitled(t)}
+                      canUseAI={Boolean(entitled('portals') && planModules?.includes('M29'))}
+                      onNavigate={t => setCurrentTab(t)}
+                      onOpenMenu={() => setIsBottomSheetOpen(true)}
+                      onOpenAI={ctx => {
+                        sessionStorage.setItem('edumora.ai.context', ctx);
+                        setCurrentTab('portals');
+                      }}
+                    />
 
-                    <div className="flex items-center gap-2.5 self-start md:self-auto">
-                      <button
-                        disabled={!entitled('portals')} onClick={() => setCurrentTab('portals')}
-                        className="px-3.5 py-2 text-xs font-semibold text-indigo-950 dark:text-indigo-200 bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 border border-indigo-200 dark:border-indigo-800 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                        <span>Portal &amp; AI Merdeka</span>
-                      </button>
-                      <button
-                        disabled={!entitled('audit')} onClick={() => setCurrentTab('audit')}
-                        className="px-3.5 py-2 text-xs font-semibold text-stone-700 dark:text-slate-200 bg-[#f6f3eb] dark:bg-slate-800 hover:bg-stone-200/70 border border-[#e8e3d8] dark:border-slate-700 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5"
-                      >
-                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Audit UU PDP</span>
-                      </button>
+                    {/* Real School Analytics & Bulk Export Workbench preserved below */}
+                    <div className="max-w-5xl mx-auto space-y-4">
+                      {activeContext?.schoolId && planModules?.includes('M28') && ['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role) && (
+                        <AnalyticsPanel
+                          key={activeContext.schoolId}
+                          token={token}
+                          schoolId={activeContext.schoolId}
+                          schoolName={activeContext.schoolName || undefined}
+                          mode="embedded"
+                          onNavigate={t => setCurrentTab(t)}
+                        />
+                      )}
+                      {activeContext?.schoolId && ['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','LIBRARIAN','CANTEEN_OPERATOR','FINANCE_OFFICER'].includes(activeContext.role) && (
+                        <DataTools key={activeContext.schoolId + activeContext.role} token={token} schoolId={activeContext.schoolId} />
+                      )}
                     </div>
-                  </div>
-                </div>
-
-                {/* 4 Metric Ledger Cards */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div className="bg-white dark:bg-[#141c28] p-5 rounded-2xl border border-[#e8e3d8] dark:border-slate-800 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-600 transition-colors">
-                    <div className="text-xs font-mono font-semibold text-stone-500 dark:text-slate-400 uppercase tracking-wider flex items-center justify-between">
-                      <span>Siswa Terdaftar (SIS)</span>
-                      <Users className="w-4 h-4 text-indigo-900 dark:text-indigo-400" />
-                    </div>
-                    <div className="mt-3 flex items-baseline justify-between">
-                      <span className="text-3xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100 tabular-nums">
-                        {metrics?.activeStudents ?? '—'}
-                      </span>
-                      <span className="text-xs text-stone-400 font-mono">Siswa</span>
-                    </div>
-                    <div className="mt-2 text-xs text-stone-500 dark:text-slate-400 flex items-center gap-1">
-                      <span>Tersalurkan di {metrics?.classroomsCount ?? 0} rombel kelas</span>
-                    </div>
-                  </div>
-
-                  <div className="bg-white dark:bg-[#141c28] p-5 rounded-2xl border border-[#e8e3d8] dark:border-slate-800 shadow-xs hover:border-emerald-300 dark:hover:border-emerald-600 transition-colors">
-                    <div className="text-xs font-mono font-semibold text-stone-500 dark:text-slate-400 uppercase tracking-wider flex items-center justify-between">
-                      <span>Presensi Hari Ini</span>
-                      <CalendarCheck2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                    </div>
-                    <div className="mt-3 flex items-baseline justify-between">
-                      <span className="text-3xl font-serif font-bold tracking-tight text-emerald-700 dark:text-emerald-400 tabular-nums">
-                        {metrics?.attendanceCheckInsToday ?? '—'}
-                      </span>
-                      <span className="text-xs text-stone-400 font-mono">Check-in</span>
-                    </div>
-                    <div className="mt-2 text-xs text-stone-500 dark:text-slate-400">
-                      Catatan dari sesi hari ini
-                    </div>
-                  </div>
-
-                  <div className="bg-white dark:bg-[#141c28] p-5 rounded-2xl border border-[#e8e3d8] dark:border-slate-800 shadow-xs hover:border-amber-300 dark:hover:border-amber-600 transition-colors">
-                    <div className="text-xs font-mono font-semibold text-stone-500 dark:text-slate-400 uppercase tracking-wider flex items-center justify-between">
-                      <span>Penerimaan SPP Kas</span>
-                      <CreditCard className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                    </div>
-                    <div className="mt-3">
-                      <span className="text-2xl font-mono font-bold tracking-tight text-stone-900 dark:text-slate-100 tabular-nums block truncate">
-                        {metrics?formatIDR(metrics.totalPaidIDR):'—'}
-                      </span>
-                    </div>
-                    <div className="mt-2 text-xs text-stone-500 dark:text-slate-400 truncate">
-                      Dari total tagihan {formatIDR(metrics?.totalInvoicedIDR ?? 0)}
-                    </div>
-                  </div>
-
-                  <div className="bg-white dark:bg-[#141c28] p-5 rounded-2xl border border-[#e8e3d8] dark:border-slate-800 shadow-xs hover:border-indigo-300 dark:hover:border-indigo-600 transition-colors">
-                    <div className="text-xs font-mono font-semibold text-stone-500 dark:text-slate-400 uppercase tracking-wider flex items-center justify-between">
-                      <span>Pendaftar PPDB</span>
-                      <Sparkles className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
-                    </div>
-                    <div className="mt-3 flex items-baseline justify-between">
-                      <span className="text-3xl font-serif font-bold tracking-tight text-indigo-950 dark:text-indigo-300 tabular-nums">
-                        {ppdbApplications.length}
-                      </span>
-                      <span className="text-xs text-stone-400 font-mono">Calon</span>
-                    </div>
-                    <div className="mt-2 text-xs text-stone-500 dark:text-slate-400">
-                      {ppdbApplications.filter(a => a.status === 'VERIFIED').length} terverifikasi siap konversi
-                    </div>
-                  </div>
-                </div>
-
-                {/* Quick Navigation Strip (Editorial Cards) */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                  <button
-                    disabled={!entitled('lms')} onClick={() => setCurrentTab('lms')}
-                    className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
-                  >
-                    <div>
-                      <div className="text-[10px] font-mono font-bold text-indigo-900 dark:text-indigo-400 uppercase tracking-wider">LMS</div>
-                      <div className="text-sm font-bold text-stone-900 dark:text-slate-100 mt-1 group-hover:text-indigo-950 dark:group-hover:text-indigo-300">Modul &amp; Tugas</div>
-                      <div className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">{courseModules.length} Modul Terbit</div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-stone-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all mt-1" />
-                  </button>
-
-                  <button
-                    disabled={!entitled('cbt')} onClick={() => setCurrentTab('cbt')}
-                    className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
-                  >
-                    <div>
-                      <div className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">CBT</div>
-                      <div className="text-sm font-bold text-stone-900 dark:text-slate-100 mt-1 group-hover:text-emerald-700 dark:group-hover:text-emerald-300">Ujian &amp; Token</div>
-                      <div className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">{exams.length} Ujian Aktif</div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-stone-400 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all mt-1" />
-                  </button>
-
-                  <button
-                    disabled={!entitled('ppdb')} onClick={() => setCurrentTab('ppdb')}
-                    className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
-                  >
-                    <div>
-                      <div className="text-[10px] font-mono font-bold text-indigo-900 dark:text-indigo-400 uppercase tracking-wider">PPDB</div>
-                      <div className="text-sm font-bold text-stone-900 dark:text-slate-100 mt-1 group-hover:text-indigo-950 dark:group-hover:text-indigo-300">Admisi &amp; Konversi</div>
-                      <div className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">Konversi ke SIS langsung</div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-stone-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all mt-1" />
-                  </button>
-
-                  <button
-                    disabled={!entitled('website')} onClick={() => setCurrentTab('website')}
-                    className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
-                  >
-                    <div>
-                      <div className="text-[10px] font-mono font-bold text-amber-800 dark:text-amber-400 uppercase tracking-wider">Website</div>
-                      <div className="text-sm font-bold text-stone-900 dark:text-slate-100 mt-1 group-hover:text-amber-900 dark:group-hover:text-amber-300">CMS Publik</div>
-                      <div className="text-xs text-stone-500 dark:text-slate-400 mt-0.5 font-mono truncate max-w-[140px]">{schoolWebsite?.domain}</div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-stone-400 group-hover:text-amber-600 group-hover:translate-x-0.5 transition-all mt-1" />
-                  </button>
-                </div>
-              </>}
+                  </>
+                )}
               </div>
             )}
 
@@ -2470,124 +2380,38 @@ export default function App() {
               </div>
             )}
 
-            {/* VIEW: SIS SISWA (MODERN ACADEMIC DATA-DENSE TABLE & MOBILE CARDS) */}
+            {/* VIEW: BUKU INDUK SISWA */}
             {entitled(currentTab) && currentTab === 'students' && (
-              <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
-                      Buku Induk Siswa &bull; SIS
-                    </h1>
-                    <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
-                      Buku induk terpadu, nomor unik sekolah, dan status peserta didik berstandar Kemendikbudristek.
-                    </p>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <div className="relative">
-                      <Search className="w-3.5 h-3.5 text-stone-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        placeholder="Cari siswa atau NIS..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-lg text-stone-900 dark:text-slate-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-indigo-900/20"
-                      />
-                    </div>
-
-                    {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
-                      <button
-                        onClick={() => setShowAddStudentModal(true)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs transition-colors shrink-0 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Daftarkan Siswa</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <label className="block text-sm">Rombel<select className="ml-2 border rounded-lg p-2" value={classFilter} onChange={e=>setClassFilter(e.target.value)}><option value="">Semua kelas</option>{classroomOptions.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-                {/* Desktop View Table */}
-                <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-hidden shadow-xs hidden sm:block">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-[#fdfbf7] dark:bg-[#101721] border-b border-[#e8e3d8] dark:border-slate-800 text-stone-500 dark:text-slate-400 font-mono font-semibold uppercase tracking-wider text-[10px]">
-                        <th className="py-3 px-4">NIS</th>
-                        <th className="py-3 px-4">NISN</th>
-                        <th className="py-3 px-4">Nama Lengkap Siswa</th>
-                        <th className="py-3 px-4">Gender</th>
-                        <th className="py-3 px-4">Rombel Kelas</th>
-                        <th className="py-3 px-4">Status Akademik</th>
-                        {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
-                          <th className="py-3 px-4 text-right">Aksi</th>
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
-                      {students
-                        .filter(s => (!classFilter||s.classroomId===classFilter)&&(!searchQuery || s.fullName.toLowerCase().includes(searchQuery.toLowerCase()) || s.nis.includes(searchQuery)))
-                        .map(student => (
-                          <tr key={student.id} data-record-id={student.id} className="hover:bg-[#f6f3eb]/40 dark:hover:bg-slate-800/40 transition-colors">
-                            <td className="py-3 px-4 font-mono font-bold text-indigo-950 dark:text-indigo-400 tabular-nums">{student.nis}</td>
-                            <td className="py-3 px-4 font-mono text-stone-500 dark:text-slate-400 tabular-nums">{student.nisn || '-'}</td>
-                            <td className="py-3 px-4 font-semibold text-stone-900 dark:text-slate-100"><button className="underline underline-offset-2 text-left" onClick={()=>setDetailStudent(student)}>{student.fullName}</button></td>
-                            <td className="py-3 px-4">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                                student.gender === 'L' ? 'bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800' : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800'
-                              }`}>
-                                {student.gender === 'L' ? 'L (Laki-laki)' : 'P (Perempuan)'}
-                              </span>
-                            </td>
-                            <td className="py-3 px-4 text-stone-700 dark:text-slate-300 font-medium">{student.classroomName}</td>
-                            <td className="py-3 px-4">
-                              <span className="text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded text-[10px] font-mono font-bold border border-emerald-200 dark:border-emerald-800">
-                                {student.status}
-                              </span>
-                            </td>
-                            {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
-                              <td className="py-3 px-4 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingStudent(student)}
-                                  className="px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 rounded-lg cursor-pointer"
-                                >
-                                  Edit
-                                </button>
-                              </td>
-                            )}
-                          </tr>
-                        ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                {/* Mobile View Cards */}
-                <div className="sm:hidden space-y-2.5">
-                  {students
-                    .filter(s => (!classFilter||s.classroomId===classFilter)&&(!searchQuery || s.fullName.toLowerCase().includes(searchQuery.toLowerCase()) || s.nis.includes(searchQuery)))
-                    .map(student => (
-                      <div key={student.id} data-record-id={student.id} className="p-3.5 bg-white dark:bg-[#141c28] border border-[#e8e3d8] dark:border-slate-800 rounded-xl space-y-2 shadow-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono text-xs font-bold text-indigo-950 dark:text-indigo-400">{student.nis}</span>
-                          <span className="text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded text-[10px] font-mono font-bold border border-emerald-200 dark:border-emerald-800">
-                            {student.status}
-                          </span>
-                        </div>
-                        <button className="font-bold text-sm text-stone-900 dark:text-slate-100 text-left underline underline-offset-2" onClick={()=>setDetailStudent(student)}>{student.fullName}</button>
-                        <div className="flex items-center justify-between text-xs text-stone-500 dark:text-slate-400 pt-1 border-t border-[#e8e3d8]/60 dark:border-slate-800">
-                          <span>Kelas: <strong className="text-stone-800 dark:text-slate-200">{student.classroomName}</strong></span>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono text-[11px]">{student.gender === 'L' ? 'Laki-laki' : 'Perempuan'}</span>
-                            {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
-                              <button type="button" onClick={() => setEditingStudent(student)} className="px-2 py-0.5 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 rounded">Edit</button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              </div>
+              <StudentsView
+                token={token}
+                schoolId={activeContext?.schoolId || ''}
+                schoolName={activeContext?.schoolName || undefined}
+                role={activeContext?.role || ''}
+                roleLabel={roleLabels[activeContext?.role || ''] || activeContext?.role || ''}
+                students={students}
+                classrooms={classroomOptions}
+                canManage={
+                  ['YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'].includes(activeContext?.role || '') ||
+                  Boolean(demo && activeContext?.role === 'PLATFORM_SUPER_ADMIN')
+                }
+                canOpenAi={Boolean(entitled('portals') && !consumers.includes(activeContext?.role || '') && planModules?.includes('M29'))}
+                canAccessIntegrations={
+                  (['YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'].includes(activeContext?.role || '') ||
+                    Boolean(demo && activeContext?.role === 'PLATFORM_SUPER_ADMIN')) &&
+                  Boolean(planModules?.includes('M50'))
+                }
+                onAddStudent={() => setShowAddStudentModal(true)}
+                onEditStudent={student => setEditingStudent(student as StudentItem)}
+                onSelectStudent={student => setDetailStudent(student as StudentItem)}
+                onOpenAi={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
+                onRefresh={() => {
+                  if (token && activeContext?.schoolId) return loadSchoolData(token, activeContext.schoolId);
+                }}
+                notify={notify}
+              />
             )}
 
             {/* VIEW: JADWAL PELAJARAN & ANTI-BENTROK */}
@@ -2776,101 +2600,44 @@ export default function App() {
               </div>
             )}
 
-            {/* VIEW: AUDIT & ADVERSARIAL PENETRATION TEST */}
+            {/* VIEW: AUDIT & KEAMANAN */}
             {entitled(currentTab) && currentTab === 'audit' && (
-              <div className="space-y-6">
-                <div>
-                  <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                    Audit Log &amp; Uji Invarian Lintas Tenant
-                  </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Verifikasi defensif pencegahan kebocoran data lintas tenant dan log mutasi yang tidak dapat diubah (append-only).
-                  </p>
-                </div>
-
-                {demo&&activeContext?.role==='PLATFORM_SUPER_ADMIN'&&<div className="bg-white p-5 rounded-lg border border-slate-200 shadow-xs">
-                  <div className="flex items-center justify-between pb-4 border-b border-slate-200">
-                    <div>
-                      <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                        Pemeriksaan Invarian Otomatis (Penetration Test)
-                      </h2>
-                      <p className="text-xs text-slate-500 mt-0.5">
-                        Menguji penolakan akses lintas tenant A vs B, spoofing header, NIS ganda, bentrok jadwal, auto-score CBT, dan isolasi website.
-                      </p>
-                    </div>
-
-                    <button
-                      onClick={handleRunAdversarialTests}
-                      disabled={runningTests}
-                      className="px-4 py-2 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors shrink-0 disabled:opacity-50"
-                    >
-                      {runningTests ? 'Menjalankan Uji...' : 'Jalankan Uji Isolasi Sekarang'}
-                    </button>
-                  </div>
-
-                  {testResults && (
-                    <div className="mt-4 space-y-2">
-                      {testResults.map((t, idx) => (
-                        <div key={idx} className="p-3 rounded-lg border flex items-start gap-3 bg-slate-50 border-slate-200">
-                          {t.passed ? <CheckCircle2 className="w-4 h-4 text-emerald-600 mt-0.5 shrink-0" /> : <AlertTriangle className="w-4 h-4 text-rose-600 mt-0.5 shrink-0" />}
-                          <div>
-                            <div className="text-xs font-bold text-slate-900">{t.name}</div>
-                            <div className="text-xs text-slate-600 mt-0.5">{t.message}</div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>}
-
-                <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-xs">
-                  <div className="px-5 py-3 border-b border-slate-200">
-                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                      Buku Rekam Jejak Audit (Append-Only Audit Trail)
-                    </h2>
-                  </div>
-                  <div className="divide-y divide-slate-100 max-h-[400px] overflow-y-auto">
-                    {auditLogs.map(log => (
-                      <div key={log.id} className="p-4 text-xs hover:bg-slate-50 transition-colors">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-slate-900">{log.action}</span>
-                          <span className="text-slate-400 font-mono text-[11px]">
-                            {new Date(log.createdAt).toLocaleString('id-ID')}
-                          </span>
-                        </div>
-                        <div className="mt-1 text-slate-600 flex items-center gap-2">
-                          <span>Dilakukan oleh: <strong className="text-slate-800">{log.userName}</strong></span>
-                          <span>·</span>
-                          <span>Resource: <code className="bg-slate-100 px-1 py-0.5 rounded text-[11px] font-mono">{log.resource}:{log.id.slice(0, 8)}</code></span>
-                        </div>
-                        <div className="mt-1 text-[11px] text-slate-400 font-mono bg-slate-50 p-2 rounded border border-slate-100 overflow-x-auto">
-                          {JSON.stringify(log.details)}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
+              <AuditSecurityView
+                schoolName={activeContext?.schoolName || undefined}
+                userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
+                demo={demo}
+                auditLogs={auditLogs}
+                meta={auditMeta}
+                roleLabels={roleLabels}
+                canUseAI={Boolean(entitled('portals') && planModules?.includes('M29'))}
+                runningTests={runningTests}
+                testResults={testResults}
+                onRunAdversarialTests={handleRunAdversarialTests}
+                onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
+                onOpenWorkspaceSettings={() => setSaasOpen(true)}
+                onOpenAI={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
+                notify={notify}
+              />
             )}
 
-            {/* VIEW: CANTEEN & WALLET (M12, M13, M14) */}
-            {entitled(currentTab) && currentTab === 'canteen_wallet' && (
-              ['STUDENT','CANTEEN_OPERATOR'].includes(activeContext?.role||'') && activeContext?.schoolId ? (
-                <ServiceWorkspace key={token+':'+activeContext.schoolId+':canteen:'+activeContext.role} token={token} schoolId={activeContext.schoolId} role={activeContext.role} kind="canteen" modules={planModules||[]} demo={demo}/>
-              ) : !demo && activeContext?.schoolId && planModules?.includes('M13') && ['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role) ? (
-                <ServiceWorkspace key={token+':'+activeContext.schoolId+':canteen:admin'} token={token} schoolId={activeContext.schoolId} role="CANTEEN_OPERATOR" kind="canteen" modules={planModules||[]} demo={false}/>
-              ) : (
-                <CanteenWalletView planModules={planModules||[]} key={activeContext?.schoolId}
-                  token={token}
-                  schoolId={activeContext?.schoolId || ''}
-                  userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
-                  notify={notify}
-                  wallets={wallets}
-                  canteenItems={canteenItems}
-                  smartCards={smartCards}
-                  onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
-                />
-              )
+            {/* VIEW: CANTEEN & WALLET */}
+            {entitled(currentTab) && currentTab === 'canteen_wallet' && activeContext?.schoolId && (
+              <CanteenWalletView
+                key={`${token}:${activeContext.schoolId}:${activeContext.role}:${demo ? 'demo' : 'live'}`}
+                planModules={planModules || []}
+                demo={demo}
+                token={token}
+                schoolId={activeContext.schoolId}
+                userRole={activeContext.role || 'SCHOOL_PRINCIPAL'}
+                notify={notify}
+                wallets={wallets}
+                canteenItems={canteenItems}
+                smartCards={smartCards}
+                onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
+              />
             )}
 
             {/* VIEW: HR & PAYROLL (M16) */}
@@ -2888,11 +2655,14 @@ export default function App() {
               />
             )}
 
-            {/* VIEW: LIBRARY & ASSETS (M17, M18) */}
-            {entitled(currentTab) && currentTab === 'library' && (
-              ['STUDENT','LIBRARIAN'].includes(activeContext?.role||'') && activeContext?.schoolId ? <ServiceWorkspace key={token+':'+activeContext.schoolId+':library:'+activeContext.role} token={token} schoolId={activeContext.schoolId} role={activeContext.role} kind="library" modules={planModules||[]} demo={demo}/> : <LibraryAssetsView planModules={planModules||[]} key={activeContext?.schoolId}
+            {/* VIEW: LIBRARY & ASSETS */}
+            {entitled(currentTab) && currentTab === 'library' && activeContext?.schoolId && (
+              <LibraryAssetsView
+                key={`${token}:${activeContext.schoolId}:${activeContext.role}`}
+                planModules={planModules || []}
                 token={token}
-                schoolId={activeContext?.schoolId || ''}
+                schoolId={activeContext.schoolId}
+                userRole={activeContext.role || 'SCHOOL_PRINCIPAL'}
                 notify={notify}
                 books={libraryBooks}
                 assets={assetItems}
@@ -2919,10 +2689,10 @@ export default function App() {
             )}
 
             {entitled(currentTab)&&currentTab==='media'&&activeContext?.schoolId&&<MediaPanel token={token} schoolId={activeContext.schoolId}/>}
-            {entitled(currentTab)&&currentTab==='transport_move'&&activeContext?.schoolId&&<MoveWorkspace key={token+':'+activeContext.schoolId+':'+activeContext.role} token={token} schoolId={activeContext.schoolId}/>}
-            {/* VIEW: FACILITIES, LOGISTICS & BUDGET (M26, M42, M43, M44, M45) */}
-            {entitled(currentTab) && ['facilities','budget','accreditation'].includes(currentTab) && (
-              <FacilitiesBudgetView key={currentTab} section={currentTab==='budget'?'budget':currentTab==='accreditation'?'accreditation':undefined} planModules={planModules||[]}
+            {entitled(currentTab)&&currentTab==='transport_move'&&activeContext?.schoolId&&<MoveWorkspace key={token+':'+activeContext.schoolId+':'+activeContext.role} token={token} schoolId={activeContext.schoolId} tenantId={activeContext.tenantId} userId={user?.id} role={activeContext.role} onNotify={notify}/>}
+            {/* VIEW: FACILITIES, LOGISTICS & BUDGET */}
+            {entitled(currentTab) && ['facilities','budget'].includes(currentTab) && (
+              <FacilitiesBudgetView key={currentTab} section={currentTab==='budget'?'budget':undefined} planModules={planModules||[]}
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
@@ -2936,9 +2706,47 @@ export default function App() {
                 onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
               />
             )}
+            {entitled(currentTab) && currentTab === 'accreditation' && activeContext?.schoolId && (
+              <AccreditationView
+                key={activeContext.schoolId}
+                token={token}
+                schoolId={activeContext.schoolId}
+                schoolName={activeContext.schoolName || undefined}
+                schoolLevel={schoolOptions.find(s => s.id === activeContext.schoolId)?.level}
+                npsn={schoolOptions.find(s => s.id === activeContext.schoolId)?.npsn}
+                userRole={activeContext.role || 'SCHOOL_PRINCIPAL'}
+                accreditationStandards={accreditationStandards}
+                documents={documents}
+                canUseAI={Boolean(entitled('portals') && planModules?.includes('M29'))}
+                canOpenKnowledge={Boolean(entitled('knowledge'))}
+                notify={notify}
+                onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
+                onNavigate={t => setCurrentTab(t)}
+                onOpenAI={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
+              />
+            )}
 
             {entitled(currentTab)&&currentTab==='knowledge'&&activeContext?.schoolId&&<KnowledgePanel key={token+':'+activeContext.schoolId} token={token} schoolId={activeContext.schoolId}/>}
-            {currentTab==='analytics'&&activeContext?.schoolId&&<AnalyticsPanel token={token} schoolId={activeContext.schoolId}/>}
+            {currentTab==='analytics'&&activeContext?.schoolId&&(
+              <AnalyticsPanel
+                key={activeContext.schoolId}
+                token={token}
+                schoolId={activeContext.schoolId}
+                schoolName={activeContext.schoolName || undefined}
+                mode="full"
+                canUseAI={Boolean(entitled('portals') && planModules?.includes('M29'))}
+                canAccessAudit={Boolean(entitled('audit'))}
+                canAccessExport={['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','LIBRARIAN','CANTEEN_OPERATOR','FINANCE_OFFICER'].includes(activeContext.role)}
+                onNavigate={t => setCurrentTab(t)}
+                onOpenAI={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
+              />
+            )}
             {currentTab==='announcements'&&activeContext?.schoolId&&(
               <AnnouncementsView
                 token={token}
@@ -2949,14 +2757,18 @@ export default function App() {
                 notify={notify}
               />
             )}
-            {/* VIEW: STUDENT & PARENT PORTALS & AI ADVISOR (M21, M22, M29, M38, M47) */}
+            {/* VIEW: STUDENT & PARENT PORTALS & EDUMORA AI */}
             {entitled(currentTab) && currentTab === 'portals' && (
-              <StudentParentPortalView planModules={planModules||[]} demo={demo} onNavigate={setCurrentTab} key={token+':'+activeContext?.schoolId+':'+activeContext?.role}
+              <StudentParentPortalView planModules={planModules||[]} demo={demo} onNavigate={setCurrentTab} onOpenMenu={() => setIsBottomSheetOpen(true)} key={token+':'+activeContext?.schoolId+':'+activeContext?.role}
                 token={token}
                 userRole={activeContext?.role || 'HOMEROOM_TEACHER'}
+                roleLabel={roleLabels[activeContext?.role || ''] || activeContext?.role || ''}
                 userName={user?.name || ''}
                 userEmail={user?.email || ''}
                 schoolId={activeContext?.schoolId || ''}
+                schoolName={activeContext?.schoolName || undefined}
+                classrooms={classroomOptions}
+                subjects={subjects}
                 notify={notify}
                 onRefreshParent={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
               />
@@ -2965,7 +2777,7 @@ export default function App() {
         )}
       </Suspense></main>
 
-      {detailStudent&&entitled('students')&&currentTab==='students'&&<Suspense fallback={null}><StudentDetailDialog student={detailStudent} token={token} schoolId={activeContext?.schoolId||''} onClose={()=>setDetailStudent(null)} links={(['attendance','grading','finance'] as TabId[]).filter(t=>entitled(t)).map(t=>({id:t,label:ALL_NAV_ITEMS.find(i=>i.id===t)?.label||t,onClick:()=>{setDetailStudent(null);setCurrentTab(t);}}))}/></Suspense>}
+      {detailStudent&&entitled('students')&&currentTab==='students'&&<Suspense fallback={null}><StudentDetailDialog student={detailStudent} token={token} schoolId={activeContext?.schoolId||''} classrooms={classroomOptions} canManage={['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext?.role||'')||Boolean(demo&&activeContext?.role==='PLATFORM_SUPER_ADMIN')} canOpenAi={Boolean(entitled('portals')&&!consumers.includes(activeContext?.role||'')&&planModules?.includes('M29'))} onEdit={s=>setEditingStudent(s as StudentItem)} onOpenAi={ctx=>{sessionStorage.setItem('edumora.ai.context',ctx);setCurrentTab('portals');}} onMutated={()=>{if(token&&activeContext?.schoolId)return loadSchoolData(token,activeContext.schoolId);}} notify={notify} onClose={()=>setDetailStudent(null)} links={(['attendance','grading','finance'] as TabId[]).filter(t=>entitled(t)).map(t=>({id:t,label:ALL_NAV_ITEMS.find(i=>i.id===t)?.label||t,onClick:()=>{setDetailStudent(null);setCurrentTab(t);}}))}/></Suspense>}
       {editingStudent&&activeContext?.schoolId&&<Suspense fallback={null}><StudentEditModal student={editingStudent} classrooms={classroomOptions} token={token} schoolId={activeContext.schoolId} notify={notify} onClose={()=>setEditingStudent(null)} onSaved={()=>{setEditingStudent(null);if(token&&activeContext?.schoolId)loadSchoolData(token,activeContext.schoolId);}}/></Suspense>}
       {showNewInvoiceModal&&entitled('finance')&&<div role="dialog" aria-modal="true" aria-label="Terbitkan tagihan" className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 p-3"><form onSubmit={handleCreateInvoice} className="max-w-md w-full bg-white dark:bg-slate-900 rounded-xl border p-4 space-y-3"><h2 className="text-lg font-semibold">Terbitkan tagihan baru</h2><label className="block text-sm">Siswa<select className="block w-full border rounded-lg p-2" required value={newInvoiceForm.studentId} onChange={e=>setNewInvoiceForm(f=>({...f,studentId:e.target.value}))}><option value="">Pilih siswa</option>{students.filter(x=>x.status==='ACTIVE').map(x=><option key={x.id} value={x.id}>{x.fullName}</option>)}</select></label><label className="block text-sm">Judul<input className="block w-full border rounded-lg p-2" required value={newInvoiceForm.title} onChange={e=>setNewInvoiceForm(f=>({...f,title:e.target.value}))}/></label><label className="block text-sm">Nominal (Rp)<input className="block w-full border rounded-lg p-2" type="number" min="1" max="1000000000" required value={newInvoiceForm.amountDue||''} onChange={e=>setNewInvoiceForm(f=>({...f,amountDue:Number(e.target.value)}))}/></label><label className="block text-sm">Jatuh tempo<input className="block w-full border rounded-lg p-2" type="date" value={newInvoiceForm.dueDate} onChange={e=>setNewInvoiceForm(f=>({...f,dueDate:e.target.value}))}/></label><div className="flex gap-2 justify-end"><button type="button" className="border rounded-lg px-4 py-2" onClick={()=>setShowNewInvoiceModal(false)}>Batal</button><button className="bg-indigo-950 text-white rounded-lg px-4 py-2">Terbitkan</button></div></form></div>}
       {/* Modal: Tambah Jadwal Pelajaran (with Clash Detection Alert) */}
@@ -3125,9 +2937,10 @@ export default function App() {
 
       {/* Modal: Enroll Student */}
       {showAddStudentModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
-            <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">Daftarkan Siswa Baru (SIS)</h2>
+        <div role="dialog" aria-modal="true" aria-label="Tambah siswa baru" className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white dark:bg-[#141c28] rounded-t-3xl sm:rounded-3xl shadow-2xl max-w-md w-full p-5 sm:p-6 border border-violet-100 dark:border-slate-800 max-h-[88dvh] overflow-y-auto">
+            <div className="w-10 h-1 rounded-full bg-slate-200 dark:bg-slate-700 mx-auto mb-3 sm:hidden" />
+            <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-100">Tambah Siswa Baru</h2>
             <form onSubmit={handleEnrollStudent} className="mt-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>

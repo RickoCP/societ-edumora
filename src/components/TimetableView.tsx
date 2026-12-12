@@ -1081,27 +1081,91 @@ export default function TimetableView({
         </div>
       )}
 
-      {/* 2. Purple Hero Banner */}
-      <section className="relative overflow-hidden rounded-[22px] bg-gradient-to-br from-[#5B52EA] via-[#6C5DF2] to-[#8770FA] px-4 py-4 sm:px-6 sm:py-5 text-white shadow-[0_14px_30px_-14px_rgba(91,82,234,0.65)]">
+      {/* 2. Purple Hero Banner — Unified Compact Header on Mobile */}
+      <section className="relative overflow-hidden rounded-[22px] bg-gradient-to-br from-[#5B21B6] via-[#6D28D9] to-[#7C3AED] px-3.5 py-3.5 sm:px-6 sm:py-5 text-white shadow-[0_14px_30px_-14px_rgba(91,33,182,0.55)]">
         <div className="pointer-events-none absolute -top-10 right-16 h-32 w-32 rounded-full bg-white/10 blur-2xl" />
-        <div className="pointer-events-none absolute -bottom-10 left-8 h-24 w-24 rounded-full bg-indigo-300/20 blur-xl" />
+        <div className="pointer-events-none absolute -bottom-10 left-8 h-24 w-24 rounded-full bg-violet-300/20 blur-xl" />
         <div className="relative z-10 flex items-center justify-between gap-3">
           <div className="min-w-0 max-w-lg">
-            <h1 className="font-sans text-[18px] sm:text-2xl font-extrabold tracking-tight leading-snug text-white">
-              Jadwal Pelajaran &amp; Anti-Bentrok
+            <div className="flex flex-wrap items-center gap-1.5 mb-1">
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10.5px] font-bold text-white backdrop-blur-xs">
+                <span>{primaryClassLabel}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setViewMode('conflicts')}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-bold cursor-pointer ${
+                  clashFindings.length === 0
+                    ? 'bg-emerald-400/25 text-emerald-100'
+                    : 'bg-rose-500/85 text-white'
+                }`}
+              >
+                {clashFindings.length === 0 ? (
+                  <>
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    <span>Bebas Bentrok</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                    <span>{clashFindings.length} Bentrok</span>
+                  </>
+                )}
+              </button>
+            </div>
+            <h1 className="font-sans text-[17px] sm:text-2xl font-extrabold tracking-tight leading-snug text-white">
+              Jadwal Pelajaran
             </h1>
-            <p className="mt-1 text-[12px] sm:text-[13px] leading-relaxed text-indigo-100/95">
-              Kelola jadwal mengajar, pantau beban kelas, dan pastikan tidak ada jadwal yang bentrok.
+            <p className="mt-0.5 hidden sm:block text-[13px] leading-relaxed text-violet-100/95">
+              Kelola jadwal mengajar, pantau beban kelas, dan pastikan seluruh sesi bebas bentrok.
             </p>
+            {/* Mobile Compact Action Row inside Hero */}
+            <div className="mt-2.5 flex items-center gap-1.5 sm:hidden">
+              <button
+                type="button"
+                onClick={() => setShowFilters(v => !v)}
+                className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                  showFilters || activeFilterCount > 0
+                    ? 'bg-white text-[#5B21B6]'
+                    : 'bg-white/15 text-white hover:bg-white/25'
+                }`}
+              >
+                <Filter className="w-3.5 h-3.5" />
+                <span>Filter</span>
+                {activeFilterCount > 0 && (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#5B21B6] px-1 text-[10px] font-bold text-white">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => jumpPeriod('week')}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-white/15 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-white/25 cursor-pointer"
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>Minggu ini</span>
+              </button>
+              {canManage && (
+                <button
+                  type="button"
+                  onClick={openAddModal}
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-white px-2.5 py-1 text-[11px] font-extrabold text-[#5B21B6] shadow-xs cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Tambah</span>
+                </button>
+              )}
+            </div>
           </div>
-          <div className="shrink-0 hidden min-[360px]:block">
-            <TimetableBannerArt className="w-28 h-20 sm:w-44 sm:h-28 drop-shadow-md" />
+          <div className="shrink-0 hidden min-[370px]:block">
+            <TimetableBannerArt className="w-24 h-18 sm:w-44 sm:h-28 drop-shadow-md" />
           </div>
         </div>
       </section>
 
-      {/* 3. Teacher / Identity & Period Quick Strip */}
-      <section className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#141c28] px-3.5 py-2.5 shadow-xs">
+      {/* 3. Teacher / Identity & Period Quick Strip (Tablet & Desktop; Mobile controls live inside Hero) */}
+      <section className="hidden sm:flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#141c28] px-3.5 py-2.5 shadow-xs">
         <div className="flex items-center gap-2.5 min-w-0">
           <TeacherAvatarArt className="w-9 h-9 shrink-0 rounded-full ring-2 ring-indigo-100 dark:ring-indigo-900/60" />
           <div className="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -1231,14 +1295,14 @@ export default function TimetableView({
         </section>
       )}
 
-      {/* 5. 4-Tab View Switcher (Mingguan | Harian | Bulanan | Cek Bentrok) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-2xl border border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#141c28] p-1.5 shadow-xs">
+      {/* 5. Compact Single-Row 4-Tab View Switcher (Mingguan | Harian | Bulanan | Bentrok) */}
+      <div className="grid grid-cols-4 gap-1 rounded-2xl border border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#141c28] p-1 shadow-xs">
         {([
-          ['weekly', 'Mingguan', Calendar],
-          ['daily', 'Harian', Clock],
-          ['monthly', 'Bulanan', Layers],
-          ['conflicts', 'Cek Bentrok', ShieldCheck],
-        ] as const).map(([mode, label, Icon]) => {
+          ['weekly', 'Mingguan', 'Minggu', Calendar],
+          ['daily', 'Harian', 'Harian', Clock],
+          ['monthly', 'Bulanan', 'Bulan', Layers],
+          ['conflicts', 'Cek Bentrok', 'Bentrok', ShieldCheck],
+        ] as const).map(([mode, label, shortLabel, Icon]) => {
           const active = viewMode === mode;
           return (
             <button
@@ -1248,14 +1312,15 @@ export default function TimetableView({
                 setViewMode(mode);
                 setPeriodOffset(0);
               }}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-[11.5px] sm:text-xs font-bold transition-all cursor-pointer ${
+              className={`inline-flex min-h-[38px] items-center justify-center gap-1 rounded-xl px-1.5 sm:px-2.5 py-1.5 text-[11px] sm:text-xs font-bold transition-all cursor-pointer ${
                 active
-                  ? 'bg-gradient-to-r from-[#5B52EA] to-[#7D66F6] text-white shadow-xs'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-indigo-50/70 dark:hover:bg-slate-800/70'
+                  ? 'bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-violet-50/70 dark:hover:bg-slate-800/70'
               }`}
             >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{label}</span>
+              <Icon className="w-3.5 h-3.5 shrink-0 hidden min-[360px]:inline" />
+              <span className="sm:hidden truncate">{shortLabel}</span>
+              <span className="hidden sm:inline truncate">{label}</span>
               {mode === 'conflicts' && clashFindings.length > 0 && (
                 <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
                   {clashFindings.length}
@@ -1334,15 +1399,15 @@ export default function TimetableView({
               )}
             </div>
 
-            {/* WEEKLY VIEW: 6-Day Pill Selector */}
+            {/* WEEKLY VIEW: Compact 6-Day Date Strip */}
             {viewMode === 'weekly' && (
-              <div className="grid grid-cols-6 gap-1 sm:gap-1.5 mb-3.5">
+              <div className="grid grid-cols-6 gap-1 sm:gap-1.5 mb-3">
                 {weekDates.map(iso => {
                   const wd = weekdayFromIso(iso);
                   const dObj = new Date(`${iso}T12:00:00`);
                   const dayNum = dObj.getDate();
-                  const monthShort = dObj.toLocaleDateString('id-ID', { month: 'short' });
                   const active = iso === selectedDateIso;
+                  const isToday = iso === todayIso;
                   const dayCount = slotsForDate(iso).length;
                   const hasHoliday = holidaysForDate(iso).length > 0;
                   return (
@@ -1350,29 +1415,29 @@ export default function TimetableView({
                       key={iso}
                       type="button"
                       onClick={() => setSelectedDateIso(iso)}
-                      className={`flex flex-col items-center justify-center rounded-xl py-2 px-1 transition-all cursor-pointer border ${
+                      className={`flex min-h-[54px] flex-col items-center justify-center rounded-2xl py-1.5 px-0.5 transition-all cursor-pointer border ${
                         active
-                          ? 'bg-gradient-to-b from-[#5B52EA] to-[#7D66F6] text-white border-transparent shadow-sm'
-                          : 'bg-[#F8F9FF] dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 border-indigo-100/70 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700'
+                          ? 'bg-gradient-to-b from-[#5B21B6] to-[#7C3AED] text-white border-transparent shadow-sm'
+                          : isToday
+                            ? 'bg-[#F5F3FF] dark:bg-violet-950/50 text-[#4C1D95] dark:text-violet-200 border-violet-300 dark:border-violet-700'
+                            : 'bg-[#FAF9FF] dark:bg-slate-900/70 text-slate-700 dark:text-slate-200 border-violet-100/80 dark:border-slate-800 hover:border-violet-300 dark:hover:border-violet-700'
                       }`}
                     >
-                      <span className={`text-[10.5px] font-bold ${active ? 'text-white' : 'text-slate-800 dark:text-slate-200'}`}>
+                      <span className={`text-[10px] font-semibold uppercase ${active ? 'text-violet-100' : 'text-slate-500 dark:text-slate-400'}`}>
                         {DAY_SHORT[wd] || wd.slice(0, 3)}
                       </span>
-                      <span className={`text-[10px] tabular-nums mt-0.5 ${active ? 'text-indigo-100' : 'text-slate-500 dark:text-slate-400'}`}>
-                        {dayNum} {monthShort}
+                      <span className={`text-[14px] font-extrabold tabular-nums leading-tight mt-0.5 ${active ? 'text-white' : 'text-slate-900 dark:text-white'}`}>
+                        {dayNum}
                       </span>
-                      <span
-                        className={`mt-1 h-1.5 w-1.5 rounded-full ${
-                          hasHoliday
-                            ? 'bg-amber-400'
-                            : dayCount > 0
-                              ? active
-                                ? 'bg-white'
-                                : 'bg-[#6C5DF2]/70'
-                              : 'bg-transparent'
-                        }`}
-                      />
+                      <span className={`mt-0.5 text-[9.5px] font-bold tabular-nums leading-none ${
+                        hasHoliday
+                          ? active ? 'text-amber-200' : 'text-amber-600'
+                          : dayCount > 0
+                            ? active ? 'text-violet-100' : 'text-[#6D28D9] dark:text-violet-300'
+                            : 'text-transparent'
+                      }`}>
+                        {hasHoliday ? 'Libur' : `${dayCount} sesi`}
+                      </span>
                     </button>
                   );
                 })}
@@ -1519,61 +1584,66 @@ export default function TimetableView({
                               setMobileDetailOpen(true);
                             }
                           }}
-                          className={`w-full text-left flex items-center gap-2.5 sm:gap-3 rounded-2xl border px-2.5 py-2.5 sm:px-3 sm:py-3 transition-all cursor-pointer ${
+                          className={`w-full text-left flex items-center gap-2.5 sm:gap-3 rounded-2xl border px-3 py-2.5 sm:px-3.5 sm:py-3 transition-all cursor-pointer ${
                             isSelected
-                              ? 'border-[#6C5DF2] bg-[#F5F3FF]/90 dark:bg-indigo-950/45 shadow-[0_6px_18px_-12px_rgba(91,82,234,0.5)]'
-                              : 'border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900/55 hover:border-indigo-200 dark:hover:border-indigo-800/80 hover:bg-[#FAF9FF] dark:hover:bg-slate-800/60'
+                              ? 'border-[#6D28D9] bg-[#F5F3FF]/95 dark:bg-violet-950/45 shadow-[0_8px_20px_-14px_rgba(91,33,182,0.5)]'
+                              : 'border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900/60 hover:border-violet-200 dark:hover:border-violet-800/80 hover:bg-[#FAF9FF] dark:hover:bg-slate-800/60'
                           }`}
                         >
-                          {/* Time & Duration column */}
-                          <div className="w-[62px] sm:w-[70px] shrink-0 text-left tabular-nums leading-tight">
-                            <div className="text-[11.5px] sm:text-xs font-extrabold text-slate-800 dark:text-slate-100">
-                              {slot.startTime}
-                            </div>
-                            <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                              – {slot.endTime}
-                            </div>
-                            <div className="text-[10px] font-medium text-slate-400 dark:text-slate-500 mt-0.5">
-                              ({mins} m)
+                          {/* Subject Icon Tile with compact time badge underneath on mobile */}
+                          <div className="flex flex-col items-center gap-1 shrink-0">
+                            <div
+                              className={`flex h-10 w-10 items-center justify-center rounded-xl ring-1 ${vis.bg} ${vis.text} ${vis.ring}`}
+                            >
+                              <SubjectIcon className="w-5 h-5" />
                             </div>
                           </div>
 
-                          {/* Subject Icon Tile */}
-                          <div
-                            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ${vis.bg} ${vis.text} ${vis.ring}`}
-                          >
-                            <SubjectIcon className="w-5 h-5" />
-                          </div>
-
-                          {/* Subject Title + Class & Room */}
+                          {/* Complete Lesson Info — Compact & Information-Dense */}
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <span className="font-sans text-[13px] sm:text-[13.5px] font-bold text-slate-900 dark:text-white truncate">
-                                {slot.subjectName || 'Mata Pelajaran'}
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-extrabold tabular-nums text-[#5B21B6] dark:text-violet-300">
+                                <Clock className="w-3 h-3 shrink-0" />
+                                <span>{slot.startTime}–{slot.endTime}</span>
+                                <span className="font-semibold text-slate-400 dark:text-slate-500">· {mins}m</span>
                               </span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {live && (
+                                  <span className="inline-flex items-center rounded-full bg-gradient-to-r from-[#5B21B6] to-[#7C3AED] px-2 py-0.5 text-[10px] font-bold text-white">
+                                    Sekarang
+                                  </span>
+                                )}
+                                {!live && slot.changed && (
+                                  <span className="inline-flex items-center rounded-full bg-amber-100 dark:bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
+                                    Diubah
+                                  </span>
+                                )}
+                              </div>
                             </div>
-                            <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                              {slot.classroomName || 'Kelas'} • {slot.roomName}
+
+                            <div className="mt-0.5 font-sans text-[13.5px] font-extrabold text-slate-900 dark:text-white truncate">
+                              {slot.subjectName || 'Mata Pelajaran'}
                             </div>
-                            <div className="text-[10.5px] text-slate-400 dark:text-slate-500 truncate sm:hidden">
-                              {slot.teacherName}
+
+                            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                              <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-300">
+                                <Users className="w-3 h-3 text-[#7C3AED] dark:text-violet-400 shrink-0" />
+                                <span>{slot.classroomName || 'Kelas'}</span>
+                              </span>
+                              <span className="inline-flex items-center gap-1 truncate">
+                                <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="truncate">{slot.roomName}</span>
+                              </span>
+                              {slot.teacherName && (
+                                <span className="inline-flex items-center gap-1 truncate">
+                                  <GraduationCap className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <span className="truncate">{slot.teacherName}</span>
+                                </span>
+                              )}
                             </div>
                           </div>
 
-                          {/* Live / Changed Badge + Chevron */}
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            {live && (
-                              <span className="inline-flex items-center rounded-full bg-gradient-to-r from-[#5B52EA] to-[#7D66F6] px-2.5 py-0.5 text-[10.5px] font-bold text-white shadow-xs">
-                                Sekarang
-                              </span>
-                            )}
-                            {!live && slot.changed && (
-                              <span className="inline-flex items-center rounded-full bg-amber-100 dark:bg-amber-900/60 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-200">
-                                Diubah
-                              </span>
-                            )}
-                            <ChevronRight className="w-4 h-4 text-slate-400 dark:text-slate-500" />
-                          </div>
+                          <ChevronRight className="w-4 h-4 shrink-0 text-slate-400 dark:text-slate-500" />
                         </button>
                       );
                     })}
@@ -1947,8 +2017,47 @@ export default function TimetableView({
             )}
           </section>
 
-          {/* B. Kalender Jadwal & Sinkronisasi Card */}
-          <section className="rounded-[20px] border border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#141c28] p-4 shadow-xs">
+          {/* Mobile Compact Quick-Tools Bar (< md) — Replaces bulky stacked cards */}
+          <section className="md:hidden rounded-2xl border border-violet-100/90 dark:border-slate-800 bg-white dark:bg-[#141c28] p-2.5 shadow-xs">
+            <div className="grid grid-cols-4 gap-1.5">
+              <button
+                type="button"
+                onClick={canManage ? openAddModal : () => void handleCopyScheduleSummary()}
+                className="flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-xl bg-[#F5F3FF] dark:bg-violet-950/45 px-1.5 py-2 text-center text-[10.5px] font-bold text-[#4C1D95] dark:text-violet-200 cursor-pointer"
+              >
+                {canManage ? <Plus className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+                <span>{canManage ? 'Tambah' : 'Salin'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadPdfHtml}
+                className="flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-xl bg-slate-50 dark:bg-slate-900 px-1.5 py-2 text-center text-[10.5px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                <Download className="w-4 h-4 text-[#5B21B6] dark:text-violet-400" />
+                <span>Unduh PDF</span>
+              </button>
+              <button
+                type="button"
+                disabled={busyExport}
+                onClick={() => void handleDownloadIcs()}
+                className="flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-xl bg-slate-50 dark:bg-slate-900 px-1.5 py-2 text-center text-[10.5px] font-bold text-slate-700 dark:text-slate-200 disabled:opacity-60 cursor-pointer"
+              >
+                <RefreshCw className={`w-4 h-4 text-[#5B21B6] dark:text-violet-400 ${busyExport ? 'animate-spin' : ''}`} />
+                <span>Kalender</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadCsv}
+                className="flex min-h-[54px] flex-col items-center justify-center gap-1 rounded-xl bg-slate-50 dark:bg-slate-900 px-1.5 py-2 text-center text-[10.5px] font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+              >
+                <FileText className="w-4 h-4 text-[#5B21B6] dark:text-violet-400" />
+                <span>Ekspor CSV</span>
+              </button>
+            </div>
+          </section>
+
+          {/* B. Kalender Jadwal & Sinkronisasi Card (Tablet & Desktop) */}
+          <section className="hidden md:block rounded-[20px] border border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#141c28] p-4 shadow-xs">
             <div className="flex items-center justify-between gap-2 mb-1.5">
               <div className="flex items-center gap-2">
                 <Calendar className="w-4 h-4 text-[#5B52EA] dark:text-indigo-400" />
@@ -1991,8 +2100,8 @@ export default function TimetableView({
             </div>
           </section>
 
-          {/* C. Aksi Cepat 2x2 Grid (Role-Gated) */}
-          <section className="rounded-[20px] border border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#141c28] p-4 shadow-xs">
+          {/* C. Aksi Cepat 2x2 Grid (Tablet & Desktop, Role-Gated) */}
+          <section className="hidden md:block rounded-[20px] border border-indigo-100/80 dark:border-slate-800 bg-white dark:bg-[#141c28] p-4 shadow-xs">
             <div className="flex items-center justify-between gap-2 mb-3">
               <div className="flex items-center gap-2">
                 <Zap className="w-4 h-4 text-[#5B52EA] dark:text-indigo-400" />

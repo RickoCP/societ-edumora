@@ -5,7 +5,7 @@ async function login(page:Page,email:string){
  await page.locator('input[name=email]').first().fill(email);
  await page.locator('input[name=password]').first().fill('password123');
  await page.getByRole('button',{name:'Masuk',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Masuk ke workspace'})).not.toBeVisible();
+ await expect(page.getByRole('heading',{name:'Masuk ke Edumora'})).not.toBeVisible();
 }
 test('Edumora Move admin setup and mobile guardian check-in workflow',async({browser})=>{
  const admin=await browser.newPage({baseURL:'http://127.0.0.1:31699',viewport:{width:1440,height:900}});

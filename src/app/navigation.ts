@@ -68,7 +68,7 @@ const segments:Record<TabId,string[]> = {
   lms:['lms','classrooms','subjects'], cbt:['cbt','students','classrooms'], grading:['assessments','grades','report-cards','students','subjects','classrooms'],
   finance:['invoices','students'], canteen_wallet:['wallets','canteen','smart-cards'], hr_payroll:['hr'], library:['library','assets'],
   counseling_safety:['counseling','health','emergency','wellbeing','inclusive'], facilities:['facilities','transport','documents'],
-  transport_move:[], budget:['budget'], accreditation:['accreditation'], website:['website'], ppdb:['admissions','classrooms'], portals:['announcements'], modules:[], audit:['audit-logs'], events:[], announcements:['announcements'], analytics:[], knowledge:[], media:[]
+  transport_move:[], budget:['budget'], accreditation:['accreditation'], website:['website'], ppdb:['admissions','classrooms'], portals:['announcements','classrooms','subjects'], modules:[], audit:['audit-logs'], events:[], announcements:['announcements'], analytics:[], knowledge:[], media:[]
 };
 const segmentModules:Record<string,string>={overview:'M04',classrooms:'M04',subjects:'M04',students:'M05',timetables:'M06',attendance:'M07',assessments:'M08',grades:'M08','report-cards':'M08',lms:'M09',cbt:'M10',invoices:'M11',wallets:'M12',canteen:'M13','smart-cards':'M14',admissions:'M15',hr:'M16',library:'M17',assets:'M18',counseling:'M19',announcements:'M20',website:'M24',transport:'M26',health:'M27',emergency:'M35',wellbeing:'M36',inclusive:'M37',facilities:'M42',accreditation:'M43',budget:'M44',documents:'M45','audit-logs':'M46'};
 export function shouldRead(tab:TabId, segment:string, role:string, modules:string[]|null,demo=false){

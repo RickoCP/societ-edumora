@@ -135,7 +135,7 @@ export function AnnouncementsBroadcastPanel({
     <section className="space-y-6">
       <div>
         <h1 className="font-serif text-xl font-bold text-stone-900 dark:text-slate-100">
-          Pusat Pengumuman &amp; Siaran Sekolah (M20)
+          Pusat Pengumuman &amp; Siaran Sekolah
         </h1>
         <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
           Kelola pengumuman resmi sekolah dan siaran pesan terarah ke wali murid, guru, dan siswa.
@@ -479,7 +479,7 @@ export function LmsManagementPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-white">
-            Learning Management System &bull; LMS (M09)
+            Learning Management System &bull; LMS
           </h1>
           <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
             Distribusi materi ajar digital, penugasan kelas, pengumpulan tugas siswa, dan penilaian guru.
@@ -800,9 +800,10 @@ export function StudentEditModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
-        <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">Edit Data Siswa (SIS)</h2>
+    <div role="dialog" aria-modal="true" aria-label="Edit biodata siswa" className="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4">
+      <div className="bg-white dark:bg-[#141c28] rounded-t-3xl sm:rounded-3xl shadow-2xl max-w-md w-full p-5 sm:p-6 border border-violet-100 dark:border-slate-800 max-h-[88dvh] overflow-y-auto">
+        <div className="w-10 h-1 rounded-full bg-slate-200 dark:bg-slate-700 mx-auto mb-3 sm:hidden" />
+        <h2 className="text-base font-extrabold text-slate-900 dark:text-slate-100">Edit Biodata Siswa</h2>
         <form onSubmit={handleSave} className="mt-4 space-y-3">
           <div>
             <label className="block text-xs font-semibold mb-1">Nama Lengkap *</label>

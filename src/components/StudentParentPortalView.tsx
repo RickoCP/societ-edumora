@@ -18,37 +18,45 @@ import {
   ShieldCheck,
   Users
 } from 'lucide-react';
-import { StudentParentPortalHeroEngraving } from './GoldEngravings.tsx';
-import { StudentTemanBelajarView } from './StudentPortalViews.tsx';
 import ParentHomeDashboard from './ParentHomeDashboard.tsx';
+import StudentHomeDashboard from './StudentHomeDashboard.tsx';
+import EdumoraAiWorkspace from './EdumoraAiWorkspace.tsx';
 
 interface StudentParentPortalProps {
   planModules: string[];
   demo?: boolean;
   onNavigate?: (tab: import('../app/navigation.ts').TabId)=>void;
+  onOpenMenu?: () => void;
   token: string;
   userRole: string;
+  roleLabel?: string;
   userName: string;
   userEmail: string;
   schoolId: string;
+  schoolName?: string;
+  classrooms?: Array<{ id: string; name: string; gradeLevel?: string | number }>;
+  subjects?: Array<{ id: string; name: string; code?: string }>;
   notify: (msg: string, type?: 'success' | 'error') => void;
   onRefreshParent?: () => void;
 }
 
 export default function StudentParentPortalView({
-  planModules, demo=false, onNavigate, token,
+  planModules, demo=false, onNavigate, onOpenMenu, token,
   userRole,
+  roleLabel,
   userName,
   userEmail,
   schoolId,
+  schoolName,
+  classrooms = [],
+  subjects = [],
   notify,
   onRefreshParent,
 }: StudentParentPortalProps) {
   const activeTab=userRole==='STUDENT'?'student_view':userRole==='PARENT_GUARDIAN'?'parent_view':'ai_advisor';
   const [childId,setChildId]=useState('');
   const [portalError,setPortalError]=useState('');
-  const [showPractice,setShowPractice]=useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(activeTab !== 'ai_advisor');
 
   // Student Portal State
   const [studentData, setStudentData] = useState<any>(null);
@@ -58,27 +66,17 @@ export default function StudentParentPortalView({
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
   const [customLimit, setCustomLimit] = useState<number>(25000);
 
-  // AI Pedagogical Advisor State (M29, M47)
-  const [aiSubject, setAiSubject] = useState('Matematika');
-  const [aiGrade, setAiGrade] = useState('5');
-  const [aiNeed, setAiNeed] = useState('Diferensiasi murid yang kesulitan memahami konsep pembilang dan penyebut');
-  const [aiPrompt, setAiPrompt] = useState(()=>{const context=sessionStorage.getItem('edumora.ai.context');sessionStorage.removeItem('edumora.ai.context');return context?'Bagaimana panduan penggunaan fitur '+context+' dan praktik terbaiknya?':'Bagaimana rancangan aktivitas kelompok dan rubrik asesmen formatif yang tepat?';});
-  const [aiGenerating, setAiGenerating] = useState(false);
-  const [aiMode,setAiMode]=useState('');
-  const [aiSources,setAiSources]=useState<{id:string;title:string}[]>([]);
-  const [aiResult, setAiResult] = useState<string | null>(null);
-
   // Parent Conference Booking State
-  const [conferenceTopic, setConferenceTopic] = useState('Evaluasi perkembangan belajar matematika dan persiapan ujian tengah semester');
+  const [conferenceTopic] = useState('Evaluasi perkembangan belajar matematika dan persiapan ujian tengah semester');
   const [bookingId, setBookingId] = useState<string | null>(null);
 
   useEffect(() => {void loadPortalData();}, [token,userRole,schoolId]);
 
   const loadPortalData = async () => {
+    const path=activeTab==='student_view'?'/api/v1/student-portal/me':activeTab==='parent_view'?'/api/v1/parent-portal/my-children':'';
+    if(!path){setLoading(false);return;}
     setLoading(true);setPortalError('');
     try {
-      const path=activeTab==='student_view'?'/api/v1/student-portal/me':activeTab==='parent_view'?'/api/v1/parent-portal/my-children':'';
-      if(!path)return;
       const res=await fetch(path,{headers:{Authorization:'Bearer '+token}});
       const body=await res.json();
       if(!res.ok)throw Error(body.error?.message||'Portal tidak dapat dimuat');
@@ -171,78 +169,12 @@ export default function StudentParentPortalView({
     }
   };
 
-  const handleGenerateAiAdvice = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setAiGenerating(true);
-    setAiResult(null);
-
-    try {
-      const res = await fetch('/api/v1/ai/generate-pedagogical-advice', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          subject: aiSubject,
-          gradeLevel: Number(aiGrade),
-          studentNeeds: aiNeed,
-          prompt: aiPrompt,
-        }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setAiResult(data.data.advice);setAiMode(data.data.sourceMode+' · '+(data.data.retrievalMode||'LEXICAL'));setAiSources(data.data.sources||[]);
-        notify('Rekomendasi pedagogis AI berhasil dibuat!');
-      } else {
-        notify(data.error?.message || 'Gagal menghasilkan saran AI', 'error');
-      }
-    } catch {
-      notify('Koneksi ke AI engine gagal', 'error');
-    } finally {
-      setAiGenerating(false);
-    }
-  };
-
   const formatIDR = (val: number) => {
     return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(val);
   };
 
   return (
     <div className="space-y-4">
-      {/* 1. Academic Institution Masthead Banner (Student & AI Advisor views only; Parent uses Modern Compact Hero) */}
-      {activeTab !== 'parent_view' && (
-        <div className="bg-[#19183F] dark:bg-[#12112E] border border-[#B48228] text-white rounded-2xl p-3 sm:p-4 relative overflow-hidden shadow-academic-lg">
-          <div className="absolute top-0 right-1/4 w-80 h-80 bg-[#B48228]/10 rounded-full blur-3xl pointer-events-none" />
-
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 relative z-10">
-            <div className="space-y-1.5 max-w-xl">
-              <div className="flex items-center gap-2">
-                <span className="w-1.5 h-6 bg-[#B48228] rounded-full inline-block" />
-                <h1 className="text-xl sm:text-2xl font-serif font-bold text-white tracking-tight">
-                  {activeTab==='student_view'?'Beranda siswa':'Edumora AI'}
-                </h1>
-              </div>
-              <p className="text-xs sm:text-sm font-serif italic text-[#E5DFD5] pl-3.5">
-                {activeTab==='student_view'?'Jadwal, tugas, dan perkembangan belajarmu.':'Asisten pedagogis untuk mendukung pekerjaan guru.'}
-              </p>
-              <div className="flex items-center gap-2 pt-2 pl-3.5">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-[#B48228]/20 text-[#DFBF73] border border-[#B48228]/40">
-                  Terhubung: {userRole}
-                </span>
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-white/10 text-stone-200 border border-white/20">
-                  {userName}
-                </span>
-              </div>
-            </div>
-
-            <div className="hidden lg:flex w-36 h-16 shrink-0 items-center justify-center">
-              <StudentParentPortalHeroEngraving className="w-full h-full max-h-32 object-contain" />
-            </div>
-          </div>
-        </div>
-      )}
-
       {portalError&&<p role="alert" className="rounded-lg border border-red-300 p-3 text-sm">{portalError} <button className="underline" onClick={loadPortalData}>Coba lagi</button></p>}
       {loading ? (
         <div className="py-16 text-center">
@@ -270,126 +202,33 @@ export default function StudentParentPortalView({
             />
           )}
 
-          {/* TAB 2: STUDENT PORTAL (M22) */}
-          {activeTab==='student_view'&&studentData?.student&&<section className="space-y-3">
-            <div className="rounded-xl border bg-white dark:bg-slate-900 p-4"><h2 className="text-xl font-semibold">{studentData.student.fullName}</h2><p className="text-sm">{studentData.classroom?.name||'Kelas belum ditetapkan'} · {studentData.school?.name}</p></div>
-            <div className="grid grid-cols-2 gap-3">
-              {planModules.includes('M07')&&<div className="border rounded-lg p-3"><p className="text-xs">Kehadiran</p><strong className="text-xl">{studentData.attendanceStats?.total?studentData.attendanceStats.attendanceRate+'%':'—'}</strong></div>}
-              {planModules.includes('M12')&&<div className="border rounded-lg p-3"><p className="text-xs">Saldo dompet</p><strong className="text-xl">{studentData.wallet?formatIDR(studentData.wallet.balance):'—'}</strong></div>}
-              {planModules.includes('M08')&&<div className="border rounded-lg p-3"><p className="text-xs">Rapor</p><strong className="text-xl">{studentData.reportCard?.finalAverage??'—'}</strong></div>}
-            </div>
-            {planModules.includes('M06')&&<div className="rounded-lg border p-3 space-y-2"><div className="flex justify-between"><h2 className="font-semibold">Jadwal pelajaran</h2><button className="text-sm underline" onClick={()=>onNavigate?.('timetables')}>Selengkapnya</button></div>{studentData.schedule?.length?studentData.schedule.slice(0,5).map((t:any)=><p className="text-sm" key={t.id}>{t.dayOfWeek} · {t.startTime}–{t.endTime} · {t.roomName}</p>):<p className="text-sm">Belum ada jadwal.</p>}</div>}
-            {planModules.includes('M09')&&<div className="rounded-lg border p-3 space-y-2"><div className="flex justify-between"><h2 className="font-semibold">Tugas belajar</h2><button className="text-sm underline" onClick={()=>onNavigate?.('lms')}>Buka LMS</button></div>{studentData.assignments?.length?studentData.assignments.slice(0,5).map((a:any)=><div className="text-sm" key={a.id}>{a.title} · {a.submission?'Terkirim':'Belum dikirim'}<p className="text-xs text-slate-500">{a.dueDate}</p></div>):<p className="text-sm">Tidak ada tugas.</p>}</div>}
-            {planModules.includes('M10')&&<div className="rounded-lg border p-3 space-y-2"><div className="flex justify-between"><h2 className="font-semibold">Ujian</h2><button className="text-sm underline" onClick={()=>onNavigate?.('cbt')}>Buka ujian</button></div>{studentData.cbtExams?.length?studentData.cbtExams.map((exam:any)=><p className="text-sm" key={exam.id}>{exam.title} · {exam.isActive?'Aktif':'Tidak aktif'}</p>):<p className="text-sm">Belum ada ujian.</p>}</div>}
-            {demo&&<div><button className="rounded-lg border px-3 py-2 text-sm" onClick={()=>setShowPractice(!showPractice)}>{showPractice?'Tutup latihan demo':'Teman Belajar (simulasi demo)'}</button>{showPractice&&<StudentTemanBelajarView studentName={studentData.student?.fullName||userName} studentMeta={studentData.student?.nis?`NIS ${studentData.student.nis}`:undefined} onNavigateTab={onNavigate} notify={notify}/>}</div>}
-          </section>}
-          {/* TAB 3: EDUMORA AI PEDAGOGICAL ADVISOR (M29 & M47) */}
-          {activeTab === 'ai_advisor' && planModules.includes('M29') && (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-              {/* Form Input */}
-              <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-4">
-                <div className="flex items-center gap-2 border-b border-slate-100 pb-3 font-bold text-slate-900 text-sm">
-                  <Sparkles className="w-4 h-4 text-indigo-600" />
-                  <span>Parameter Pedagogis</span>
-                </div>
-
-                <form onSubmit={handleGenerateAiAdvice} className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Mata Pelajaran</label>
-                    <select
-                      value={aiSubject}
-                      onChange={(e) => setAiSubject(e.target.value)}
-                      className="w-full text-xs p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                    >
-                      <option value="Matematika">Matematika</option>
-                      <option value="Bahasa Indonesia">Bahasa Indonesia</option>
-                      <option value="Ilmu Pengetahuan Alam dan Sosial (IPAS)">IPAS</option>
-                      <option value="Pendidikan Pancasila">Pendidikan Pancasila</option>
-                      <option value="Bahasa Inggris">Bahasa Inggris</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Fase / Kelas</label>
-                    <select
-                      value={aiGrade}
-                      onChange={(e) => setAiGrade(e.target.value)}
-                      className="w-full text-xs p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                    >
-                      <option value="1">Fase A (Kelas 1)</option>
-                      <option value="2">Fase A (Kelas 2)</option>
-                      <option value="3">Fase B (Kelas 3)</option>
-                      <option value="4">Fase B (Kelas 4)</option>
-                      <option value="5">Fase C (Kelas 5)</option>
-                      <option value="6">Fase C (Kelas 6)</option>
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Kebutuhan / Profil Belajar Murid</label>
-                    <textarea
-                      rows={2}
-                      value={aiNeed}
-                      onChange={(e) => setAiNeed(e.target.value)}
-                      className="w-full text-xs p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Fokus Pertanyaan / Tantangan Guru</label>
-                    <textarea
-                      rows={3}
-                      value={aiPrompt}
-                      onChange={(e) => setAiPrompt(e.target.value)}
-                      className="w-full text-xs p-2 bg-slate-50 border border-slate-200 rounded-lg"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={aiGenerating}
-                    className="w-full py-2.5 text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-colors flex items-center justify-center gap-2"
-                  >
-                    {aiGenerating ? (
-                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <Sparkles className="w-4 h-4 text-amber-300" />
-                    )}
-                    <span>{aiGenerating ? 'Menganalisis Kurikulum...' : 'Hasilkan Rekomendasi Pedagogis'}</span>
-                  </button>
-                </form>
-              </div>
-
-              {/* AI Output Card */}
-              <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-6 shadow-xs flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
-                    <div className="flex items-center gap-2 font-bold text-slate-900 text-sm">
-                      <GraduationCap className="w-4 h-4 text-indigo-600" />
-                      <span>Rencana Diferensiasi &amp; Asesmen Berbasis AI</span>
-                    </div>
-                    <span className="text-[11px] font-mono text-slate-500">Kurikulum Merdeka 2026/2027</span>
-                  </div>
-
-                  {aiResult&&<p className="text-xs font-semibold">{aiMode}{aiSources.length>0?' · Referensi: '+aiSources.map(x=>x.title).join(', '):''}</p>}
-                  {aiResult ? (
-                    <div className="prose prose-slate text-xs max-w-none space-y-3 font-sans whitespace-pre-wrap leading-relaxed">
-                      {aiResult}
-                    </div>
-                  ) : (
-                    <div className="text-center py-16 text-slate-400 text-xs">
-                      <Sparkles className="w-8 h-8 text-indigo-300 mx-auto mb-3" />
-                      Pilih parameter di sebelah kiri lalu klik "Hasilkan Rekomendasi Pedagogis" untuk memicu asisten AI terintegrasi.
-                    </div>
-                  )}
-                </div>
-
-                <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                  <span>Model: gemini-3.8-flash / Edumora Merdeka Scaffolder</span>
-                  <span>Sesuai Panduan Pembelajaran &amp; Asesmen BSKAP Kemendikbud</span>
-                </div>
-              </div>
-            </div>
+          {/* TAB 2: STUDENT HOME DASHBOARD (Modern Purple Mobile-First + Age-Safe Exam-Locked Teman Belajar AI) */}
+          {activeTab === 'student_view' && (
+            <StudentHomeDashboard
+              token={token}
+              studentData={studentData}
+              planModules={planModules}
+              userName={userName}
+              onNavigate={onNavigate}
+              onOpenMenu={onOpenMenu}
+              notify={notify}
+            />
+          )}
+          {/* TAB 3: EDUMORA AI WORKSPACE */}
+          {activeTab === 'ai_advisor' && (planModules.includes('M29') || (demo && userRole === 'PLATFORM_SUPER_ADMIN')) && (
+            <EdumoraAiWorkspace
+              token={token}
+              schoolId={schoolId}
+              schoolName={schoolName}
+              userRole={userRole}
+              roleLabel={roleLabel}
+              userName={userName}
+              planModules={planModules}
+              classrooms={classrooms}
+              subjects={subjects}
+              onNavigate={onNavigate}
+              notify={notify}
+            />
           )}
         </>
       )}

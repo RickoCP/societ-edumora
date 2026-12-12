@@ -26,9 +26,18 @@ const actions:Record<string,string[]>={announcements:['PIN','UNPIN'],canteenItem
 const roleAllowed=(a:AuthContext,key:string)=>['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(a.role)||a.role==='LIBRARIAN'&&['books','bookLoans'].includes(key)||a.role==='CANTEEN_OPERATOR'&&['canteenItems','canteenOrders','canteenPayments'].includes(key)||a.role==='FINANCE_OFFICER'&&key==='invoices';
 const allowed=(a:AuthContext,key:string)=>Object.hasOwn(registry,key)&&roleAllowed(a,key)&&planFor(a.tenantId).modules.includes(registry[key][0]);
 const rows=(a:AuthContext,schoolId:string,key:string)=>((db as any)[key] as Record<string,any>[]).filter(r=>r.tenantId===a.tenantId&&r.schoolId===schoolId);
-const importable=new Set(['books','canteenItems']);
+const importable=new Set(['books','canteenItems','students']);
 const bookImportRow=z.object({title:z.string().trim().min(1).max(160),author:z.string().trim().min(1).max(120),isbn:z.string().trim().min(3).max(40),category:z.string().trim().min(1).max(60).default('Umum'),publisher:z.string().trim().max(120).default('Sekolah'),shelfLocation:z.string().trim().max(60).default('Rak Umum'),totalCopies:z.coerce.number().int().min(1).max(500)});
 const canteenImportRow=z.object({name:z.string().trim().min(1).max(120),category:z.string().trim().min(1).max(60).default('Makanan'),price:z.coerce.number().int().min(500).max(1000000),stock:z.coerce.number().int().min(0).max(5000)});
+const studentImportRow=z.object({
+ nis:z.string().trim().min(1).max(40),
+ nisn:z.string().trim().max(40).optional().default(''),
+ fullName:z.string().trim().min(2).max(120),
+ gender:z.preprocess(v=>{const s=String(v??'').trim().toUpperCase();if(['L','LAKI-LAKI','LAKI LAKI','MALE','M'].includes(s))return 'L';if(['P','PEREMPUAN','FEMALE','F','W'].includes(s))return 'P';return s;},z.enum(['L','P'])),
+ classroom:z.string().trim().max(100).optional().default(''),
+ classroomId:z.string().trim().max(100).optional().default(''),
+ status:z.enum(['ACTIVE','GRADUATED','TRANSFERRED','INACTIVE']).optional().default('ACTIVE'),
+});
 export function attachDataTools(router:Router,auth:RequestHandler){
  router.get('/schools/:schoolId/data-tools/catalog',auth,(req,res)=>{
   const a=(req as any).auth as AuthContext;
@@ -57,6 +66,8 @@ export function attachDataTools(router:Router,auth:RequestHandler){
   const validRows:any[]=[];const errors:{row:number;message:string}[]=[];const seenKeys=new Set<string>();
   const existingBooks=new Set(db.books.filter(b=>b.tenantId===a.tenantId&&b.schoolId===schoolId).map(b=>b.isbn.toLowerCase()));
   const existingItems=new Set(db.canteenItems.filter(i=>i.tenantId===a.tenantId&&i.schoolId===schoolId).map(i=>i.name.toLowerCase()));
+  const existingStudents=new Set(db.students.filter(s=>s.tenantId===a.tenantId&&s.schoolId===schoolId).map(s=>s.nis.toLowerCase()));
+  const schoolClassrooms=db.classrooms.filter(c=>c.tenantId===a.tenantId&&c.schoolId===schoolId);
   payload.data.rows.forEach((raw,idx)=>{
    if(key==='books'){
     const parsed=bookImportRow.safeParse(raw);
@@ -64,6 +75,18 @@ export function attachDataTools(router:Router,auth:RequestHandler){
     const dupKey=parsed.data.isbn.toLowerCase();
     if(existingBooks.has(dupKey)||seenKeys.has(dupKey)){errors.push({row:idx+1,message:'ISBN duplikat: '+parsed.data.isbn});return;}
     seenKeys.add(dupKey);validRows.push(parsed.data);
+   }else if(key==='students'){
+    const parsed=studentImportRow.safeParse(raw);
+    if(!parsed.success){errors.push({row:idx+1,message:'Kolom siswa tidak valid (nis, fullName, gender L/P, classroom).'});return;}
+    const dupKey=parsed.data.nis.toLowerCase();
+    if(existingStudents.has(dupKey)||seenKeys.has(dupKey)){errors.push({row:idx+1,message:'NIS duplikat: '+parsed.data.nis});return;}
+    const classTarget=(parsed.data.classroomId||parsed.data.classroom||'').trim();
+    const matchedClass=classTarget
+     ? schoolClassrooms.find(c=>c.id===classTarget||c.name.toLowerCase()===classTarget.toLowerCase())
+     : schoolClassrooms[0];
+    if(!matchedClass){errors.push({row:idx+1,message:`Kelas "${classTarget||'-'}" tidak ditemukan di sekolah ini.`});return;}
+    seenKeys.add(dupKey);
+    validRows.push({...parsed.data,classroomId:matchedClass.id,classroomName:matchedClass.name});
    }else{
     const parsed=canteenImportRow.safeParse(raw);
     if(!parsed.success){errors.push({row:idx+1,message:'Kolom produk kantin tidak valid (name, price 500–1000000, stock).'});return;}
@@ -72,11 +95,21 @@ export function attachDataTools(router:Router,auth:RequestHandler){
     seenKeys.add(dupKey);validRows.push(parsed.data);
    }
   });
+  if(key==='students'){
+   const plan=planFor(a.tenantId);
+   const activeCount=db.students.filter(s=>s.tenantId===a.tenantId&&s.status==='ACTIVE').length;
+   const newActiveCount=validRows.filter(r=>r.status==='ACTIVE').length;
+   if(activeCount+newActiveCount>plan.maxStudents){
+    errors.push({row:0,message:`Kuota siswa aktif paket (${plan.maxStudents}) tidak mencukupi. Sisa kuota: ${Math.max(0,plan.maxStudents-activeCount)}.`});
+   }
+  }
   if(!payload.data.confirm)return res.json({data:{preview:true,validCount:validRows.length,errorCount:errors.length,errors,sample:validRows.slice(0,10)}});
   if(errors.length||!validRows.length)return deny(res,409,'IMPORT_VALIDATION_FAILED','Perbaiki baris yang bermasalah sebelum menyimpan impor.');
   for(const item of validRows){
    if(key==='books'){
     db.books.push({id:'book_'+randomUUID(),tenantId:a.tenantId,schoolId,title:item.title,author:item.author,isbn:item.isbn,category:item.category,publisher:item.publisher,shelfLocation:item.shelfLocation,totalCopies:item.totalCopies,availableCopies:item.totalCopies});
+   }else if(key==='students'){
+    db.students.push({id:'std_'+randomUUID(),tenantId:a.tenantId,schoolId,userId:null,nis:item.nis,nisn:item.nisn||'',fullName:item.fullName,gender:item.gender,classroomId:item.classroomId,status:item.status,createdAt:new Date().toISOString()});
    }else{
     db.canteenItems.push({id:'item_'+randomUUID(),tenantId:a.tenantId,schoolId,name:item.name,category:item.category,price:item.price,stock:item.stock,isAvailable:true});
    }

@@ -356,7 +356,7 @@ export default function TeacherPortalPanel({
   }> = [
     {
       id: 'portals',
-      label: 'Portal & AI Merdeka',
+      label: 'Edumora AI',
       icon: Sparkles,
       cardBg: 'bg-[#F4F2FF] dark:bg-indigo-950/35 border-indigo-100/90 dark:border-indigo-900/50',
       iconColor: 'text-[#5B52EA] dark:text-indigo-300',

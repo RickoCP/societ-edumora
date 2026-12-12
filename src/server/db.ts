@@ -741,11 +741,11 @@ export interface DocumentWorkflow {
   schoolId: string;
   referenceNumber: string;
   title: string;
-  category: 'OFFICIAL_MEMO' | 'PROPOSAL' | 'STUDENT_LEAVE_CERT' | 'DECREE';
+  category: 'OFFICIAL_MEMO' | 'PROPOSAL' | 'STUDENT_LEAVE_CERT' | 'DECREE' | 'AI_DRAFT';
   content: string;
   initiatorId: string;
   currentApproverRole: string;
-  status: 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'REJECTED';
+  status: 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'REJECTED' | 'REVIEWED' | 'PUBLISHED';
   createdAt: string;
 }
 

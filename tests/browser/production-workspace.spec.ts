@@ -7,11 +7,13 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
   test('responsive login accessibility and visual stability ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await expect(page.getByRole('heading', { name: 'Masuk ke workspace' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Masuk ke Edumora' })).toBeVisible();
     const email = page.locator('input[name=email]').first();
     const password = page.locator('input[name=password]').first();
     await expect(email).toBeVisible();
     await expect(password).toBeVisible();
+    await expect(page.locator('input[name=password]')).toHaveCount(1);
+    await expect(page.locator('input[name=mfaCode]')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBeTruthy();
     await email.focus();
     await expect(email).toBeFocused();
