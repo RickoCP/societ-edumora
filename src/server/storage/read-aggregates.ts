@@ -17,7 +17,7 @@ const reads:Record<string,string[]>={
  wallets:['students','walletAccounts'],'wallets/:studentId/transactions':['students','walletTransactions'],
  'canteen/items':['canteenItems'],'smart-cards':['smartCards','students'],'hr/employees':['employees'],
  'counseling/cases':['counselingCases','students'],'counseling/behavior':['behaviorRecords','students'],
- 'transport/manifest':['busPassengers','students'],'health/profiles':['healthProfiles','students'],'health/clinic-visits':['clinicVisits','students'],
+ 'transport/move':[...classes,'moveTrafficEstimates','moveSettings','pickupZones','pickupSlots','pickupRequests','shuttleTrips','transportRoutes','busPassengers'], 'transport/manifest':['busPassengers','students'],'health/profiles':['healthProfiles','students'],'health/clinic-visits':['clinicVisits','students'],
  scholarships:['scholarshipPrograms','scholarshipApplications'],facilities:['facilityRooms','facilityReservations'],
  'inclusive/iep-plans':['inclusiveIepPlans','students'],'analytics/snapshot':['students','attendanceSessions','attendanceRecords','invoices','gradeEntries','assessments'],
  'knowledge/documents':[],

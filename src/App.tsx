@@ -1,3 +1,4 @@
+const MoveWorkspace=lazy(()=>import('./features/move/MoveWorkspace.tsx'));
 const DataTools=lazy(()=>import('./components/DataTools.tsx'));
 const TimetableView=lazy(()=>import('./components/TimetableView.tsx'));
 import type { TimetableTeacherOption } from './components/TimetableView.tsx';
@@ -31,6 +32,7 @@ const LmsView=lazy(()=>import('./components/LmsView.tsx'));
 import type { LmsCourseModuleItem, LmsAssignmentItem } from './components/LmsView.tsx';
 const MediaPanel=lazy(()=>import('./components/MediaPanel.tsx'));
 import {
+  BusFront,
   Building2,
   Users,
   GraduationCap,
@@ -376,6 +378,13 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'KESELAMATAN & SARPRAS',
     icon: ShieldCheck,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'PARENT_GUARDIAN'],
+  },
+  {
+    id: 'transport_move',
+    label: 'Edumora Move · Jemputan',
+    category: 'OPERASIONAL',
+    icon: BusFront,
+    allowedRoles: ['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','TEACHER','HOMEROOM_TEACHER','PARENT_GUARDIAN','PICKUP_OFFICER','SHUTTLE_DRIVER','SHUTTLE_ASSISTANT'],
   },
   {
     id: 'facilities',
@@ -2910,6 +2919,7 @@ export default function App() {
             )}
 
             {entitled(currentTab)&&currentTab==='media'&&activeContext?.schoolId&&<MediaPanel token={token} schoolId={activeContext.schoolId}/>}
+            {entitled(currentTab)&&currentTab==='transport_move'&&activeContext?.schoolId&&<MoveWorkspace key={token+':'+activeContext.schoolId+':'+activeContext.role} token={token} schoolId={activeContext.schoolId}/>}
             {/* VIEW: FACILITIES, LOGISTICS & BUDGET (M26, M42, M43, M44, M45) */}
             {entitled(currentTab) && ['facilities','budget','accreditation'].includes(currentTab) && (
               <FacilitiesBudgetView key={currentTab} section={currentTab==='budget'?'budget':currentTab==='accreditation'?'accreditation':undefined} planModules={planModules||[]}

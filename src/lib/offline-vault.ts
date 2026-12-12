@@ -14,17 +14,20 @@ async function derive(passphrase:string,salt:Uint8Array<ArrayBuffer>){
  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},await crypto.subtle.importKey('raw',utf8.encode(passphrase),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 }
 export async function openVault(scope:string,passphrase:string,storage:Pick<Storage,'getItem'|'setItem'|'removeItem'>=localStorage){
+ return openScopedVault<OfflineItem>(scope,passphrase,validItems,storage);
+}
+export async function openScopedVault<T>(scope:string,passphrase:string,validate:(value:unknown)=>value is T[],storage:Pick<Storage,'getItem'|'setItem'|'removeItem'>=localStorage){
  const storageKey=await vaultStorageKey(scope);let raw=storage.getItem(storageKey);
  let envelope:Envelope|undefined;
  if(raw){try{envelope=JSON.parse(raw);if(envelope?.version!==1||!Number.isFinite(envelope.expiresAt))throw Error();}catch{throw Error('Arsip offline tidak valid.');}
   if(envelope!.expiresAt<=Date.now()){storage.removeItem(storageKey);raw=null;envelope=undefined;}}
  const salt=envelope?bytes(envelope.salt):crypto.getRandomValues(new Uint8Array(16));if(salt.length!==16)throw Error('Arsip offline tidak valid.');
  const key=await derive(passphrase,salt);
- let items:OfflineItem[]=[];
+ let items:T[]=[];
  let expiry=envelope?.expiresAt;
- if(envelope){try{const plaintext=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(envelope.iv),additionalData:utf8.encode(scope+':'+envelope.expiresAt)},key,bytes(envelope.cipher));items=JSON.parse(new TextDecoder().decode(plaintext));if(!validItems(items))throw Error();}catch{throw Error('Frasa sandi salah atau arsip rusak.');}}
- return {items,async save(next:OfflineItem[]){
-  if(!validItems(next))throw Error('Antrean tidak valid.');
+ if(envelope){try{const plaintext=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(envelope.iv),additionalData:utf8.encode(scope+':'+envelope.expiresAt)},key,bytes(envelope.cipher));items=JSON.parse(new TextDecoder().decode(plaintext));if(!validate(items))throw Error();}catch{throw Error('Frasa sandi salah atau arsip rusak.');}}
+ return {items,async save(next:T[]){
+  if(!validate(next))throw Error('Antrean tidak valid.');
   if(storage.getItem(storageKey)!==raw)throw Error('Arsip berubah di tab lain. Buka ulang arsip.');
   if(!next.length){storage.removeItem(storageKey);raw=null;expiry=undefined;return;}
   if(expiry&&expiry<=Date.now())throw Error('Arsip kedaluwarsa; sinkronkan presensi.');

@@ -52,6 +52,13 @@ export async function assertRuntimeLogin(client:PoolClient){
 const privateTables=new Set(['identityChallenges','mfaProfiles','emailJobs']);
 const scoped=(name:string)=>'tenantId' in schema[name].fields||['tenants','studentGuardians','users'].includes(name);
 const key=(name:string,row:any)=>JSON.stringify(schema[name].key.map(k=>row[k]));
+async function createMoveIndexes(client:PoolClient){
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS move_fare_route_uq ON edumora."moveFares" ("tenantId","schoolId","routeId")');
+ await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS move_payment_pending_uq ON edumora."movePayments" ("tenantId","schoolId","studentId",period) WHERE status='PENDING'`);
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS move_receipt_uq ON edumora."moveOfflineReceipts" ("tenantId","schoolId","userId","clientId")');
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS move_eta_uq ON edumora."moveTrafficEstimates" ("tripId","studentId")');
+ await client.query('CREATE INDEX IF NOT EXISTS move_event_at ON edumora."moveDeviceEvents" ("tenantId","schoolId",at)');
+}
 async function addEventConstraints(client:PoolClient){
  await client.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='school_events_scope_uq') THEN ALTER TABLE edumora."schoolEvents" ADD CONSTRAINT school_events_scope_uq UNIQUE ("tenantId","schoolId",id); END IF; END $$`);
  await client.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='event_reg_event_fk') THEN ALTER TABLE edumora."eventRegistrations" ADD CONSTRAINT event_reg_event_fk FOREIGN KEY ("tenantId","schoolId","eventId") REFERENCES edumora."schoolEvents"("tenantId","schoolId",id) DEFERRABLE INITIALLY DEFERRED; END IF; END $$`);
@@ -120,7 +127,7 @@ export async function createRelationalSchema(client:PoolClient){
  const version=await client.query('SELECT version FROM edumora.schema_version WHERE id=1');
  if(version.rowCount){
   let v=version.rows[0].version;
-  if(v<1||v>11)throw Error('Unsupported relational schema version');
+  if(v<1||v>13)throw Error('Unsupported relational schema version');
   const add=async(name:string)=>{
    const spec=schema[name];const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
    const constraints=['PRIMARY KEY (id)','FOREIGN KEY ("tenantId") REFERENCES edumora.tenants(id) DEFERRABLE INITIALLY DEFERRED'];
@@ -154,12 +161,14 @@ export async function createRelationalSchema(client:PoolClient){
   if(v===8){await add('workspacePreferences');v=9;}
   if(v===9){await add('canteenPayments');await add('calendarExceptions');v=10;}
   if(v===10){await applySchemaV11Hardening(client);v=11;}
+  if(v===11){for(const name of ['moveSettings','pickupZones','pickupSlots','pickupRequests','shuttleTrips'])await add(name);await client.query('ALTER TABLE edumora."busPassengers" ADD COLUMN IF NOT EXISTS "stopLocation" jsonb');v=12;}
+  if(v===12){for(const name of ['moveDevices','moveDeviceEvents','moveFares','movePayments','moveOfflineReceipts','moveTrafficEstimates'])await add(name);await client.query('ALTER TABLE edumora."moveSettings" ADD COLUMN IF NOT EXISTS "trafficEnabled" boolean');await client.query('ALTER TABLE edumora."pickupRequests" ADD COLUMN IF NOT EXISTS "calledAt" text');v=13;}
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS workspace_pref_unique ON edumora."workspacePreferences" ("tenantId","schoolId","userId")');
   await client.query('CREATE INDEX IF NOT EXISTS calendar_exceptions_date ON edumora."calendarExceptions" ("tenantId","schoolId",date)');
   await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS canteen_pending_unique ON edumora."canteenPayments" ("tenantId","schoolId","studentId") WHERE status='PENDING'`);
-  await createListIndexes(client);
+  await createMoveIndexes(client);await createListIndexes(client);
   await client.query('REVOKE INSERT, UPDATE, DELETE ON edumora."tenantAddons" FROM '+role);
   await client.query('UPDATE edumora.schema_version SET version=$1 WHERE id=1',[v]);await configureControlRole(client);await inboxTriggers(client);return;
  }
@@ -202,14 +211,21 @@ export async function createRelationalSchema(client:PoolClient){
  await client.query('CREATE UNIQUE INDEX ON edumora."domainClaims"(domain)');
  await addEventConstraints(client);
  await applySchemaV11Hardening(client);
- await client.query('INSERT INTO edumora.schema_version VALUES (1,11)');
+ await client.query('INSERT INTO edumora.schema_version VALUES (1,13)');
  await client.query('REVOKE INSERT, UPDATE, DELETE ON edumora."tenantAddons" FROM '+role);
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS workspace_pref_unique ON edumora."workspacePreferences" ("tenantId","schoolId","userId")');
  await client.query('CREATE INDEX IF NOT EXISTS calendar_exceptions_date ON edumora."calendarExceptions" ("tenantId","schoolId",date)');
  await client.query(`CREATE UNIQUE INDEX IF NOT EXISTS canteen_pending_unique ON edumora."canteenPayments" ("tenantId","schoolId","studentId") WHERE status='PENDING'`);
- await createListIndexes(client);await configureControlRole(client);await inboxTriggers(client);
+ await createMoveIndexes(client);await createListIndexes(client);await configureControlRole(client);await inboxTriggers(client);
+}
+export async function lookupMoveDeviceScope(client:PoolClient,path:string,authorization:string|undefined):Promise<string|null>{
+ const device=path.match(/^\/move-devices\/([A-Za-z0-9_-]{1,120})\/telemetry$/)?.[1],token=authorization?.match(/^Bearer (move_[a-f0-9]{64})$/)?.[1];
+ if(!device||!token)return null;
+ const hash=createHash('sha256').update(token).digest('hex');
+ const result=await client.query('SELECT "tenantId" FROM edumora."moveDevices" WHERE id=$1 AND "keyHash"=$2 AND active=true',[device,hash]);
+ return result.rows[0]?.tenantId||null;
 }
 export async function lookupTenantScope(client:PoolClient,authorization:string|undefined):Promise<string|null>{
  if(!authorization?.startsWith('Bearer '))return null;

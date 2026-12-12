@@ -245,6 +245,7 @@ export default function ParentHomeDashboard({
   const visibleAgenda = dayMatches.length > 0 ? dayMatches : agendaItems.slice(0, 3);
 
   const quickActions = [
+    ...(planModules.includes('M26')?[{ id: 'jemputan', label: 'Jemputan', icon: Icon3DCalendar, onClick: () => onNavigate?.('transport_move') }]:[]),
     { id: 'jadwal', label: 'Jadwal', icon: Icon3DCalendar, onClick: () => setDetailSheet('schedule') },
     { id: 'nilai', label: 'Nilai & Rapor', icon: Icon3DBook, onClick: () => onNavigate?.('grading') },
     { id: 'tugas', label: 'Tugas', icon: Icon3DClipboard, onClick: () => scrollToRef(tasksRef) },

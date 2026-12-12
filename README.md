@@ -78,7 +78,7 @@ npm run build && npm start
 | Domain | Environment Variables | Preview / Demo | Staging | Production |
 |---|---|---|---|---|
 | **Runtime Profile** | `EDUMORA_ENV_PROFILE`, `EDUMORA_DEMO_MODE`, `PORT` | `EDUMORA_DEMO_MODE=true` | `EDUMORA_ENV_PROFILE=staging`, `EDUMORA_DEMO_MODE=false` | `EDUMORA_ENV_PROFILE=production`, `EDUMORA_DEMO_MODE=false` |
-| **PostgreSQL (Schema v8, 94 tables, RLS)** | `DATABASE_URL`, `EDUMORA_STORAGE_MODE`, `EDUMORA_RUNTIME_DB_ROLE`, `EDUMORA_SCHEMA_MANAGED` | Optional (in-memory demo) | **Required** (`relational`) | **Required** (`relational`, managed role) |
+| **PostgreSQL (Schema v13, 108 tables, RLS)** | `DATABASE_URL`, `EDUMORA_STORAGE_MODE`, `EDUMORA_RUNTIME_DB_ROLE`, `EDUMORA_SCHEMA_MANAGED` | Optional (in-memory demo) | **Required** (`relational`) | **Required** (`relational`, managed role) |
 | **Redis (Distributed Rate Limit & Coordination)** | `REDIS_URL` | Optional (local limiter) | Recommended | Recommended (multi-instance) |
 | **Midtrans Billing** | `MIDTRANS_ENV`, `MIDTRANS_SERVER_KEY` | Optional (`MOCK_DEMO`) | Optional (`sandbox` only) | Optional (`production`, fail-closed `503` if unset) |
 | **S3 Storage & ClamAV** | `EDUMORA_S3_BUCKET`, `EDUMORA_S3_REGION`, `EDUMORA_S3_ENDPOINT`, `CLAMAV_HOST`, `CLAMAV_PORT` | Optional (`DEMO_STORAGE` + EICAR check) | Paired (`CLAMAV_HOST` required with S3) | Paired & Private bucket (`503` if unset) |
@@ -144,3 +144,7 @@ All 50 master modules (`M01`–`M50`) are tracked in `docs/FEATURE_REGISTRY.md` 
 - [Architecture](docs/ARCHITECTURE.md) · [ERD](docs/ERD.md) · [API Spec](docs/API_SPEC.md) · [RBAC Matrix](docs/RBAC_MATRIX.md) · [Tenant Isolation](docs/TENANT_ISOLATION.md)
 
 > Development/preview mode is not production approval. Do not enable live payments or real student data until staging PostgreSQL + pgvector, external provider credentials, DNS/TLS, backup restore drills, and security release gates are verified.
+
+### Edumora Move (M26)
+
+Smart Pickup dan School Shuttle: [panduan operasional, keamanan, migrasi, dan pengujian](docs/EDUMORA_MOVE.md).

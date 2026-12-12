@@ -1,3 +1,5 @@
+import type {MoveDevice,MoveDeviceEvent,MoveFare,MovePayment,MoveOfflineReceipt,MoveTrafficEstimate} from './move-advanced-model.ts';
+import type {PickupZone, PickupSlot, PickupRequest, ShuttleTrip, MoveSettings, Coordinates} from './move-model.ts';
 import crypto from 'crypto';
 import {AsyncLocalStorage} from 'node:async_hooks';
 import type {SsoBinding} from './enterprise-sso.ts';
@@ -634,6 +636,7 @@ export interface BusPassenger {
   studentId: string;
   pickupPoint: string;
   dropoffPoint: string;
+  stopLocation?: Coordinates;
   status: 'WAITING' | 'BOARDED' | 'DROPPED_OFF';
 }
 
@@ -1027,6 +1030,17 @@ export class RelationalDatabase {
   public assetMaintenances: AssetMaintenance[] = [];
   public counselingCases: CounselingCase[] = [];
   public behaviorRecords: BehaviorRecord[] = [];
+  public moveDevices: MoveDevice[] = [];
+  public moveDeviceEvents: MoveDeviceEvent[] = [];
+  public moveFares: MoveFare[] = [];
+  public movePayments: MovePayment[] = [];
+  public moveOfflineReceipts: MoveOfflineReceipt[] = [];
+  public moveTrafficEstimates: MoveTrafficEstimate[] = [];
+  public moveSettings: MoveSettings[] = [];
+  public pickupZones: PickupZone[] = [];
+  public pickupSlots: PickupSlot[] = [];
+  public pickupRequests: PickupRequest[] = [];
+  public shuttleTrips: ShuttleTrip[] = [];
   public transportRoutes: TransportRoute[] = [];
   public busPassengers: BusPassenger[] = [];
   public healthProfiles: HealthProfile[] = [];

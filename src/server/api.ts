@@ -1,3 +1,8 @@
+import {attachMoveOffline} from './move-offline.ts';
+import {attachMoveOptimization} from './move-optimization.ts';
+import {attachMoveDevices} from './move-devices.ts';
+import {attachMovePaymentRoutes} from './move-payments.ts';
+import {attachMoveRoutes} from './move.ts';
 import {attachDataTools} from './data-tools.ts';
 import {attachCalendarRoutes} from './calendar.ts';
 import {attachCanteenPaymentRoutes} from './canteen-payments.ts';
@@ -3136,6 +3141,11 @@ apiRouter.get('/schools/:schoolId/counseling/behavior', requireAuth, (req: Reque
   return res.json({ data: enriched });
 });
 
+attachMoveRoutes(apiRouter,requireAuth);
+attachMovePaymentRoutes(apiRouter,requireAuth);
+attachMoveDevices(apiRouter,requireAuth);
+attachMoveOffline(apiRouter,requireAuth);
+attachMoveOptimization(apiRouter,requireAuth);
 // M26: Transportation Fleet
 apiRouter.get('/schools/:schoolId/transport/routes',requireAuth,async(req,res,next)=>{
  try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'transportRoutes',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}

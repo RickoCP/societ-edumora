@@ -215,7 +215,7 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
   const school={id:id('school'),tenantId:a.tenantId,...parsed.data,createdAt:now()};db.schools.push(school);audit(req,'SCHOOL_CREATED',school.id);return res.status(201).json({data:school});
  });
  router.post('/saas/users',requireAuth,authOwner,active,(req,res)=>{
-  const a=context(req);const parsed=z.object({name:z.string().min(2).max(100),email:z.string().email(),password:z.string().min(12).max(128),schoolId:z.string(),role:z.enum(['SCHOOL_PRINCIPAL','SCHOOL_ADMIN','HOMEROOM_TEACHER','TEACHER','PARENT_GUARDIAN','STUDENT','LIBRARIAN','CANTEEN_OPERATOR','FINANCE_OFFICER'])}).safeParse(req.body);
+  const a=context(req);const parsed=z.object({name:z.string().min(2).max(100),email:z.string().email(),password:z.string().min(12).max(128),schoolId:z.string(),role:z.enum(['SCHOOL_PRINCIPAL','SCHOOL_ADMIN','HOMEROOM_TEACHER','TEACHER','PARENT_GUARDIAN','STUDENT','LIBRARIAN','CANTEEN_OPERATOR','FINANCE_OFFICER','PICKUP_OFFICER','SHUTTLE_DRIVER','SHUTTLE_ASSISTANT'])}).safeParse(req.body);
   if(!parsed.success)return deny(res,400,'INVALID_INPUT','Data pengguna tidak valid.');
   const v=parsed.data;
   if(!db.schools.some(s=>s.id===v.schoolId&&s.tenantId===a.tenantId))return deny(res,403,'FORBIDDEN_SCHOOL','Sekolah tidak ditemukan.');

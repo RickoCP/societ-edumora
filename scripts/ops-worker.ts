@@ -1,3 +1,5 @@
+import {workMovePayments} from '../src/server/move-payments.ts';
+import {refreshNextTraffic} from '../src/server/move-intelligence.ts';
 import {finalizeExpiredExams} from '../src/server/cbt.ts';
 import {canteenPaymentConfigured,reconcileCanteen,createCanteenCheckout} from '../src/server/canteen-payments.ts';
 import {assertDedicatedCell} from '../src/server/storage/dedicated-cell.ts';
@@ -28,6 +30,11 @@ async function tick(){
    const order=db.canteenPayments.filter(o=>o.status==='PENDING'||o.status==='PAID'&&now-Date.parse(o.paidAt||o.createdAt)<7*86400000).filter(o=>!o.checkedAt||now-Date.parse(o.checkedAt)>60000).sort((a,b)=>(a.checkedAt||'').localeCompare(b.checkedAt||''))[0];
    if(order)try{if(order.checkoutState==='CREATING')await createCanteenCheckout(order);else await reconcileCanteen(order);order.checkedAt=new Date(now).toISOString();}catch{order.checkedAt=new Date(now).toISOString();}
   }
+  await workMovePayments(now);
+  try{await refreshNextTraffic(now);}catch{console.warn('Move traffic provider unavailable');}
+  db.moveDeviceEvents=db.moveDeviceEvents.filter(e=>e.at>now-7*86400000);
+  db.moveOfflineReceipts=db.moveOfflineReceipts.filter(e=>Date.parse(e.createdAt)>now-7*86400000);
+  db.moveTrafficEstimates=db.moveTrafficEstimates.filter(e=>e.updatedAt>now-10*60000&&db.shuttleTrips.some(t=>t.id===e.tripId&&t.status==='ACTIVE'));
   if(process.env.EDUMORA_MEDIA_PURGE==='true'){try{await purgeExpiredMedia(now);}catch{console.error('Media retention attempt failed');}}
   // One job per tick bounds lock duration. Provider must deduplicate the supplied idempotency key.
   if(emailConfigured()){

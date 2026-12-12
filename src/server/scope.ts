@@ -51,6 +51,7 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
   if(segment==='data-tools')return true; // route-specific roles and entitlement, after tenant/school validation
   const module=schoolModulePolicy[segment];
   if(!module||!planFor(auth.tenantId).modules.includes(module)){deny(res,403,'PLAN_REQUIRED','Modul tidak tersedia pada paket.');return false;}
+  if(segment==='transport'&&/^\/schools\/[^/]+\/transport\/move(?:\/|$)/.test(path))return true; // Edumora Move enforces per-action and per-student scopes.
   const admin=['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(auth.role)||(demoMode()&&auth.role==='PLATFORM_SUPER_ADMIN');
   const teacher=['TEACHER','HOMEROOM_TEACHER'].includes(auth.role);
   const teacherRead=['overview','subjects','classrooms','timetables','announcements','lms','students','attendance','assessments','grades','report-cards','cbt','events'].includes(segment)&&req.method==='GET';

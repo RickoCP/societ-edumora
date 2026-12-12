@@ -5,7 +5,7 @@ import { Pool } from 'pg';
 import type { RequestHandler } from 'express';
 import { db,createRequestDatabase,withRequestDatabase } from './db.ts';
 import { demoMode } from './scope.ts';
-import {createRelationalSchema,readRelational,writeRelational,enterTenantScope,lookupTenantScope,hasRelational,enterControlScope,assertRuntimeLogin} from './storage/relational.ts';
+import {createRelationalSchema,readRelational,writeRelational,enterTenantScope,lookupTenantScope,lookupMoveDeviceScope,hasRelational,enterControlScope,assertRuntimeLogin} from './storage/relational.ts';
 import { validateEnvironment, normalizeEnvValue } from './env.ts';
 type Snapshot=Record<string,unknown[]>;
 function snapshot(source=db):Snapshot {
@@ -74,7 +74,7 @@ export async function initializeStorage():Promise<RequestHandler>{
  if(relational){
   const runtime=await pool.connect();try{await assertRuntimeLogin(runtime);
     if(dedicatedTenant()){await runtime.query('BEGIN');try{await enterControlScope(runtime);await assertDedicatedCell(runtime);}finally{await runtime.query('ROLLBACK');}}
-    if(managed){await runtime.query('BEGIN');try{await enterControlScope(runtime);const v=await runtime.query('SELECT version FROM edumora.schema_version WHERE id=1');if(v.rows[0]?.version!==11)throw Error('Database migration required');}finally{await runtime.query('ROLLBACK');}}
+    if(managed){await runtime.query('BEGIN');try{await enterControlScope(runtime);const v=await runtime.query('SELECT version FROM edumora.schema_version WHERE id=1');if(v.rows[0]?.version!==13)throw Error('Database migration required');}finally{await runtime.query('ROLLBACK');}}
   }finally{runtime.release();}
  }
  probe=async()=>{const c=await pool.connect();try{await c.query('BEGIN');if(relational){await enterControlScope(c);await assertDedicatedCell(c);await c.query('SELECT version FROM edumora.schema_version WHERE id=1');}else await c.query('SELECT id FROM edumora_state WHERE id=1');}finally{await c.query('ROLLBACK').catch(()=>{});c.release();}};
@@ -88,11 +88,14 @@ export async function initializeStorage():Promise<RequestHandler>{
    const tenantData=!/^\/saas\/invoices\/[^/]+\/reconcile$/.test(req.path)&&/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|teacher-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices|privacy|addons|addon-catalog|ai-usage|billing|entitlements|onboarding|integrations)(?:\/|$))/.test(req.path);
    await connection.query('BEGIN');
    if(relational)await enterControlScope(connection);
-   const candidate=relational&&tenantData?await lookupTenantScope(connection,req.headers.authorization):null;
+   const moveTelemetry=relational&&req.method==='POST'&&/^\/move-devices\/[^/]+\/telemetry$/.test(req.path);
+   const lookup=()=>moveTelemetry?lookupMoveDeviceScope(connection!,req.path,req.headers.authorization):lookupTenantScope(connection!,req.headers.authorization);
+   const candidate=relational&&(tenantData||moveTelemetry)?await lookup():null;
+   if(moveTelemetry&&!candidate){await connection.query('ROLLBACK');connection.release();return res.status(401).json({error:{code:'INVALID_DEVICE',message:'Perangkat tidak aktif.'}});}
    await connection.query("SET LOCAL lock_timeout = '15s'");
    if(candidate){
     await connection.query('SELECT pg_advisory_xact_lock_shared(82733001)');
-    const confirmed=await lookupTenantScope(connection,req.headers.authorization);
+    const confirmed=await lookup();
     if(confirmed!==candidate){await connection.query('ROLLBACK');connection.release();return res.status(401).json({error:{code:'INVALID_SESSION'}});}
     await connection.query('SELECT pg_advisory_xact_lock(hashtextextended($1,81372))',[candidate]);
     await enterTenantScope(connection,candidate);
@@ -104,6 +107,7 @@ export async function initializeStorage():Promise<RequestHandler>{
     // handlers still use compatibility hydration until migrated individually.
     if(publicRead)selected=new Set(['tenants','plans','subscriptions','schools','schoolWebsites','domainClaims','admissionPeriods','modules']);
     else if(candidate&&req.method==='GET')selected=readAggregate(req.path);
+    if(candidate&&moveTelemetry)selected=new Set(['tenants','plans','subscriptions','tenantAddons','schools','users','memberships','students','smartCards','pickupRequests','pickupZones','shuttleTrips','moveDevices','moveDeviceEvents']);
     if(candidate&&/^\/schools\/[^/]+\/events(?:\/|$)/.test(req.path))selected=new Set(['tenants','plans','subscriptions','tenantAddons','users','memberships','persistedSessions','schools','students','guardians','studentGuardians','schoolEvents','eventRegistrations','invoices','auditLogs']);
     before=await readRelational(connection,!!candidate,selected);
    }

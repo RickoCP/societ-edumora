@@ -105,6 +105,10 @@ export const rawEnvSchema = z.object({
   // Redis
   REDIS_URL: optStr(),
 
+  EDUMORA_MOVE_PAYMENT_ENABLED: optBool(),
+  EDUMORA_MOVE_TRAFFIC_ENABLED: optBool(),
+  GOOGLE_ROUTES_API_KEY: optStr(),
+
   // Billing / Midtrans / Add-ons
   MIDTRANS_ENV: z.preprocess(
     v => normalizeEnvValue(typeof v === 'string' ? v : undefined)?.toLowerCase(),
