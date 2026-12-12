@@ -461,10 +461,32 @@ apiRouter.get('/schools/:schoolId/attendance/sessions', requireAuth, (req: Reque
   const enriched = sessions.map(sess => {
     const cls = db.classrooms.find(c => c.id === sess.classroomId);
     const records = db.attendanceRecords.filter(r => r.sessionId === sess.id);
+    const counts = {
+      HADIR: records.filter(r => r.status === 'HADIR').length,
+      TERLAMBAT: records.filter(r => r.status === 'TERLAMBAT').length,
+      IZIN: records.filter(r => r.status === 'IZIN').length,
+      SAKIT: records.filter(r => r.status === 'SAKIT').length,
+      ALFA: records.filter(r => r.status === 'ALFA').length,
+    };
+    const lastUpdatedAt =
+      records
+        .map(r => r.checkInTime)
+        .filter(Boolean)
+        .sort()
+        .slice(-1)[0] || sess.createdAt;
     return {
       ...sess,
       classroomName: cls?.name,
       totalRecords: records.length,
+      counts,
+      lastUpdatedAt,
+      records: records.map(r => ({
+        id: r.id,
+        studentId: r.studentId,
+        status: r.status,
+        checkInTime: r.checkInTime,
+        method: r.method,
+      })),
     };
   });
 
@@ -629,10 +651,12 @@ apiRouter.get('/schools/:schoolId/invoices', requireAuth, (req: Request, res: Re
 
   const enriched = invoices.map(inv => {
     const st = db.students.find(s => s.id === inv.studentId);
+    const cls = st ? db.classrooms.find(c => c.id === st.classroomId) : undefined;
     return {
       ...inv,
       studentName: st?.fullName || 'Siswa',
       studentNis: st?.nis || '',
+      classroomName: cls?.name || '',
     };
   });
 
@@ -834,7 +858,21 @@ apiRouter.get('/schools/:schoolId/timetables', requireAuth, (req: Request, res: 
     };
   });
 
-  return res.json({ data: enriched });
+  const teacherOptions = db.memberships
+    .filter(
+      m =>
+        m.tenantId === auth.tenantId &&
+        m.schoolId === schoolId &&
+        m.status === 'ACTIVE' &&
+        ['TEACHER', 'HOMEROOM_TEACHER', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'].includes(m.role)
+    )
+    .map(m => {
+      const u = db.users.find(user => user.id === m.userId);
+      return u ? { id: u.id, name: u.name, role: m.role } : null;
+    })
+    .filter((item): item is { id: string; name: string; role: string } => Boolean(item));
+
+  return res.json({ data: enriched, meta: { teachers: teacherOptions } });
 });
 
 apiRouter.post('/schools/:schoolId/timetables', requireAuth, (req: Request, res: Response) => {
@@ -867,6 +905,9 @@ apiRouter.post('/schools/:schoolId/timetables', requireAuth, (req: Request, res:
   const { classroomId, subjectId, teacherId, dayOfWeek, startTime, endTime, roomName } = parsed.data;
   if (startTime >= endTime) {
     return deny(res, 400, 'INVALID_TIME_RANGE', 'Jam selesai harus lebih besar dari jam mulai.');
+  }
+  if (String(endTime) <= String(startTime)) {
+    return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Waktu selesai harus lebih besar dari waktu mulai.' } });
   }
 
   const slotData = {
@@ -911,6 +952,66 @@ apiRouter.post('/schools/:schoolId/timetables', requireAuth, (req: Request, res:
   });
 
   return res.status(201).json({ data: newSlot });
+});
+
+apiRouter.patch('/schools/:schoolId/timetables/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const existing = db.timetableSlots.find(s => s.id === id && s.schoolId === schoolId && s.tenantId === auth.tenantId);
+  if (!existing) return deny(res, 404, 'NOT_FOUND', 'Jadwal tidak ditemukan.');
+
+  const classroomId = req.body?.classroomId ?? existing.classroomId;
+  const subjectId = req.body?.subjectId ?? existing.subjectId;
+  const teacherId = req.body?.teacherId ?? existing.teacherId;
+  const dayOfWeek = req.body?.dayOfWeek ?? existing.dayOfWeek;
+  const startTime = req.body?.startTime ?? existing.startTime;
+  const endTime = req.body?.endTime ?? existing.endTime;
+  const roomName = typeof req.body?.roomName === 'string' && req.body.roomName.trim() ? req.body.roomName.trim() : existing.roomName;
+
+  if (!classroomId || !subjectId || !teacherId || !dayOfWeek || !startTime || !endTime) {
+    return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Lengkapi seluruh data jadwal pelajaran.' } });
+  }
+  if (String(endTime) <= String(startTime)) {
+    return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Waktu selesai harus lebih besar dari waktu mulai.' } });
+  }
+
+  const candidate = {
+    tenantId: existing.tenantId,
+    schoolId: existing.schoolId,
+    academicYearId: existing.academicYearId,
+    classroomId,
+    subjectId,
+    teacherId,
+    dayOfWeek,
+    startTime,
+    endTime,
+    roomName,
+  };
+
+  const clashResult = db.checkTimetableClash(candidate, existing.id);
+  if (clashResult.hasClash) {
+    return res.status(409).json({
+      error: {
+        code: 'TIMETABLE_CLASH',
+        message: clashResult.reason || 'Terdeteksi bentrok jadwal pada waktu yang dipilih.',
+      },
+    });
+  }
+
+  Object.assign(existing, candidate);
+
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'TIMETABLE_SLOT_UPDATED',
+    resource: 'timetable',
+    resourceId: existing.id,
+    details: { dayOfWeek, startTime, endTime, classroomId, teacherId, roomName },
+  });
+
+  return res.json({ data: existing });
 });
 
 apiRouter.delete('/schools/:schoolId/timetables/:id', requireAuth, (req: Request, res: Response) => {
@@ -1097,10 +1198,139 @@ apiRouter.get('/schools/:schoolId/report-cards', requireAuth, (req: Request, res
 
   const enriched = cards.map(c => {
     const st = db.students.find(s => s.id === c.studentId);
+    const cls = db.classrooms.find(cl => cl.id === (c.classroomId || st?.classroomId));
+    const ay = db.academicYears.find(a => a.id === c.academicYearId);
+    const studentGrades = db.gradeEntries.filter(g => g.schoolId === schoolId && g.studentId === c.studentId);
+    const classAssessments = db.assessments.filter(a => a.schoolId === schoolId && a.classroomId === (c.classroomId || st?.classroomId));
+
+    const subjectMap = new Map<string, {
+      subjectId: string;
+      subjectName: string;
+      subjectCode: string;
+      kkm: number;
+      assessments: Array<{ id: string; title: string; type: string; score: number; maxScore: number; weight: number; dueDate: string; feedback: string }>;
+    }>();
+
+    for (const g of studentGrades) {
+      const ass = db.assessments.find(a => a.id === g.assessmentId);
+      if (!ass) continue;
+      const sub = db.subjects.find(s => s.id === ass.subjectId);
+      const subId = ass.subjectId;
+      if (!subjectMap.has(subId)) {
+        subjectMap.set(subId, {
+          subjectId: subId,
+          subjectName: sub?.name || 'Mata Pelajaran',
+          subjectCode: sub?.code || 'MP',
+          kkm: 75,
+          assessments: [],
+        });
+      }
+      subjectMap.get(subId)!.assessments.push({
+        id: ass.id,
+        title: ass.title,
+        type: ass.type,
+        score: g.score,
+        maxScore: ass.maxScore,
+        weight: ass.weight,
+        dueDate: ass.dueDate,
+        feedback: g.feedback || '',
+      });
+    }
+
+    // Ensure classroom assessments without grade entry yet still show up under their subject if student has no grades yet
+    if (subjectMap.size === 0) {
+      for (const ass of classAssessments) {
+        const sub = db.subjects.find(s => s.id === ass.subjectId);
+        if (!subjectMap.has(ass.subjectId)) {
+          subjectMap.set(ass.subjectId, {
+            subjectId: ass.subjectId,
+            subjectName: sub?.name || 'Mata Pelajaran',
+            subjectCode: sub?.code || 'MP',
+            kkm: 75,
+            assessments: [],
+          });
+        }
+      }
+    }
+
+    const subjectScores = Array.from(subjectMap.values()).map(item => {
+      const totalWeight = item.assessments.reduce((sum, a) => sum + (a.weight || 1), 0);
+      const weightedAvg = item.assessments.length > 0
+        ? Math.round(
+            (item.assessments.reduce((sum, a) => sum + a.score * (a.weight || 1), 0) / (totalWeight || item.assessments.length)) * 10
+          ) / 10
+        : c.finalAverage;
+      const predicate = weightedAvg >= 90 ? 'Sangat Baik' : weightedAvg >= 80 ? 'Baik' : weightedAvg >= 75 ? 'Cukup' : 'Perlu Bimbingan';
+      return {
+        ...item,
+        average: weightedAvg,
+        predicate,
+        passed: weightedAvg >= item.kkm,
+      };
+    });
+
+    const classmates = db.students.filter(
+      s => s.schoolId === schoolId && s.classroomId === (c.classroomId || st?.classroomId) && s.status === 'ACTIVE'
+    );
+    const peerCards = db.reportCards
+      .filter(rc => rc.schoolId === schoolId && classmates.some(cm => cm.id === rc.studentId))
+      .reduce<typeof db.reportCards>((acc, rc) => {
+        const existing = acc.find(x => x.studentId === rc.studentId);
+        if (!existing || rc.version > existing.version) {
+          return [...acc.filter(x => x.studentId !== rc.studentId), rc];
+        }
+        return acc;
+      }, [])
+      .sort((a, b) => b.finalAverage - a.finalAverage);
+    const rankIdx = peerCards.findIndex(rc => rc.studentId === c.studentId);
+    const classRank = rankIdx >= 0 ? rankIdx + 1 : null;
+
+    const studentAtt = db.attendanceRecords.filter(r => r.schoolId === schoolId && r.studentId === c.studentId);
+    const presentCount = studentAtt.filter(r => r.status === 'HADIR' || r.status === 'TERLAMBAT').length;
+    const attendanceSummary = {
+      totalDays: studentAtt.length,
+      present: studentAtt.filter(r => r.status === 'HADIR').length,
+      late: studentAtt.filter(r => r.status === 'TERLAMBAT').length,
+      sick: studentAtt.filter(r => r.status === 'SAKIT').length,
+      permit: studentAtt.filter(r => r.status === 'IZIN').length,
+      absent: studentAtt.filter(r => r.status === 'ALFA').length,
+      rate: studentAtt.length > 0 ? Math.round((presentCount * 100) / studentAtt.length) : 100,
+    };
+
+    const studentBehavior = db.behaviorRecords.filter(b => b.schoolId === schoolId && b.studentId === c.studentId);
+    const meritPoints = studentBehavior.filter(b => b.type === 'MERIT').reduce((sum, b) => sum + Math.max(0, b.points), 0);
+    const demeritPoints = studentBehavior.filter(b => b.type === 'DEMERIT').reduce((sum, b) => sum + Math.abs(b.points), 0);
+
+    const extracurriculars = db.eventRegistrations
+      .filter(reg => reg.schoolId === schoolId && reg.studentId === c.studentId && reg.status !== 'CANCELLED')
+      .map(reg => {
+        const ev = db.schoolEvents.find(e => e.id === reg.eventId);
+        return {
+          id: reg.id,
+          title: ev?.title || 'Kegiatan Sekolah',
+          kind: ev?.kind || 'EXTRACURRICULAR',
+          status: reg.status,
+          startAt: ev?.startAt || reg.createdAt,
+        };
+      });
+
     return {
       ...c,
       studentName: st?.fullName,
       studentNis: st?.nis,
+      classroomName: cls?.name || 'Kelas',
+      academicYearName: ay?.name || '2026/2027',
+      semester: 'Ganjil',
+      classRank,
+      classSize: classmates.length,
+      subjectScores,
+      attendanceSummary,
+      behaviorSummary: {
+        meritPoints,
+        demeritPoints,
+        records: studentBehavior.slice(0, 8),
+      },
+      extracurriculars,
     };
   });
 
@@ -1296,12 +1526,40 @@ apiRouter.get('/schools/:schoolId/lms/assignments', requireAuth, (req: Request, 
   const enriched = assignments.map(a => {
     const sub = db.subjects.find(s => s.id === a.subjectId);
     const cls = db.classrooms.find(c => c.id === a.classroomId);
-    const subs = db.assignmentSubmissions.filter(subm => subm.assignmentId === a.id);
+    const classStudents = db.students.filter(
+      st => st.schoolId === schoolId && st.classroomId === a.classroomId && st.status === 'ACTIVE'
+    );
+    const allSubs = db.assignmentSubmissions.filter(subm => subm.assignmentId === a.id);
+    const visibleSubs =
+      auth.role === 'STUDENT' || auth.role === 'PARENT_GUARDIAN'
+        ? allSubs.filter(subm => ownsStudent(auth, subm.studentId))
+        : allSubs;
+    const gradedSubs = allSubs.filter(subm => typeof subm.score === 'number');
+    const averageScore = gradedSubs.length
+      ? Math.round(gradedSubs.reduce((acc, s) => acc + (s.score || 0), 0) / gradedSubs.length)
+      : null;
     return {
       ...a,
       subjectName: sub?.name,
       classroomName: cls?.name,
-      submissionsCount: subs.length,
+      submissionsCount: allSubs.length,
+      totalClassStudents: classStudents.length,
+      gradedCount: gradedSubs.length,
+      averageScore,
+      submissions: visibleSubs.map(subm => {
+        const st = db.students.find(s => s.id === subm.studentId);
+        return {
+          id: subm.id,
+          studentId: subm.studentId,
+          studentName: st?.fullName || 'Siswa',
+          nis: st?.nis || '',
+          content: subm.content,
+          submittedAt: subm.submittedAt,
+          score: subm.score,
+          feedback: subm.feedback,
+          status: subm.status,
+        };
+      }),
     };
   });
   return res.json({ data: enriched });
@@ -1342,6 +1600,346 @@ apiRouter.post('/schools/:schoolId/lms/assignments', requireAuth, (req: Request,
   db.assignments.unshift(newAssign);
   db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'LMS_ASSIGNMENT_CREATED', resource: 'assignment', resourceId: newAssign.id, details: { title: newAssign.title } });
   return res.status(201).json({ data: newAssign });
+});
+
+apiRouter.post('/schools/:schoolId/lms/assignments/:assignmentId/grade', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, assignmentId } = req.params;
+  const { studentId, score, feedback, content } = req.body || {};
+
+  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
+  if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
+  if (auth.role === 'STUDENT' || auth.role === 'PARENT_GUARDIAN') {
+    return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Hanya guru atau admin yang dapat menilai tugas.' } });
+  }
+
+  const assignment = db.assignments.find(
+    a => a.id === assignmentId && a.schoolId === schoolId && a.tenantId === auth.tenantId
+  );
+  if (!assignment || !classAccess(auth, assignment.classroomId)) {
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Tugas tidak ditemukan.' } });
+  }
+  const student = db.students.find(
+    st => st.id === studentId && st.schoolId === schoolId && st.tenantId === auth.tenantId && st.classroomId === assignment.classroomId
+  );
+  if (!student) {
+    return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Siswa tidak valid untuk kelas tugas ini.' } });
+  }
+  const numericScore = Number(score);
+  if (!Number.isFinite(numericScore) || numericScore < 0 || numericScore > (assignment.maxScore || 100)) {
+    return res.status(400).json({
+      error: { code: 'BAD_REQUEST', message: `Nilai harus berada antara 0 sampai ${assignment.maxScore || 100}.` },
+    });
+  }
+
+  let submission = db.assignmentSubmissions.find(
+    s => s.assignmentId === assignment.id && s.studentId === student.id && s.schoolId === schoolId
+  );
+  if (submission) {
+    submission.score = numericScore;
+    submission.feedback = String(feedback || '').trim();
+    submission.status = 'GRADED';
+  } else {
+    submission = {
+      id: `subm_${crypto.randomUUID()}`,
+      tenantId: auth.tenantId,
+      schoolId,
+      assignmentId: assignment.id,
+      studentId: student.id,
+      content: String(content || 'Dicatat dan dinilai langsung oleh guru.').trim(),
+      submittedAt: new Date().toISOString(),
+      score: numericScore,
+      feedback: String(feedback || '').trim(),
+      status: 'GRADED',
+    };
+    db.assignmentSubmissions.unshift(submission);
+  }
+  return res.json({ data: submission });
+});
+
+apiRouter.get('/schools/:schoolId/lms/overview', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
+  if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
+
+  const isLearner = auth.role === 'STUDENT' || auth.role === 'PARENT_GUARDIAN';
+  const classrooms = db.classrooms
+    .filter(c => c.schoolId === schoolId && classAccess(auth, c.id))
+    .map(c => {
+      const classStudents = db.students.filter(
+        st => st.schoolId === schoolId && st.classroomId === c.id && st.status === 'ACTIVE'
+      );
+      const classModules = db.courseModules.filter(m => m.schoolId === schoolId && m.classroomId === c.id);
+      const classAssignments = db.assignments.filter(a => a.schoolId === schoolId && a.classroomId === c.id);
+      const classExams = db.examPapers.filter(e => e.schoolId === schoolId && e.classroomId === c.id);
+      return {
+        id: c.id,
+        name: c.name,
+        gradeLevel: c.gradeLevel,
+        studentsCount: classStudents.length,
+        modulesCount: classModules.length,
+        assignmentsCount: classAssignments.length,
+        quizzesCount: classExams.length,
+        students: isLearner
+          ? []
+          : classStudents.map(st => ({ id: st.id, nis: st.nis, fullName: st.fullName, gender: st.gender })),
+      };
+    });
+
+  const classroomIds = new Set(classrooms.map(c => c.id));
+  const quizzes = db.examPapers
+    .filter(e => e.schoolId === schoolId && classroomIds.has(e.classroomId))
+    .map(e => {
+      const sub = db.subjects.find(s => s.id === e.subjectId);
+      const cls = db.classrooms.find(c => c.id === e.classroomId);
+      const attempts = db.examAttempts.filter(att => att.examPaperId === e.id && att.isFinalized);
+      const avgScore = attempts.length
+        ? Math.round(attempts.reduce((acc, a) => acc + (a.autoScore || 0), 0) / attempts.length)
+        : null;
+      return {
+        id: e.id,
+        classroomId: e.classroomId,
+        classroomName: cls?.name || 'Kelas',
+        subjectId: e.subjectId,
+        subjectName: sub?.name || 'Mapel',
+        title: e.title,
+        token: isLearner ? undefined : e.token,
+        durationMinutes: e.durationMinutes,
+        questionsCount: e.questionIds.length,
+        attemptsCount: isLearner
+          ? attempts.filter(a => ownsStudent(auth, a.studentId)).length
+          : attempts.length,
+        averageScore: avgScore,
+        isActive: e.isActive,
+        createdAt: e.createdAt,
+      };
+    });
+
+  // Question Bank is strictly restricted to staff/teachers (never exposed to students)
+  const questions = isLearner
+    ? []
+    : db.questions
+        .filter(q => q.schoolId === schoolId && q.tenantId === auth.tenantId)
+        .map(q => {
+          const sub = db.subjects.find(s => s.id === q.subjectId);
+          return {
+            id: q.id,
+            subjectId: q.subjectId,
+            subjectName: sub?.name || 'Umum',
+            type: q.type,
+            prompt: q.prompt,
+            options: q.options,
+            correctOptionIndex: q.correctOptionIndex,
+            scoreWeight: q.scoreWeight,
+          };
+        });
+
+  // Real student learning progress & remedial/enrichment classification
+  const scopedStudents = db.students.filter(
+    st =>
+      st.schoolId === schoolId &&
+      st.status === 'ACTIVE' &&
+      classroomIds.has(st.classroomId) &&
+      (!isLearner || ownsStudent(auth, st.id))
+  );
+
+  const studentProgress = scopedStudents.map(st => {
+    const cls = db.classrooms.find(c => c.id === st.classroomId);
+    const subs = db.assignmentSubmissions.filter(s => s.studentId === st.id && s.schoolId === schoolId);
+    const attempts = db.examAttempts.filter(a => a.studentId === st.id && a.schoolId === schoolId && a.isFinalized);
+    const grades = db.gradeEntries.filter(g => g.studentId === st.id && g.schoolId === schoolId);
+    const scores: number[] = [];
+    for (const s of subs) if (typeof s.score === 'number') scores.push(s.score);
+    for (const a of attempts) if (typeof a.autoScore === 'number') scores.push(a.autoScore);
+    for (const g of grades) if (typeof g.score === 'number') scores.push(g.score);
+
+    const avg = scores.length ? Math.round(scores.reduce((a, b) => a + b, 0) / scores.length) : null;
+    const status: 'PENGAYAAN' | 'TUNTAS' | 'PROSES' | 'REMEDIAL' =
+      avg === null ? 'PROSES' : avg >= 88 ? 'PENGAYAAN' : avg >= 75 ? 'TUNTAS' : 'REMEDIAL';
+    return {
+      studentId: st.id,
+      nis: st.nis,
+      fullName: st.fullName,
+      gender: st.gender,
+      classroomId: st.classroomId,
+      classroomName: cls?.name || 'Kelas',
+      averageScore: avg,
+      submissionsDone: subs.length,
+      quizzesDone: attempts.length,
+      status,
+    };
+  });
+
+  const scoredStudents = studentProgress.filter(sp => sp.averageScore !== null);
+  const averageMasteryPct = scoredStudents.length
+    ? Math.round(scoredStudents.reduce((acc, s) => acc + (s.averageScore || 0), 0) / scoredStudents.length)
+    : 0;
+  const masteredCount = studentProgress.filter(sp => sp.status === 'TUNTAS' || sp.status === 'PENGAYAAN').length;
+  const inProgressCount = studentProgress.filter(sp => sp.status === 'PROSES').length;
+  const needsSupportCount = studentProgress.filter(sp => sp.status === 'REMEDIAL').length;
+
+  const recentActivities: Array<{
+    id: string;
+    kind: 'MODULE' | 'ASSIGNMENT' | 'QUIZ' | 'SUBMISSION';
+    title: string;
+    subtitle: string;
+    classroomName: string;
+    timestamp: string;
+  }> = [];
+
+  for (const m of db.courseModules.filter(x => x.schoolId === schoolId && classroomIds.has(x.classroomId))) {
+    const cls = db.classrooms.find(c => c.id === m.classroomId);
+    recentActivities.push({
+      id: m.id,
+      kind: 'MODULE',
+      title: `Materi: ${m.title}`,
+      subtitle: db.subjects.find(s => s.id === m.subjectId)?.name || 'Materi',
+      classroomName: cls?.name || 'Kelas',
+      timestamp: m.createdAt,
+    });
+  }
+  for (const a of db.assignments.filter(x => x.schoolId === schoolId && classroomIds.has(x.classroomId))) {
+    const cls = db.classrooms.find(c => c.id === a.classroomId);
+    recentActivities.push({
+      id: a.id,
+      kind: 'ASSIGNMENT',
+      title: `Tugas: ${a.title}`,
+      subtitle: `Tenggat ${a.dueDate}`,
+      classroomName: cls?.name || 'Kelas',
+      timestamp: a.createdAt,
+    });
+  }
+  for (const q of quizzes) {
+    recentActivities.push({
+      id: q.id,
+      kind: 'QUIZ',
+      title: `Kuis: ${q.title}`,
+      subtitle: `${q.questionsCount} soal · ${q.durationMinutes} mnt`,
+      classroomName: q.classroomName,
+      timestamp: q.createdAt,
+    });
+  }
+
+  recentActivities.sort((a, b) => Date.parse(b.timestamp || '') - Date.parse(a.timestamp || ''));
+
+  return res.json({
+    data: {
+      classrooms,
+      quizzes,
+      questions,
+      progress: {
+        averageMasteryPct,
+        masteredCount,
+        inProgressCount,
+        needsSupportCount,
+        totalStudents: studentProgress.length,
+        students: studentProgress,
+      },
+      recentActivities: recentActivities.slice(0, 8),
+    },
+  });
+});
+
+apiRouter.post('/schools/:schoolId/lms/questions', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  const { subjectId, prompt, options, correctOptionIndex, scoreWeight } = req.body || {};
+
+  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
+  if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
+  if (auth.role === 'STUDENT' || auth.role === 'PARENT_GUARDIAN') {
+    return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Hanya guru atau admin yang dapat menambah bank soal.' } });
+  }
+  if (!subjectId || !prompt || !Array.isArray(options) || options.length < 2) {
+    return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Mata pelajaran, pertanyaan, dan minimal 2 pilihan jawaban wajib diisi.' } });
+  }
+  const cleanOptions = options.map((o: unknown) => String(o || '').trim()).filter(Boolean);
+  const idx = Number(correctOptionIndex);
+  if (cleanOptions.length < 2 || !Number.isInteger(idx) || idx < 0 || idx >= cleanOptions.length) {
+    return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Pilihan jawaban dan kunci jawaban tidak valid.' } });
+  }
+
+  const newQ = {
+    id: `q_${crypto.randomUUID()}`,
+    tenantId: auth.tenantId,
+    schoolId,
+    subjectId: String(subjectId),
+    type: 'MULTIPLE_CHOICE' as const,
+    prompt: String(prompt).trim(),
+    options: cleanOptions,
+    correctOptionIndex: idx,
+    scoreWeight: Math.max(1, Number(scoreWeight) || 20),
+  };
+  db.questions.unshift(newQ);
+  return res.status(201).json({ data: newQ });
+});
+
+apiRouter.post('/schools/:schoolId/lms/quizzes', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  const { classroomId, subjectId, title, durationMinutes, token: rawToken, questionIds } = req.body || {};
+
+  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
+  if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
+  if (auth.role === 'STUDENT' || auth.role === 'PARENT_GUARDIAN') {
+    return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Hanya guru atau admin yang dapat membuat kuis.' } });
+  }
+  if (!classroomId || !subjectId || !title) {
+    return res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Judul kuis, kelas, dan mata pelajaran wajib diisi.' } });
+  }
+  if (!classAccess(auth, String(classroomId))) {
+    return res.status(403).json({ error: { code: 'FORBIDDEN_CLASS', message: 'Anda tidak memiliki akses ke kelas ini.' } });
+  }
+
+  const schoolQuestions = db.questions.filter(q => q.schoolId === schoolId && q.tenantId === auth.tenantId);
+  const chosenIds =
+    Array.isArray(questionIds) && questionIds.length > 0
+      ? questionIds.filter((id: string) => schoolQuestions.some(q => q.id === id))
+      : schoolQuestions
+          .filter(q => q.subjectId === subjectId)
+          .slice(0, 10)
+          .map(q => q.id);
+  const finalQuestionIds = chosenIds.length > 0 ? chosenIds : schoolQuestions.slice(0, 5).map(q => q.id);
+
+  const generatedToken =
+    String(rawToken || '')
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '') ||
+    `KUIS${Math.floor(100 + Math.random() * 900)}`;
+
+  const newExam = {
+    id: `quiz_${crypto.randomUUID()}`,
+    tenantId: auth.tenantId,
+    schoolId,
+    classroomId: String(classroomId),
+    subjectId: String(subjectId),
+    title: String(title).trim(),
+    token: generatedToken,
+    durationMinutes: Math.max(5, Math.min(240, Number(durationMinutes) || 30)),
+    questionIds: finalQuestionIds,
+    isActive: true,
+    createdAt: new Date().toISOString(),
+  };
+  db.examPapers.unshift(newExam);
+  return res.status(201).json({ data: newExam });
+});
+
+apiRouter.post('/schools/:schoolId/lms/quizzes/:id/toggle', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
+  if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
+  if (auth.role === 'STUDENT' || auth.role === 'PARENT_GUARDIAN') {
+    return res.status(403).json({ error: { code: 'FORBIDDEN', message: 'Hanya guru atau admin yang dapat mengubah status ujian.' } });
+  }
+  const exam = db.examPapers.find(e => e.id === id && e.schoolId === schoolId && e.tenantId === auth.tenantId);
+  if (!exam || !classAccess(auth, exam.classroomId)) {
+    return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Paket ujian tidak ditemukan.' } });
+  }
+  exam.isActive = typeof req.body?.isActive === 'boolean' ? req.body.isActive : !exam.isActive;
+  return res.json({ data: exam });
 });
 
 apiRouter.delete('/schools/:schoolId/lms/assignments/:id', requireAuth, (req: Request, res: Response) => {
@@ -1453,9 +2051,52 @@ apiRouter.get('/schools/:schoolId/cbt/exams', requireAuth, (req: Request, res: R
       myAttempt: auth.role === 'STUDENT'
         ? (studentAttempt ? { status: studentAttempt.isFinalized ? 'FINALIZED' : 'IN_PROGRESS', isFinalized: studentAttempt.isFinalized, autoScore: studentAttempt.autoScore, submittedAt: studentAttempt.submittedAt } : null)
         : undefined,
+      myScore: auth.role === 'STUDENT' && studentAttempt?.isFinalized ? studentAttempt.autoScore : undefined,
     };
   });
   return res.json({ data: enriched });
+});
+
+apiRouter.get('/schools/:schoolId/cbt/results', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
+  if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
+
+  const isLearner = auth.role === 'STUDENT' || auth.role === 'PARENT_GUARDIAN';
+  const scopedExams = db.examPapers.filter(e => e.schoolId === schoolId && classAccess(auth, e.classroomId));
+  const examMap = new Map(scopedExams.map(e => [e.id, e]));
+
+  const results = db.examAttempts
+    .filter(a => {
+      if (a.schoolId !== schoolId || a.tenantId !== auth.tenantId) return false;
+      if (!examMap.has(a.examPaperId)) return false;
+      if (isLearner && !ownsStudent(auth, a.studentId)) return false;
+      return true;
+    })
+    .map(a => {
+      const exam = examMap.get(a.examPaperId)!;
+      const student = db.students.find(st => st.id === a.studentId);
+      const sub = db.subjects.find(s => s.id === exam.subjectId);
+      const cls = db.classrooms.find(c => c.id === exam.classroomId);
+      return {
+        id: a.id,
+        examId: exam.id,
+        examTitle: exam.title,
+        subjectName: sub?.name || 'Mapel',
+        classroomName: cls?.name || 'Kelas',
+        studentId: a.studentId,
+        studentName: student?.fullName || 'Siswa',
+        nis: student?.nis || '',
+        autoScore: a.autoScore,
+        isFinalized: a.isFinalized,
+        startedAt: a.startedAt,
+        submittedAt: a.submittedAt,
+      };
+    })
+    .sort((a, b) => Date.parse(b.submittedAt || b.startedAt) - Date.parse(a.submittedAt || a.startedAt));
+
+  return res.json({ data: results });
 });
 
 apiRouter.get('/schools/:schoolId/cbt/exams/:id/questions', requireAuth, (req: Request, res: Response) => {
@@ -2876,6 +3517,7 @@ apiRouter.get('/parent-portal/my-children', requireAuth, (req: Request, res: Res
   const children = db.students.filter(s => childIds.includes(s.id) && ownsStudent(auth,s.id));
 
   const enriched = children.map(child => {
+    const school = db.schools.find(s => s.id === child.schoolId && s.tenantId === auth.tenantId) || null;
     const classroom = db.classrooms.find(c => c.id === child.classroomId);
     const invoices = db.invoices.filter(i => i.studentId === child.id);
     const wallet = db.walletAccounts.find(w => w.studentId === child.id);
@@ -2883,18 +3525,129 @@ apiRouter.get('/parent-portal/my-children', requireAuth, (req: Request, res: Res
     const attendance = db.attendanceRecords.filter(r => r.studentId === child.id);
     const reportCard = db.reportCards.find(rc => rc.studentId === child.id && rc.status === 'PUBLISHED');
 
+    // Compute real class size and rank from classroom peers (no mock numbers)
+    const classmates = db.students.filter(
+      s => s.schoolId === child.schoolId && s.classroomId === child.classroomId && s.status === 'ACTIVE'
+    );
+    const classReportCards = db.reportCards
+      .filter(rc => rc.schoolId === child.schoolId && classmates.some(cm => cm.id === rc.studentId))
+      .sort((a, b) => b.finalAverage - a.finalAverage);
+    const rankIndex = classReportCards.findIndex(rc => rc.studentId === child.id);
+    const classRank = rankIndex >= 0 ? rankIndex + 1 : null;
+
+    // Real merit points from student behavior records
+    const behaviorList = db.behaviorRecords.filter(
+      b => b.schoolId === child.schoolId && b.studentId === child.id
+    );
+    const meritPoints = behaviorList
+      .filter(b => b.type === 'MERIT')
+      .reduce((sum, b) => sum + Math.max(0, b.points), 0);
+
+    // Real classroom timetable schedule (M06)
+    const schedule = enabled('M06')
+      ? db.timetableSlots
+          .filter(t => t.schoolId === child.schoolId && t.classroomId === child.classroomId)
+          .map(t => ({
+            ...t,
+            subjectName: db.subjects.find(s => s.id === t.subjectId)?.name || 'Mata Pelajaran',
+            teacherName: db.users.find(u => u.id === t.teacherId)?.name || 'Guru Pengampu',
+          }))
+      : [];
+
+    // Real classroom assignments + child submission status (M09)
+    const assignments = enabled('M09')
+      ? db.assignments
+          .filter(a => a.schoolId === child.schoolId && a.classroomId === child.classroomId)
+          .map(a => {
+            const sub = db.assignmentSubmissions.find(
+              s => s.assignmentId === a.id && s.studentId === child.id
+            );
+            return {
+              id: a.id,
+              title: a.title,
+              dueDate: a.dueDate,
+              maxScore: a.maxScore,
+              subjectName: db.subjects.find(s => s.id === a.subjectId)?.name || 'Mata Pelajaran',
+              status: sub ? sub.status : 'PENDING',
+              score: sub?.score ?? null,
+              feedback: sub?.feedback || null,
+            };
+          })
+      : [];
+
+    // Real UKS health profile & clinic visits (M27)
+    const healthProfile = enabled('M27')
+      ? db.healthProfiles.find(h => h.schoolId === child.schoolId && h.studentId === child.id) || null
+      : null;
+    const clinicVisits = enabled('M27')
+      ? db.clinicVisits
+          .filter(v => v.schoolId === child.schoolId && v.studentId === child.id)
+          .slice(0, 5)
+      : [];
+
+    // Real school announcements relevant to parents (M20)
+    const announcements = enabled('M20')
+      ? db.announcements
+          .filter(
+            a =>
+              a.schoolId === child.schoolId &&
+              ['ALL', 'PARENTS'].includes(a.targetRole)
+          )
+          .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
+          .slice(0, 6)
+      : [];
+
+    // Real school events & child registration status (M25)
+    const upcomingEvents = enabled('M25')
+      ? db.schoolEvents
+          .filter(e => e.schoolId === child.schoolId && e.tenantId === auth.tenantId && e.status === 'OPEN')
+          .sort((a, b) => a.startAt.localeCompare(b.startAt))
+          .slice(0, 8)
+          .map(e => {
+            const reg = db.eventRegistrations.find(
+              r => r.eventId === e.id && r.studentId === child.id && r.status !== 'CANCELLED'
+            );
+            return {
+              id: e.id,
+              title: e.title,
+              description: e.description,
+              kind: e.kind,
+              startAt: e.startAt,
+              endAt: e.endAt,
+              requiresGuardianConsent: e.requiresGuardianConsent,
+              ticketPrice: e.ticketPrice || 0,
+              registrationStatus: reg?.status || null,
+            };
+          })
+      : [];
+
     return {
       child,
+      school: school ? { id: school.id, name: school.name, phone: school.phone, address: school.address, npsn: school.npsn } : null,
       classroom,
-      invoices: enabled('M11')?invoices:[],
-      wallet: enabled('M12')?wallet:null,
-      card: enabled('M14')?card:null,
+      invoices: enabled('M11') ? invoices : [],
+      wallet: enabled('M12') ? wallet : null,
+      card: enabled('M14') ? card : null,
       attendanceSummary: {
-        totalDays: enabled('M07')?attendance.length:0,
-        present: enabled('M07')?attendance.filter(a => a.status === 'HADIR').length:0,
-        rate: enabled('M07')&&attendance.length?Math.round(attendance.filter(a => a.status === 'HADIR').length*100/attendance.length):0,
+        totalDays: enabled('M07') ? attendance.length : 0,
+        present: enabled('M07') ? attendance.filter(a => a.status === 'HADIR').length : 0,
+        rate:
+          enabled('M07') && attendance.length
+            ? Math.round((attendance.filter(a => a.status === 'HADIR').length * 100) / attendance.length)
+            : 0,
       },
-      reportCard: enabled('M08')?reportCard:null,
+      reportCard: enabled('M08') ? reportCard : null,
+      academicStats: {
+        classRank: enabled('M08') ? classRank : null,
+        classSize: classmates.length,
+        meritPoints: enabled('M19') ? meritPoints : 0,
+      },
+      schedule,
+      assignments,
+      healthProfile,
+      clinicVisits,
+      announcements,
+      upcomingEvents,
     };
   });
 
@@ -2906,6 +3659,7 @@ apiRouter.get('/parent-portal/my-children', requireAuth, (req: Request, res: Res
         .map(c => ({
           ...c,
           teacherName: db.users.find(u => u.id === c.teacherId)?.name || 'Wali Kelas',
+          location: 'Ruang Konsultasi BK',
         }))
     : [];
 
@@ -3015,17 +3769,25 @@ apiRouter.get('/teacher-portal/me', requireAuth, (req: Request, res: Response) =
   const students = enabled('M05')
     ? db.students.filter(s => s.tenantId === auth.tenantId && classIds.has(s.classroomId) && s.status === 'ACTIVE')
     : [];
+  const studentsByClass: Record<string, number> = {};
+  for (const s of students) {
+    studentsByClass[s.classroomId] = (studentsByClass[s.classroomId] || 0) + 1;
+  }
   const timetable = enabled('M06')
     ? db.timetableSlots
         .filter(t => t.tenantId === auth.tenantId && classIds.has(t.classroomId) && (['TEACHER', 'HOMEROOM_TEACHER'].includes(auth.role) ? t.teacherId === auth.user.id || classrooms.some(c => c.id === t.classroomId && c.homeroomTeacherId === auth.user.id) : true))
         .map(t => ({ ...t, subjectName: subjectsById.get(t.subjectId) || t.subjectId, classroomName: classesById.get(t.classroomId) || t.classroomId }))
     : [];
   const attendanceSessions = enabled('M07')
-    ? db.attendanceSessions.filter(s => s.tenantId === auth.tenantId && classIds.has(s.classroomId)).map(s => ({
-        ...s,
-        classroomName: classesById.get(s.classroomId) || s.classroomId,
-        recordedCount: db.attendanceRecords.filter(r => r.sessionId === s.id).length,
-      }))
+    ? db.attendanceSessions.filter(s => s.tenantId === auth.tenantId && classIds.has(s.classroomId)).map(s => {
+        const recs = db.attendanceRecords.filter(r => r.sessionId === s.id);
+        return {
+          ...s,
+          classroomName: classesById.get(s.classroomId) || s.classroomId,
+          recordedCount: recs.length,
+          presentCount: recs.filter(r => r.status === 'HADIR' || r.status === 'TERLAMBAT').length,
+        };
+      })
     : [];
   const assessments = enabled('M08')
     ? db.assessments.filter(a => a.tenantId === auth.tenantId && classIds.has(a.classroomId)).map(a => ({
@@ -3035,13 +3797,37 @@ apiRouter.get('/teacher-portal/me', requireAuth, (req: Request, res: Response) =
       }))
     : [];
   const lmsModules = enabled('M09')
-    ? db.courseModules.filter(m => m.tenantId === auth.tenantId && classIds.has(m.classroomId))
+    ? db.courseModules
+        .filter(m => m.tenantId === auth.tenantId && classIds.has(m.classroomId))
+        .map(m => ({ ...m, subjectName: subjectsById.get(m.subjectId) || m.subjectId, classroomName: classesById.get(m.classroomId) || m.classroomId }))
     : [];
   const assignments = enabled('M09')
-    ? db.assignments.filter(a => a.tenantId === auth.tenantId && classIds.has(a.classroomId))
+    ? db.assignments
+        .filter(a => a.tenantId === auth.tenantId && classIds.has(a.classroomId))
+        .map(a => ({ ...a, subjectName: subjectsById.get(a.subjectId) || a.subjectId, classroomName: classesById.get(a.classroomId) || a.classroomId }))
     : [];
   const exams = enabled('M10')
-    ? db.examPapers.filter(e => e.tenantId === auth.tenantId && classIds.has(e.classroomId))
+    ? db.examPapers
+        .filter(e => e.tenantId === auth.tenantId && classIds.has(e.classroomId))
+        .map(e => ({ ...e, subjectName: subjectsById.get(e.subjectId) || e.subjectId, classroomName: classesById.get(e.classroomId) || e.classroomId }))
+    : [];
+  const announcements = enabled('M20')
+    ? db.announcements
+        .filter(a => a.tenantId === auth.tenantId && (!schoolId || a.schoolId === schoolId))
+        .slice()
+        .sort((a, b) => String(b.publishedAt || '').localeCompare(String(a.publishedAt || '')))
+        .slice(0, 6)
+    : [];
+  const events = enabled('M25')
+    ? db.schoolEvents
+        .filter(e => e.tenantId === auth.tenantId && (!schoolId || e.schoolId === schoolId))
+        .slice()
+        .sort((a, b) => {
+          const openDiff = (a.status === 'OPEN' ? 0 : 1) - (b.status === 'OPEN' ? 0 : 1);
+          if (openDiff !== 0) return openDiff;
+          return String(a.startAt || '').localeCompare(String(b.startAt || ''));
+        })
+        .slice(0, 6)
     : [];
 
   return res.json({
@@ -3057,11 +3843,16 @@ apiRouter.get('/teacher-portal/me', requireAuth, (req: Request, res: Response) =
         lmsModulesCount: lmsModules.length,
         activeExamsCount: exams.filter(e => e.isActive).length,
       },
+      studentsByClass,
       classrooms,
       timetable,
       attendanceSessions,
       assessments,
       assignments,
+      lmsModules,
+      exams,
+      announcements,
+      events,
     },
   });
 });

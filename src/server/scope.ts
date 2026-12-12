@@ -78,7 +78,7 @@ export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
   }
   if(segment==='cbt'&&path.endsWith('/submit')&&auth.role!=='STUDENT'){deny(res,403,'FORBIDDEN_ROLE','Hanya siswa yang dapat mengirim ujian.');return false;}
   if(teacher&&segment==='cbt'&&req.params.id&&!path.includes('/questions/')){const ex=db.examPapers.find(e=>e.id===req.params.id);if(ex&&!classAccess(auth,ex.classroomId)){deny(res,403,'FORBIDDEN_CLASS','Kelas tidak ditugaskan.');return false;}}
-  if(teacher&&teacherWrite&&!path.endsWith('/attendance/offline-batch')&&!path.includes('/cbt/questions')&&!path.includes('/lms/submissions/')){
+  if(teacher&&teacherWrite&&!path.endsWith('/attendance/offline-batch')&&!path.includes('/cbt/questions')&&!path.includes('/lms/submissions/')&&!path.includes('/lms/questions')&&!path.includes('/lms/quizzes/')){
    const classroomIds=[req.body?.classroomId,db.attendanceSessions.find(x=>x.id===req.body?.sessionId)?.classroomId,db.assessments.find(x=>x.id===req.body?.assessmentId)?.classroomId,db.students.find(x=>x.id===req.body?.studentId)?.classroomId,req.params.id&&segment==='cbt'?db.examPapers.find(x=>x.id===req.params.id)?.classroomId:undefined].filter(Boolean);
    if(!classroomIds.length||new Set(classroomIds).size!==1||classroomIds.some(id=>!classAccess(auth,id))){deny(res,403,'FORBIDDEN_CLASS','Kelas tidak ditugaskan.');return false;}
   }

@@ -121,8 +121,8 @@ export default function CounselingSafetyView({
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-[#B48228]/20 text-[#DFBF73] border border-[#B48228]/40">
                 Terenkripsi End-to-End
               </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-white/10 text-stone-200 border border-white/20">
-                M19, M27, M35, M36, M37
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 text-stone-200 border border-white/20">
+                BK, UKS &amp; Layanan Inklusi
               </span>
             </div>
           </div>
@@ -170,7 +170,7 @@ export default function CounselingSafetyView({
               : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
           }`}
         >
-          Bimbingan Konseling (M19)
+          Bimbingan Konseling
         </button>
         <button
           hidden={!planModules.includes('M36')} onClick={() => setActiveSection('bullying')}
@@ -180,7 +180,7 @@ export default function CounselingSafetyView({
               : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
           }`}
         >
-          Pos Anti-Bullying (M36) ({bullyingReports.length})
+          Pos Anti-Bullying ({bullyingReports.length})
         </button>
         <button
           hidden={!planModules.includes('M35')} onClick={() => setActiveSection('emergency')}
@@ -190,7 +190,7 @@ export default function CounselingSafetyView({
               : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
           }`}
         >
-          Kesiapsiagaan Darurat (M35)
+          Kesiapsiagaan Darurat
         </button>
         <button
           hidden={!planModules.includes('M37')} onClick={() => setActiveSection('inclusive')}
@@ -200,7 +200,7 @@ export default function CounselingSafetyView({
               : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
           }`}
         >
-          Pendidikan Inklusi / IEP (M37) ({inclusivePlans.length})
+          Pendidikan Inklusi / IEP ({inclusivePlans.length})
         </button>
         <button
           hidden={!planModules.includes('M27')} onClick={() => setActiveSection('uks')}
@@ -210,7 +210,7 @@ export default function CounselingSafetyView({
               : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
           }`}
         >
-          Klinik UKS &amp; Alergi (M27)
+          Klinik UKS &amp; Alergi
         </button>
       </div>
 
@@ -458,7 +458,7 @@ export default function CounselingSafetyView({
           <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <HeartPulse className="w-4 h-4 text-rose-600" />
-              <span>Profil Medis &amp; Peringatan Alergi Siswa (M27)</span>
+              <span>Profil Medis &amp; Peringatan Alergi Siswa</span>
             </h3>
             {healthProfiles.length === 0 ? (
               <p className="text-xs text-slate-500 py-4 text-center">Belum ada profil medis siswa yang tercatat.</p>

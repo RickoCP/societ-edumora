@@ -11,6 +11,7 @@ const max=5*1024*1024;
 const quota:Record<string,number>={BASIC:100*1024**2,PRO:1024**3,FOUNDATION:5*1024**3,ENTERPRISE:20*1024**3};
 // Strictly isolated in-memory blob store used ONLY in Preview/Demo when S3 is not configured.
 const demoBlobStore=new Map<string,Buffer>();
+export function seedDemoMediaBlob(objectKey:string,buffer:Buffer){demoBlobStore.set(objectKey,buffer);}
 const EICAR_SIGNATURE='X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
 export function validMedia(buffer:Buffer,type:string){
  return type==='application/pdf'?buffer.subarray(0,5).toString()==='%PDF-':type==='image/png'?buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):type==='image/jpeg'?buffer.subarray(0,3).equals(Buffer.from([255,216,255])):false;

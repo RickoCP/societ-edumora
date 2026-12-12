@@ -96,7 +96,7 @@ export const PWAInstallPrompt: React.FC<PWAInstallPromptProps> = ({ variant = 'b
           <div className="flex items-center gap-2">
             <WifiOff className="w-4 h-4 text-amber-300 animate-pulse" />
             <span>
-              <strong>Modus Offline Aktif (M49)</strong> — Koneksi internet terputus. Data yang sudah terbuka mungkin masih tersedia. Presensi offline pada paket yang mendukung harus disinkronkan secara eksplisit; data akun tidak dicache.
+              <strong>Modus Offline Aktif</strong> — Koneksi internet terputus. Data yang sudah terbuka mungkin masih tersedia. Presensi offline pada paket yang mendukung harus disinkronkan secara eksplisit; data akun tidak dicache.
             </span>
           </div>
           <span className="text-[11px] font-mono uppercase bg-amber-950/60 px-2 py-0.5 rounded text-amber-200">

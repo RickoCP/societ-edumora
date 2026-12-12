@@ -347,7 +347,7 @@ export default function LibraryAssetsView({
               : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
           }`}
         >
-          Katalog Buku &amp; Sirkulasi (M17) ({books.length})
+          Katalog Buku &amp; Sirkulasi ({books.length})
         </button>
         <button
           hidden={!planModules.includes('M18')} onClick={() => setActiveTab('assets')}
@@ -357,7 +357,7 @@ export default function LibraryAssetsView({
               : 'bg-white dark:bg-[#15142E] text-[#19183F] dark:text-[#E2E1F0] border-[#EADBCE] dark:border-[#2D2B59] hover:border-[#B48228]'
           }`}
         >
-          Inventaris Aset &amp; Sarpras (M18) ({assets.length})
+          Inventaris Aset &amp; Sarpras ({assets.length})
         </button>
       </div>
 
@@ -510,7 +510,7 @@ export default function LibraryAssetsView({
         <div className="bg-white dark:bg-[#15142E] rounded-2xl border border-[#EADBCE] dark:border-[#2D2B59] overflow-hidden shadow-xs">
           <div className="px-6 py-4 border-b border-[#EADBCE] dark:border-[#2D2B59] bg-[#FBF8F1] dark:bg-[#100F24] flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-serif font-bold text-sm text-[#19183F] dark:text-white">Registri Peralatan &amp; Sarana Prasarana (M18)</h3>
+              <h3 className="font-serif font-bold text-sm text-[#19183F] dark:text-white">Registri Peralatan &amp; Sarana Prasarana</h3>
               <span className="text-xs text-[#79768F] dark:text-[#A8A5C0]">Pelacakan Kondisi &amp; Perawatan Rutin</span>
             </div>
             <button

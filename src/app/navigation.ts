@@ -53,7 +53,7 @@ const primary:Record<string,TabId[]> = {
   PLATFORM_SUPER_ADMIN:['overview','modules','audit','analytics']
 };
 export function mobileTabs(role:string, allowed:TabId[]):TabId[] {
-  return [...new Set([...(primary[role]||[]),...allowed])].filter(t=>allowed.includes(t)).slice(0,4);
+  return [...new Set([...(primary[role]||[]),...allowed])].filter(t=>allowed.includes(t)&&t!=='announcements').slice(0,4);
 }
 export function defaultTab(role:string):TabId {return role==='FINANCE_OFFICER'?'finance':role==='LIBRARIAN'?'library':role==='CANTEEN_OPERATOR'?'canteen_wallet':consumers.includes(role)?'portals':'overview';}
 export function groupFor(tab:TabId) {return schoolGroups.find(g=>(g.tabs as readonly string[]).includes(tab));}
@@ -67,7 +67,7 @@ const segments:Record<TabId,string[]> = {
   lms:['lms','classrooms','subjects'], cbt:['cbt','students','classrooms'], grading:['assessments','grades','report-cards','students','subjects','classrooms'],
   finance:['invoices','students'], canteen_wallet:['wallets','canteen','smart-cards'], hr_payroll:['hr'], library:['library','assets'],
   counseling_safety:['counseling','health','emergency','wellbeing','inclusive'], facilities:['facilities','transport','documents'],
-  budget:['budget'], accreditation:['accreditation'], website:['website'], ppdb:['admissions','classrooms'], portals:[], modules:[], audit:['audit-logs'], events:[], announcements:['announcements'], analytics:[], knowledge:[], media:[]
+  budget:['budget'], accreditation:['accreditation'], website:['website'], ppdb:['admissions','classrooms'], portals:['announcements'], modules:[], audit:['audit-logs'], events:[], announcements:['announcements'], analytics:[], knowledge:[], media:[]
 };
 const segmentModules:Record<string,string>={overview:'M04',classrooms:'M04',subjects:'M04',students:'M05',timetables:'M06',attendance:'M07',assessments:'M08',grades:'M08','report-cards':'M08',lms:'M09',cbt:'M10',invoices:'M11',wallets:'M12',canteen:'M13','smart-cards':'M14',admissions:'M15',hr:'M16',library:'M17',assets:'M18',counseling:'M19',announcements:'M20',website:'M24',transport:'M26',health:'M27',emergency:'M35',wellbeing:'M36',inclusive:'M37',facilities:'M42',accreditation:'M43',budget:'M44',documents:'M45','audit-logs':'M46'};
 export function shouldRead(tab:TabId, segment:string, role:string, modules:string[]|null,demo=false){

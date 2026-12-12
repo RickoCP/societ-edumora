@@ -7,6 +7,7 @@ import type {PrivacyRequest,DomainClaim} from './governance.ts';
 import type {MediaAsset} from './media.ts';
 import type {IdentityChallenge,MfaProfile,EmailJob} from './identity.ts';
 import { defaultPlans, type Plan, type Subscription, type SaaSInvoice, type SaaSUsage, type TenantAddon, type AIUsageEntry, type SaaSSettings, type PersistedSession, type SupportTicket, type PlanCode } from './saas-model.ts';
+import { enrichDemoDatabase } from './demo-seed-enrichment.ts';
 
 export interface Tenant {
   id: string;
@@ -3014,6 +3015,9 @@ export class RelationalDatabase {
       resourceId: tenantA.id,
       details: { message: 'Inisialisasi sistem Edumora Yayasan Pendidikan Nusantara selesai' },
     });
+
+    // 52. Comprehensive Demo Enrichment (all 50 modules, SaaS, Events, Media, Calendar, Canteen Payments, Multi-school)
+    enrichDemoDatabase(this);
   }
 }
 

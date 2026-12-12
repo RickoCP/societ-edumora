@@ -35,7 +35,7 @@ test('school admin opens events and creates activity',async({page})=>{
  await page.locator('input[name=capacity]').fill('15');
  const start=new Date(Date.now()+2*86400000).toISOString().slice(0,16);
  const end=new Date(Date.now()+3*86400000).toISOString().slice(0,16);
- await page.locator('input[name=startAt]').fill(start);await page.locator('input[name=endAt]').fill(end);
+ await page.locator('input[name=startAt]').first().fill(start);await page.locator('input[name=endAt]').first().fill(end);
  await page.getByRole('button',{name:'Buat kegiatan'}).click();
  await expect(page.getByText('Browser science activity',{exact:false})).toBeVisible();
 });

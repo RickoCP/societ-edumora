@@ -25,6 +25,17 @@ export function Inbox(c: Context) {
   const [busy, setBusy] = useState(false);
   const [unread, setUnread] = useState(false);
   const [live, setLive] = useState(false);
+  const [online, setOnline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine : true));
+
+  useEffect(() => {
+    const syncNet = () => setOnline(navigator.onLine);
+    window.addEventListener('online', syncNet);
+    window.addEventListener('offline', syncNet);
+    return () => {
+      window.removeEventListener('online', syncNet);
+      window.removeEventListener('offline', syncNet);
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -108,111 +119,160 @@ export function Inbox(c: Context) {
     }
   };
 
+  const unreadCount = data ? data.entries.filter((m: any) => !m.read).length : 0;
+  const connText = !online
+    ? 'Offline · menunggu jaringan'
+    : live
+      ? 'Terhubung langsung · real-time'
+      : data
+        ? 'Sinkronisasi berkala aktif'
+        : error
+          ? 'Koneksi inbox terganggu'
+          : 'Menyambungkan inbox…';
+  const connTone = !online
+    ? 'text-amber-700 dark:text-amber-300'
+    : live
+      ? 'text-emerald-700 dark:text-emerald-400'
+      : error
+        ? 'text-rose-700 dark:text-rose-400'
+        : 'text-slate-500 dark:text-slate-400';
+
   return (
-    <section className="space-y-3 rounded-2xl border border-[#e8e3d8] bg-white p-4 dark:border-slate-800 dark:bg-[#141c28]">
-      <h2 className="font-serif text-base font-bold text-stone-900 dark:text-white">
-        Inbox sekolah {data && ' · ' + data.entries.filter((m: any) => !m.read).length + ' belum dibaca'}
-      </h2>
-      <p className="text-xs text-stone-500 dark:text-slate-400">
-        {live ? 'Terhubung langsung · real-time' : 'Menyambungkan ulang · pembaruan cadangan aktif'}
-      </p>
+    <section className="space-y-3 rounded-3xl border border-indigo-100/80 bg-white p-4 shadow-[0_6px_22px_-10px_rgba(79,70,229,0.14)] dark:border-slate-800 dark:bg-[#141c28]">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="font-sans text-[15px] font-extrabold text-slate-900 dark:text-white leading-tight">
+            Inbox sekolah{data ? ` · ${unreadCount} belum dibaca` : ''}
+          </h2>
+          <p role="status" className={`mt-0.5 text-[11px] font-medium ${connTone}`}>
+            {connText}
+          </p>
+        </div>
+        {unreadCount > 0 && (
+          <span className="shrink-0 min-w-[22px] h-[22px] px-1.5 rounded-full bg-rose-500 text-white text-[11px] font-bold flex items-center justify-center tabular-nums">
+            {unreadCount}
+          </span>
+        )}
+      </div>
+
       {error && (
-        <p role="alert" className="text-xs font-medium text-rose-700 dark:text-rose-400">
+        <p role="alert" className="rounded-xl bg-rose-50 dark:bg-rose-950/50 px-3 py-2 text-xs font-medium text-rose-700 dark:text-rose-300">
           {error}
         </p>
       )}
+
       {data?.deliverySummary && (
-        <div className="grid grid-cols-2 gap-2 rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 text-xs sm:grid-cols-4 dark:border-slate-800 dark:bg-slate-900/60">
+        <div className="grid grid-cols-4 gap-1.5 rounded-2xl border border-indigo-50 bg-[#FAF9FF] p-2.5 text-center text-[11px] dark:border-slate-800 dark:bg-slate-900/60">
           <div>
-            <span className="text-stone-500 dark:text-slate-400">Terkirim</span>
+            <span className="text-slate-500 dark:text-slate-400 block">Terkirim</span>
             <p className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
               {data.deliverySummary.sent}
             </p>
           </div>
           <div>
-            <span className="text-stone-500 dark:text-slate-400">Antrean</span>
+            <span className="text-slate-500 dark:text-slate-400 block">Antrean</span>
             <p className="font-mono font-bold text-amber-700 dark:text-amber-400 tabular-nums">
               {data.deliverySummary.queued}
             </p>
           </div>
           <div>
-            <span className="text-stone-500 dark:text-slate-400">Gagal</span>
+            <span className="text-slate-500 dark:text-slate-400 block">Gagal</span>
             <p className="font-mono font-bold text-rose-700 dark:text-rose-400 tabular-nums">
               {data.deliverySummary.failed}
             </p>
           </div>
           <div>
-            <span className="text-stone-500 dark:text-slate-400">Ditahan</span>
-            <p className="font-mono font-bold text-stone-700 dark:text-slate-300 tabular-nums">
+            <span className="text-slate-500 dark:text-slate-400 block">Ditahan</span>
+            <p className="font-mono font-bold text-slate-700 dark:text-slate-300 tabular-nums">
               {data.deliverySummary.suppressed}
             </p>
           </div>
         </div>
       )}
+
       {data && (
         <>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              className="rounded-xl border border-stone-300 px-3 py-1.5 text-xs font-medium dark:border-slate-700"
+              className="rounded-xl border border-indigo-100 dark:border-slate-700 bg-[#FAF9FF] dark:bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:border-indigo-300 cursor-pointer"
               onClick={() => setUnread(v => !v)}
             >
               {unread ? 'Tampilkan semua' : 'Belum dibaca'}
             </button>
             <button
               type="button"
-              className="rounded-xl border border-stone-300 px-3 py-1.5 text-xs font-medium dark:border-slate-700"
+              className="rounded-xl border border-indigo-100 dark:border-slate-700 bg-[#FAF9FF] dark:bg-slate-900 px-3 py-1.5 text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hover:border-indigo-300 cursor-pointer disabled:opacity-50"
               disabled={busy}
               onClick={() => void update({ readIds: data.entries.map((m: any) => m.id) })}
             >
               Tandai semua dibaca
             </button>
           </div>
-          <div className="max-h-64 divide-y divide-stone-200 overflow-y-auto dark:divide-slate-800">
+
+          <div className="max-h-60 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
             {data.entries
               .filter((m: any) => !unread || !m.read)
               .map((m: any) => (
-                <article key={m.id} className="py-2.5 text-sm">
-                  <strong className="text-stone-900 dark:text-slate-100">
-                    {m.title} {!m.read && '•'}
-                  </strong>
-                  <p className="mt-0.5 whitespace-pre-wrap break-words text-xs text-stone-700 dark:text-slate-300">
+                <article key={m.id} className="py-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <strong className="text-slate-900 dark:text-slate-100 font-bold leading-snug">
+                      {m.title} {!m.read && <span className="text-[#5B52EA]">•</span>}
+                    </strong>
+                    {!m.read && (
+                      <button
+                        type="button"
+                        className="shrink-0 text-[11px] font-bold text-[#5B52EA] dark:text-indigo-300 hover:underline cursor-pointer"
+                        disabled={busy}
+                        onClick={() => void update({ readIds: [m.id] })}
+                      >
+                        Tandai dibaca
+                      </button>
+                    )}
+                  </div>
+                  <p className="mt-0.5 whitespace-pre-wrap break-words text-[11.5px] text-slate-600 dark:text-slate-300 leading-snug">
                     {m.body}
                   </p>
-                  <p className="mt-1 text-[11px] text-stone-500 dark:text-slate-400 tabular-nums">
-                    {m.channel} {m.date}
+                  <p className="mt-1 text-[10.5px] text-slate-400 dark:text-slate-500 tabular-nums">
+                    {m.channel === 'ANNOUNCEMENT' ? 'Pengumuman' : m.channel} ·{' '}
+                    {(() => {
+                      const d = new Date(m.date);
+                      if (Number.isNaN(d.getTime())) return m.date;
+                      return new Intl.DateTimeFormat('id-ID', {
+                        timeZone: 'Asia/Jakarta',
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      }).format(d);
+                    })()}
                   </p>
-                  {!m.read && (
-                    <button
-                      type="button"
-                      className="mt-1 text-xs font-medium text-indigo-700 underline dark:text-indigo-300"
-                      disabled={busy}
-                      onClick={() => void update({ readIds: [m.id] })}
-                    >
-                      Tandai dibaca
-                    </button>
-                  )}
                 </article>
               ))}
           </div>
+
           <fieldset
             disabled={busy}
-            className="rounded-xl border border-stone-200 p-3 dark:border-slate-800"
+            className="rounded-2xl border border-solid border-indigo-100 bg-[#FAF9FF] dark:bg-slate-900/50 p-3 dark:border-slate-800"
           >
-            <legend className="px-1 text-xs font-semibold">Preferensi pengiriman eksternal</legend>
+            <legend className="px-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-300">
+              Preferensi pengiriman eksternal
+            </legend>
             <div className="flex flex-wrap gap-4">
               {(['EMAIL', 'WHATSAPP', 'PUSH'] as const).map(ch => (
-                <label key={ch} className="flex items-center gap-2 py-1 text-xs font-medium">
+                <label key={ch} className="flex items-center gap-2 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={data.preferences[ch]}
                     onChange={e => void update({ channels: { ...data.preferences, [ch]: e.target.checked } })}
+                    className="h-4 w-4 rounded accent-[#5B52EA]"
                   />
                   {ch}
                 </label>
               ))}
             </div>
-            <p className="mt-1 text-[11px] text-stone-500 dark:text-slate-400">
+            <p className="mt-1 text-[10.5px] text-slate-500 dark:text-slate-400">
               Pesan tetap dapat dibaca di inbox. Pengiriman eksternal memerlukan gateway terkonfigurasi.
             </p>
           </fieldset>

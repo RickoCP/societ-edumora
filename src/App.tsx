@@ -1,13 +1,16 @@
 const DataTools=lazy(()=>import('./components/DataTools.tsx'));
-const WeeklySchedule=lazy(()=>import('./components/AcademicWorkspace.tsx').then(m=>({default:m.WeeklySchedule})));
-const GradeMatrix=lazy(()=>import('./components/AcademicWorkspace.tsx').then(m=>({default:m.GradeMatrix})));
+const TimetableView=lazy(()=>import('./components/TimetableView.tsx'));
+import type { TimetableTeacherOption } from './components/TimetableView.tsx';
+const GradingReportView=lazy(()=>import('./components/GradingReportView.tsx'));
+import type { EnrichedReportCardItem } from './components/GradingReportView.tsx';
+const FinanceSppView=lazy(()=>import('./components/FinanceSppView.tsx'));
+import type { FinanceInvoiceItem } from './components/FinanceSppView.tsx';
 const Inbox=lazy(()=>import('./components/WorkspacePanels.tsx').then(m=>({default:m.Inbox})));
 const StudentDetailDialog=lazy(()=>import('./components/StudentDetailDialog.tsx'));
 const ServiceWorkspace=lazy(()=>import('./components/WorkspacePanels.tsx').then(m=>({default:m.ServiceWorkspace})));
 const AnalyticsPanel=lazy(()=>import('./components/AnalyticsPanel.tsx'));
 const CbtWorkspace=lazy(()=>import('./features/cbt/CbtWorkspace.tsx'));
-const AnnouncementsBroadcastPanel=lazy(()=>import('./components/AcademicCrudPanels.tsx').then(m=>({default:m.AnnouncementsBroadcastPanel})));
-const LmsManagementPanel=lazy(()=>import('./components/AcademicCrudPanels.tsx').then(m=>({default:m.LmsManagementPanel})));
+import type { CbtExamPaperItem } from './features/cbt/CbtWorkspace.tsx';
 const StudentEditModal=lazy(()=>import('./components/AcademicCrudPanels.tsx').then(m=>({default:m.StudentEditModal})));
 import ErrorBoundary from './components/ErrorBoundary.tsx';
 import {openVault,vaultScope,type OfflineItem} from './lib/offline-vault.ts';
@@ -20,6 +23,12 @@ const KnowledgePanel=lazy(()=>import('./components/KnowledgePanel.tsx'));
 const TeacherPortalPanel=lazy(()=>import('./components/TeacherPortalPanel.tsx'));
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 const EventsPanel=lazy(()=>import('./components/EventsPanel.tsx'));
+const AnnouncementsView=lazy(()=>import('./components/AnnouncementsView.tsx'));
+const WorkspaceMenuView=lazy(()=>import('./components/WorkspaceMenuView.tsx'));
+const AttendanceView=lazy(()=>import('./components/AttendanceView.tsx'));
+import type { AttendanceSessionData } from './components/AttendanceView.tsx';
+const LmsView=lazy(()=>import('./components/LmsView.tsx'));
+import type { LmsCourseModuleItem, LmsAssignmentItem } from './components/LmsView.tsx';
 const MediaPanel=lazy(()=>import('./components/MediaPanel.tsx'));
 import {
   Building2,
@@ -63,8 +72,15 @@ import {
   Sun,
   Moon,
   Bookmark,
-  Share2
+  Share2,
+  BarChart3,
+  Wallet,
+  MessageCircle,
+  LayoutGrid,
+  Bell,
+  User
 } from 'lucide-react';
+import { EdumoraHexLogo } from './components/ParentIllustrations.tsx';
 const TenantLogin=lazy(()=>import('./components/SaaSPanel.tsx').then(m=>({default:m.TenantLogin})));
 const SaaSPanel=lazy(()=>import('./components/SaaSPanel.tsx'));
 const WorkspaceUtilities=lazy(()=>import('./components/WorkspaceUtilities.tsx'));
@@ -121,27 +137,9 @@ interface StudentItem {
   status: string;
 }
 
-interface AttendanceSessionItem {
-  id: string;
-  classroomId: string;
-  classroomName?: string;
-  date: string;
-  sessionType: string;
-  totalRecords: number;
-}
+type AttendanceSessionItem = AttendanceSessionData;
 
-interface InvoiceItem {
-  id: string;
-  invoiceNumber: string;
-  studentId: string;
-  studentName?: string;
-  studentNis?: string;
-  title: string;
-  amountDue: number;
-  amountPaid: number;
-  status: string;
-  dueDate: string;
-}
+type InvoiceItem = FinanceInvoiceItem;
 
 interface SubjectItem {
   id: string;
@@ -191,51 +189,13 @@ interface GradeEntryItem {
   feedback: string;
 }
 
-interface ReportCardItem {
-  id: string;
-  studentId: string;
-  studentName?: string;
-  studentNis?: string;
-  finalAverage: number;
-  predicate: string;
-  status: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'PUBLISHED';
-  homeroomNotes: string;
-  headmasterApprovedAt?: string;
-  publishedAt?: string;
-}
+type ReportCardItem = EnrichedReportCardItem;
 
-interface CourseModuleItem {
-  id: string;
-  subjectName?: string;
-  classroomName?: string;
-  title: string;
-  description: string;
-  content: string;
-  createdAt: string;
-}
+type CourseModuleItem = LmsCourseModuleItem;
 
-interface AssignmentItem {
-  id: string;
-  subjectName?: string;
-  classroomName?: string;
-  title: string;
-  instructions: string;
-  dueDate: string;
-  maxScore: number;
-  submissionsCount?: number;
-}
+type AssignmentItem = LmsAssignmentItem;
 
-interface ExamPaperItem {
-  id: string;
-  subjectName?: string;
-  classroomName?: string;
-  title: string;
-  token: string;
-  durationMinutes: number;
-  questionsCount: number;
-  attemptsCount: number;
-  isActive: boolean;
-}
+type ExamPaperItem = CbtExamPaperItem;
 
 interface AnnouncementItem {
   id: string;
@@ -314,8 +274,8 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
   {id:'media',label:'Media & Dokumen',category:'TATA KELOLA',icon:FileText,allowedRoles:admins},
   {id:'budget',label:'Anggaran RAPBS',category:'OPERASIONAL',icon:DollarSign,allowedRoles:admins},
   {id:'accreditation',label:'Akreditasi',category:'TATA KELOLA',icon:Award,allowedRoles:admins},
-  {id:'announcements',label:'Pengumuman',category:'AKADEMIK & SISWA',icon:MessageSquare,allowedRoles:[...admins,...teachers,'STUDENT']},
-  {id:'events',label:'Kegiatan & Ekstrakurikuler',category:'AKADEMIK & SISWA',icon:Calendar,allowedRoles:['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','STUDENT','PARENT_GUARDIAN'],badge:'M25'},
+  {id:'announcements',label:'Pengumuman',category:'AKADEMIK & SISWA',icon:MessageSquare,allowedRoles:[...admins,...teachers,'STUDENT','PARENT_GUARDIAN']},
+  {id:'events',label:'Kegiatan & Ekstrakurikuler',category:'AKADEMIK & SISWA',icon:Calendar,allowedRoles:['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','STUDENT','PARENT_GUARDIAN']},
   {
     id: 'overview',
     label: 'Dashboard',
@@ -330,7 +290,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'PORTAL & AI',
     icon: Sparkles,
     allowedRoles: ['ALL'],
-    badge: 'M21/M22/M29',
     mobilePrimaryFor: ['STUDENT', 'PARENT_GUARDIAN', 'PLATFORM_SUPER_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER'],
   },
   {
@@ -339,7 +298,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'AKADEMIK & SISWA',
     icon: Users,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER'],
-    badge: 'M05',
     mobilePrimaryFor: ['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
   },
   {
@@ -348,7 +306,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'AKADEMIK & SISWA',
     icon: Calendar,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER', 'STUDENT'],
-    badge: 'M06',
     mobilePrimaryFor: ['STUDENT'],
   },
   {
@@ -357,7 +314,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'AKADEMIK & SISWA',
     icon: CalendarCheck2,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER'],
-    badge: 'M07',
     mobilePrimaryFor: ['HOMEROOM_TEACHER', 'TEACHER'],
   },
   {
@@ -366,7 +322,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'AKADEMIK & SISWA',
     icon: BookOpen,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER', 'STUDENT'],
-    badge: 'M09',
     mobilePrimaryFor: ['STUDENT'],
   },
   {
@@ -375,7 +330,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'AKADEMIK & SISWA',
     icon: Laptop,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER', 'STUDENT'],
-    badge: 'M10',
     mobilePrimaryFor: ['STUDENT'],
   },
   {
@@ -384,7 +338,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'AKADEMIK & SISWA',
     icon: Award,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'HOMEROOM_TEACHER', 'TEACHER', 'PARENT_GUARDIAN'],
-    badge: 'M08',
     mobilePrimaryFor: ['PARENT_GUARDIAN'],
   },
   {
@@ -393,7 +346,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'OPERASIONAL',
     icon: CreditCard,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'STUDENT', 'PARENT_GUARDIAN'],
-    badge: 'M12/M13',
     mobilePrimaryFor: ['STUDENT', 'PARENT_GUARDIAN'],
   },
   {
@@ -402,7 +354,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'OPERASIONAL',
     icon: DollarSign,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'PARENT_GUARDIAN'],
-    badge: 'M11',
     mobilePrimaryFor: ['PARENT_GUARDIAN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
   },
   {
@@ -411,7 +362,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'OPERASIONAL',
     icon: UserCheck,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
-    badge: 'M16',
   },
   {
     id: 'library',
@@ -419,7 +369,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'OPERASIONAL',
     icon: FileText,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'STUDENT'],
-    badge: 'M17/M18',
   },
   {
     id: 'counseling_safety',
@@ -427,7 +376,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'KESELAMATAN & SARPRAS',
     icon: ShieldCheck,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'PARENT_GUARDIAN'],
-    badge: 'M19/M35',
   },
   {
     id: 'facilities',
@@ -435,7 +383,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'KESELAMATAN & SARPRAS',
     icon: Layers,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
-    badge: 'M26/M42',
   },
   {
     id: 'ppdb',
@@ -443,7 +390,6 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'TATA KELOLA',
     icon: Send,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
-    badge: 'M15',
   },
   {
     id: 'website',
@@ -451,15 +397,13 @@ export const ALL_NAV_ITEMS: NavItemDef[] = [
     category: 'TATA KELOLA',
     icon: Globe,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
-    badge: 'M24',
   },
   {
     id: 'modules',
-    label: '50 Modul Master',
+    label: 'Katalog Layanan',
     category: 'TATA KELOLA',
     icon: CheckSquare,
     allowedRoles: ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'],
-    badge: 'M01-M50',
   },
   {
     id: 'audit',
@@ -562,6 +506,7 @@ export default function App() {
   const [auditLogs, setAuditLogs] = useState<AuditLogItem[]>([]);
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [timetables, setTimetables] = useState<TimetableSlotItem[]>([]);
+  const [timetableTeachers, setTimetableTeachers] = useState<TimetableTeacherOption[]>([]);
   const [assessments, setAssessments] = useState<AssessmentItem[]>([]);
   const [grades, setGrades] = useState<GradeEntryItem[]>([]);
   const [reportCards, setReportCards] = useState<ReportCardItem[]>([]);
@@ -604,7 +549,6 @@ export default function App() {
   const [scheduleDay,setScheduleDay]=useState('');
   const [classFilter,setClassFilter]=useState('');
   const [invoiceFilter,setInvoiceFilter]=useState('');
-  const [gradeAssessment,setGradeAssessment]=useState('');
   const [sheetSearch, setSheetSearch] = useState('');
   const [selectedPhaseFilter, setSelectedPhaseFilter] = useState<number | 'ALL'>('ALL');
 
@@ -613,6 +557,7 @@ export default function App() {
   const [newStudentForm, setNewStudentForm] = useState({ nis: '', nisn: '', fullName: '', gender: 'L', classroomId: '' });
 
   const [showNewInvoiceModal, setShowNewInvoiceModal] = useState(false);
+  const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null);
   const [newInvoiceForm, setNewInvoiceForm] = useState({ studentId: '', title: '', amountDue: 0, dueDate: '' });
 
   const [showAddSlotModal, setShowAddSlotModal] = useState(false);
@@ -746,9 +691,9 @@ export default function App() {
     schoolRequest.current?.abort();
     const controller=new AbortController();schoolRequest.current=controller;
     const scope=authToken+':'+activeContext?.tenantId+':'+schoolId+':'+activeContext?.role;
-    if(scopeKey.current!==scope){scopeKey.current=scope;dataCache.current.clear();setDetailStudent(null);setSelectedSessionId('');setClassFilter('');setInvoiceFilter('');setGradeAssessment('');setShowNewInvoiceModal(false);setShowAddSlotModal(false);setShowAddStudentModal(false);
+    if(scopeKey.current!==scope){scopeKey.current=scope;dataCache.current.clear();setDetailStudent(null);setSelectedSessionId('');setClassFilter('');setInvoiceFilter('');setShowNewInvoiceModal(false);setShowAddSlotModal(false);setShowAddStudentModal(false);
     setClassroomOptions([]);setNewStudentForm(f=>({...f,classroomId:''}));setMetrics(null);setSchoolWebsite(null);
-    setStudents([]);setAttendanceSessions([]);setInvoices([]);setAuditLogs([]);setSubjects([]);setTimetables([]);setAssessments([]);setGrades([]);setReportCards([]);setCourseModules([]);setAssignments([]);setExams([]);setAnnouncements([]);setPpdbApplications([]);setWallets([]);setCanteenItems([]);setSmartCards([]);setEmployees([]);setStaffAttendances([]);setLeaveRequests([]);setPayrollSlips([]);setLibraryBooks([]);setAssetItems([]);setCounselingCases([]);setBehaviorRecords([]);setTransportRoutes([]);setHealthProfiles([]);setClinicVisits([]);setFacilities([]);setFacilityReservations([]);setDocuments([]);setEmergencyDrills([]);setBullyingReports([]);setInclusivePlans([]);setAccreditationStandards([]);setBudgetPlans([]);}
+    setStudents([]);setAttendanceSessions([]);setInvoices([]);setAuditLogs([]);setSubjects([]);setTimetables([]);setTimetableTeachers([]);setAssessments([]);setGrades([]);setReportCards([]);setCourseModules([]);setAssignments([]);setExams([]);setAnnouncements([]);setPpdbApplications([]);setWallets([]);setCanteenItems([]);setSmartCards([]);setEmployees([]);setStaffAttendances([]);setLeaveRequests([]);setPayrollSlips([]);setLibraryBooks([]);setAssetItems([]);setCounselingCases([]);setBehaviorRecords([]);setTransportRoutes([]);setHealthProfiles([]);setClinicVisits([]);setFacilities([]);setFacilityReservations([]);setDocuments([]);setEmergencyDrills([]);setBullyingReports([]);setInclusivePlans([]);setAccreditationStandards([]);setBudgetPlans([]);}
     if(!schoolId){setLoading(false);return;}
     if(!force&&Date.now()-(dataCache.current.get(tab)||0)<30000){setLoading(false);setDataErrors([]);return;}
     if(force)dataCache.current.clear();else dataCache.current.delete(tab);setLoading(true);setDataErrors([]);
@@ -790,7 +735,11 @@ export default function App() {
         scopedFetch(`/api/v1/schools/${targetSchool}/timetables`, { headers }),
       ]);
       if (subRes.ok) setSubjects((await subRes.json()).data);
-      if (timeRes.ok) setTimetables((await timeRes.json()).data);
+      if (timeRes.ok) {
+        const timeJson = await timeRes.json();
+        setTimetables(timeJson.data || []);
+        setTimetableTeachers(Array.isArray(timeJson.meta?.teachers) ? timeJson.meta.teachers : []);
+      }
 
       // 4. Assessments, Grades & Report Cards (M08)
       const [assRes, grdRes, repRes] = await Promise.all([
@@ -1206,24 +1155,30 @@ export default function App() {
     }
   };
 
-  // Action: Pay Invoice
+  // Action: Pay Invoice (supports both Parent Portal and School Finance Cashier)
   const handlePayInvoice = async (invoiceId: string) => {
     if (!token || !activeContext?.schoolId) return;
-
+    setPayingInvoiceId(invoiceId);
     try {
-      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/invoices/${invoiceId}/pay`, {
+      const endpoint =
+        activeContext.role === 'PARENT_GUARDIAN'
+          ? `/api/v1/parent-portal/invoices/${invoiceId}/pay`
+          : `/api/v1/schools/${activeContext.schoolId}/invoices/${invoiceId}/pay`;
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         notify('Pembayaran berhasil diproses dan dicatat ke buku kas!');
-        loadSchoolData(token, activeContext.schoolId);
+        await loadSchoolData(token, activeContext.schoolId);
       } else {
         const err = await res.json();
         notify(err.error?.message || 'Gagal memproses pembayaran', 'error');
       }
     } catch {
       notify('Koneksi gagal', 'error');
+    } finally {
+      setPayingInvoiceId(null);
     }
   };
 
@@ -1608,35 +1563,72 @@ export default function App() {
               </div>
             </aside>
 
-            {/* 2. TOP NAVBAR (DESKTOP & MOBILE - MODERN ACADEMIC MASTHEAD) */}
+            {/* 2. TOP NAVBAR (DESKTOP & MOBILE) */}
+            {(() => {
+              const isModernPurpleRole = currentRole === 'PARENT_GUARDIAN' || teachers.includes(currentRole);
+              return (
             <header
-              className={`sticky top-0 z-30 bg-[#fdfbf7]/90 dark:bg-[#141c28]/90 backdrop-blur-md border-b border-[#e8e3d8] dark:border-slate-800/90 px-4 lg:px-8 py-3 flex items-center justify-between transition-all duration-300 ${
-                isSidebarCollapsed ? 'lg:pl-24' : 'lg:pl-72'
-              }`}
+              className={`sticky top-0 z-30 backdrop-blur-md px-4 lg:px-8 py-2.5 lg:py-3 flex items-center justify-between transition-all duration-300 ${
+                isModernPurpleRole
+                  ? 'bg-[#F5F6FD]/95 dark:bg-[#141c28]/95 border-b border-indigo-100/70 dark:border-slate-800/90'
+                  : 'bg-[#fdfbf7]/90 dark:bg-[#141c28]/90 border-b border-[#e8e3d8] dark:border-slate-800/90'
+              } ${isSidebarCollapsed ? 'lg:pl-24' : 'lg:pl-72'}`}
             >
-              {/* Left: Mobile Emblem & Academic Breadcrumbs */}
-              <div className="flex items-center gap-2.5 lg:gap-3 min-w-0 flex-1 mr-2">
-                <div className="lg:hidden w-8 h-8 rounded-lg bg-indigo-950 dark:bg-indigo-900 text-amber-300 font-bold flex items-center justify-center text-xs shadow-xs font-serif shrink-0 border border-amber-400/30">
-                  E
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[11px] text-stone-500 dark:text-slate-400 font-medium flex items-center gap-2 truncate">
-                    <span className="hidden sm:inline">{activeContext?.tenantName}</span>
-                    <span className="hidden sm:inline">&bull;</span>
-                    <span className="font-semibold text-indigo-950 dark:text-indigo-300">{activeContext?.schoolName || 'Semua Unit'}</span>
-
+              {/* Left: Mobile Brand / Breadcrumbs */}
+              {isModernPurpleRole ? (
+                <div className="flex items-center gap-2.5 min-w-0 flex-1 mr-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsBottomSheetOpen(true)}
+                    className="lg:hidden flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
+                  >
+                    <EdumoraHexLogo className="w-8 h-8 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="font-sans text-[15px] font-extrabold text-[#231B5B] dark:text-white leading-none tracking-tight">
+                        Edumora
+                      </div>
+                      <div className="text-[11px] font-semibold text-indigo-900/75 dark:text-indigo-300 flex items-center gap-0.5 mt-0.5 truncate">
+                        <span className="truncate">{activeContext?.schoolName || 'Semua Unit'}</span>
+                        <ChevronDown className="w-3 h-3 shrink-0" />
+                      </div>
+                    </div>
+                  </button>
+                  <div className="hidden lg:block min-w-0">
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium flex items-center gap-2 truncate">
+                      <span>{activeContext?.tenantName}</span>
+                      <span>&bull;</span>
+                      <span className="font-semibold text-indigo-900 dark:text-indigo-300">{activeContext?.schoolName || 'Semua Unit'}</span>
+                    </div>
+                    <h1 className="font-sans text-base font-bold text-slate-900 dark:text-slate-100 tracking-tight leading-tight truncate">
+                      {title}
+                    </h1>
                   </div>
-                  <h1 className="text-sm lg:text-base font-serif font-bold text-stone-900 dark:text-slate-100 tracking-tight leading-tight truncate">
-                    {title}
-                  </h1>
                 </div>
-              </div>
+              ) : (
+                <div className="flex items-center gap-2.5 lg:gap-3 min-w-0 flex-1 mr-2">
+                  <div className="lg:hidden w-8 h-8 rounded-lg bg-indigo-950 dark:bg-indigo-900 text-amber-300 font-bold flex items-center justify-center text-xs shadow-xs font-serif shrink-0 border border-amber-400/30">
+                    E
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[11px] text-stone-500 dark:text-slate-400 font-medium flex items-center gap-2 truncate">
+                      <span className="hidden sm:inline">{activeContext?.tenantName}</span>
+                      <span className="hidden sm:inline">&bull;</span>
+                      <span className="font-semibold text-indigo-950 dark:text-indigo-300">{activeContext?.schoolName || 'Semua Unit'}</span>
+                    </div>
+                    <h1 className="text-sm lg:text-base font-serif font-bold text-stone-900 dark:text-slate-100 tracking-tight leading-tight truncate">
+                      {title}
+                    </h1>
+                  </div>
+                </div>
+              )}
 
               {/* Right: Actions, Theme Engine & PWA */}
               <div className="flex items-center gap-1.5 lg:gap-2.5 shrink-0">
                 {demo && (
                   <span
-                    className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-bold tracking-wide text-amber-900 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200"
+                    className={`inline-flex items-center gap-1.5 border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold tracking-wide text-amber-800 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200 ${
+                      isModernPurpleRole ? 'rounded-full' : 'rounded-lg text-[10px]'
+                    }`}
                     title="Mode Demo aktif — menggunakan data sintetis terisolasi"
                   >
                     <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
@@ -1644,15 +1636,56 @@ export default function App() {
                     <span className="sm:hidden">Demo</span>
                   </span>
                 )}
+
+                {isModernPurpleRole && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsBottomSheetOpen(false);
+                        setCurrentTab('announcements');
+                      }}
+                      aria-label="Notifikasi dan pengumuman"
+                      title="Pengumuman & Pesan Sekolah"
+                      className={`lg:hidden relative w-9 h-9 rounded-xl border flex items-center justify-center shadow-2xs cursor-pointer transition-colors ${
+                        !isBottomSheetOpen && currentTab === 'announcements'
+                          ? 'bg-[#ECEBFF] dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-[#4F46E5] dark:text-indigo-300'
+                          : 'bg-white dark:bg-slate-800 border-indigo-100/80 dark:border-slate-700 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
+                      <Bell className="w-4 h-4" />
+                      {announcements.length > 0 && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-rose-500 text-white text-[9.5px] font-bold flex items-center justify-center tabular-nums leading-none ring-2 ring-white dark:ring-slate-800"
+                        >
+                          {announcements.length > 9 ? '9+' : announcements.length}
+                        </span>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={toggleDarkMode}
+                      title={isDarkMode ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap'}
+                      aria-label={isDarkMode ? 'Beralih ke Mode Terang' : 'Beralih ke Mode Gelap'}
+                      className="lg:hidden w-9 h-9 rounded-xl bg-white dark:bg-slate-800 border border-indigo-100/80 dark:border-slate-700 text-slate-700 dark:text-amber-300 flex items-center justify-center shadow-2xs cursor-pointer transition-colors"
+                    >
+                      {isDarkMode ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-700" />}
+                    </button>
+                  </>
+                )}
+
                 <button type="button" className="hidden sm:flex touch-target items-center justify-center rounded-lg border px-2" aria-label="Cari menu dan data" onClick={()=>setIsBottomSheetOpen(true)}><Search className="w-4 h-4"/></button>
                 {/* PWA Install Button (Header badge) */}
-                <PWAInstallPrompt variant="header-button" />
+                <div className={isModernPurpleRole ? 'hidden lg:block' : ''}>
+                  <PWAInstallPrompt variant="header-button" />
+                </div>
 
                 {/* Dark/Light Mode Quick Toggle */}
                 <button
                   type="button"
                   onClick={toggleDarkMode}
-                  className="p-1.5 sm:px-2.5 sm:py-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-stone-100 dark:hover:bg-slate-700 rounded-lg transition-colors border border-[#e8e3d8] dark:border-slate-700 cursor-pointer flex items-center gap-1.5"
+                  className={`${isModernPurpleRole ? 'hidden lg:flex' : 'flex'} p-1.5 sm:px-2.5 sm:py-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-stone-100 dark:hover:bg-slate-700 rounded-lg transition-colors border border-[#e8e3d8] dark:border-slate-700 cursor-pointer items-center gap-1.5`}
                   title={isDarkMode ? 'Beralih ke Kertas Akademik (Light)' : 'Beralih ke Night Slate (Dark)'}
                   aria-label="Toggle Light and Dark Mode"
                 >
@@ -1668,7 +1701,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setThemeModalOpen(true)}
-                  className="p-1.5 sm:px-2.5 sm:py-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-stone-100 dark:hover:bg-slate-700 rounded-lg transition-colors border border-[#e8e3d8] dark:border-slate-700 cursor-pointer flex items-center gap-1.5"
+                  className={`${isModernPurpleRole ? 'hidden lg:flex' : 'flex'} p-1.5 sm:px-2.5 sm:py-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-stone-100 dark:hover:bg-slate-700 rounded-lg transition-colors border border-[#e8e3d8] dark:border-slate-700 cursor-pointer items-center gap-1.5`}
                   title="Sesuaikan Tema & Brand Sekolah"
                   aria-label="Pengaturan Tema"
                 >
@@ -1702,214 +1735,144 @@ export default function App() {
                 </button>
               </div>
             </header>
-            {activeItems.length>1&&<div className={`workspace-tabs sticky top-[57px] z-20 bg-white dark:bg-slate-900 border-b px-4 py-2 ${isSidebarCollapsed?'lg:pl-24':'lg:pl-72'}`} aria-label={groupFor(currentTab)?.label}><div className="flex flex-wrap gap-2 items-center">{activeItems.map(i=><button key={i.id} aria-current={currentTab===i.id?'page':undefined} onClick={()=>setCurrentTab(i.id)} className={`px-3 py-2 rounded-md text-sm ${currentTab===i.id?'bg-indigo-950 text-white dark:bg-indigo-600':'text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'}`}>{i.label}</button>)}</div></div>}
+              );
+            })()}
+            {activeItems.length>1&&!['events','announcements','attendance','lms','cbt','grading','timetables'].includes(currentTab)&&<div className={`workspace-tabs sticky top-[57px] z-20 bg-white dark:bg-slate-900 border-b px-4 py-2 ${isSidebarCollapsed?'lg:pl-24':'lg:pl-72'}`} aria-label={groupFor(currentTab)?.label}><div className="flex flex-wrap gap-2 items-center">{activeItems.map(i=><button key={i.id} aria-current={currentTab===i.id?'page':undefined} onClick={()=>setCurrentTab(i.id)} className={`px-3 py-2 rounded-md text-sm ${currentTab===i.id?'bg-indigo-950 text-white dark:bg-indigo-600':'text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'}`}>{i.label}</button>)}</div></div>}
             {/* 3. FIXED MOBILE BOTTOM NAVIGATION BAR (< lg) */}
-            <nav aria-label="Navigasi utama" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#141c28]/95 backdrop-blur-md border-t border-[#e8e3d8] dark:border-slate-800 py-1 px-2 pb-[max(4px,env(safe-area-inset-bottom))] flex items-center justify-around shadow-lg">
+            <nav aria-label="Navigasi utama" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/98 dark:bg-[#141c28]/98 backdrop-blur-md border-t border-slate-100 dark:border-slate-800 px-2 pt-1.5 pb-[max(8px,env(safe-area-inset-bottom))] flex items-center justify-around gap-1 shadow-[0_-6px_24px_-10px_rgba(79,70,229,0.14)]">
               {finalMobileItems.map(item => {
-                const Icon = item.icon;
-                const isActive = currentTab === item.id;
+                const isParent = currentRole === 'PARENT_GUARDIAN';
+                const isTeacher = teachers.includes(currentRole);
+                const Icon = isParent
+                  ? item.id === 'portals'
+                    ? Home
+                    : item.id === 'grading'
+                      ? BarChart3
+                      : item.id === 'finance'
+                        ? Wallet
+                        : item.id === 'events'
+                          ? Calendar
+                          : item.icon
+                  : isTeacher
+                    ? item.id === 'overview'
+                      ? Home
+                      : item.id === 'attendance'
+                        ? CalendarCheck2
+                        : item.id === 'lms'
+                          ? BookOpen
+                          : item.id === 'grading'
+                            ? BarChart3
+                            : item.icon
+                    : item.icon;
+                const isActive = !isBottomSheetOpen && (currentTab === item.id || (isTeacher && item.id === 'lms' && currentTab === 'cbt'));
+                const mobileLabel =
+                  item.id === 'portals' && !consumers.includes(currentRole)
+                    ? 'AI'
+                    : shortLabels[item.id] || item.label;
 
                 return (
                   <button
                     key={item.id}
-                    aria-current={isActive?'page':undefined} onClick={() => setCurrentTab(item.id)}
-                    className={`flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl transition-all touch-target cursor-pointer ${
+                    type="button"
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => {
+                      setIsBottomSheetOpen(false);
+                      setCurrentTab(item.id);
+                    }}
+                    className={`flex-1 min-w-0 min-h-[50px] flex flex-col items-center justify-center py-1 px-1 rounded-2xl transition-all cursor-pointer ${
                       isActive
-                        ? 'text-indigo-900 dark:text-indigo-400 font-bold'
-                        : 'text-stone-500 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white font-medium'
+                        ? 'bg-[#ECEBFF] dark:bg-indigo-950/75 text-[#4F46E5] dark:text-indigo-300 font-bold'
+                        : 'text-slate-700 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-white font-medium'
                     }`}
                   >
-                    <Icon className={`w-5 h-5 mb-0.5 ${isActive ? 'text-indigo-900 dark:text-indigo-400 scale-105' : 'text-stone-500 dark:text-slate-400'}`} />
-                    <span className="text-[11px] truncate max-w-[72px]">{item.id==='portals'&&!consumers.includes(currentRole)?'AI':shortLabels[item.id]||item.label}</span>
+                    <span className="relative inline-flex items-center justify-center mb-0.5">
+                      <Icon
+                        className={`w-[20px] h-[20px] transition-transform ${
+                          isActive
+                            ? `text-[#5746E5] dark:text-indigo-300 ${(isParent && item.id === 'portals') || (isTeacher && item.id === 'overview') ? 'fill-[#5746E5] dark:fill-indigo-300' : ''}`
+                            : 'text-slate-700 dark:text-slate-400'
+                        }`}
+                      />
+                    </span>
+                    <span className="text-[10.5px] leading-tight whitespace-nowrap truncate max-w-full">
+                      {mobileLabel}
+                    </span>
                   </button>
                 );
               })}
 
               <button
-                onClick={() => setIsBottomSheetOpen(true)}
-                className="flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-xl text-stone-500 dark:text-slate-400 hover:text-indigo-900 dark:hover:text-indigo-400 transition-colors font-medium touch-target cursor-pointer"
+                type="button"
+                aria-current={isBottomSheetOpen ? 'page' : undefined}
+                onClick={() => setIsBottomSheetOpen(v => !v)}
+                className={`flex-1 min-w-0 min-h-[50px] flex flex-col items-center justify-center py-1 px-1 rounded-2xl transition-all cursor-pointer ${
+                  isBottomSheetOpen
+                    ? 'bg-[#ECEBFF] dark:bg-indigo-950/75 text-[#4F46E5] dark:text-indigo-300 font-bold'
+                    : 'text-slate-700 dark:text-slate-400 hover:text-indigo-700 dark:hover:text-indigo-300 font-medium'
+                }`}
               >
-                <Menu className="w-5 h-5 mb-0.5 text-stone-500 dark:text-slate-400" />
-                <span className="text-[10px]">Menu</span>
+                {currentRole === 'PARENT_GUARDIAN' || teachers.includes(currentRole) ? (
+                  <LayoutGrid className={`w-[20px] h-[20px] mb-0.5 ${isBottomSheetOpen ? 'text-[#5746E5] dark:text-indigo-300' : 'text-slate-700 dark:text-slate-400'}`} />
+                ) : (
+                  <Menu className={`w-[20px] h-[20px] mb-0.5 ${isBottomSheetOpen ? 'text-[#5746E5] dark:text-indigo-300' : 'text-slate-700 dark:text-slate-400'}`} />
+                )}
+                <span className="text-[10.5px] leading-tight whitespace-nowrap">Menu</span>
               </button>
             </nav>
 
-            {/* 4. INTERACTIVE MOBILE BOTTOM SHEET (MODERN ACADEMIC) */}
+            {/* 4. DEDICATED FULL-PAGE WORKSPACE MENU VIEW */}
             {isBottomSheetOpen && (
-              <div className="fixed inset-0 z-50 flex flex-col justify-end">
-                <div
-                  className="fixed inset-0 bg-stone-900/60 dark:bg-black/80 backdrop-blur-xs transition-opacity"
-                  onClick={() => setIsBottomSheetOpen(false)}
+              <Suspense fallback={null}>
+                <WorkspaceMenuView
+                  user={user}
+                  role={currentRole}
+                  roleLabel={roleLabels[activeContext?.role || ''] || activeContext?.role || ''}
+                  schoolName={activeContext?.schoolName || 'Edumora'}
+                  tenantId={activeContext?.tenantId || ''}
+                  schoolId={activeContext?.schoolId || null}
+                  token={token}
+                  demo={demo}
+                  isDarkMode={isDarkMode}
+                  onToggleDarkMode={toggleDarkMode}
+                  onOpenThemeModal={() => setThemeModalOpen(true)}
+                  onOpenAccountSettings={() => setSaasOpen(true)}
+                  onSyncData={() => {
+                    if (token && activeContext?.schoolId) void loadSchoolData(token, activeContext.schoolId);
+                  }}
+                  syncingData={loading}
+                  onLogout={() => void logout()}
+                  onClose={() => setIsBottomSheetOpen(false)}
+                  currentTab={currentTab}
+                  onSelectTab={(t, record) => setCurrentTab(t, record)}
+                  allowedNavItems={allowedNavItems}
+                  favorites={favorites}
+                  recent={recent}
+                  onToggleFavorite={tabId =>
+                    saveNavigation(
+                      favorites.includes(tabId) ? favorites.filter(t => t !== tabId) : [...favorites, tabId],
+                      recent
+                    )
+                  }
+                  students={students}
+                  availableMemberships={availableMemberships}
+                  roleLabels={roleLabels}
+                  schoolOptions={schoolOptions}
+                  onSwitchSchool={(tId, sId, r) => switchSchool(tId, sId, r)}
+                  onSwitchDemoUser={email => {
+                    setIsBottomSheetOpen(false);
+                    void loginDefaultUser(email);
+                  }}
+                  planModules={planModules}
+                  canSyncAttendance={Boolean(entitled('attendance') && planModules?.includes('M49'))}
+                  offlineAttendanceCount={offlineAttendance.length}
+                  vaultReady={vaultReady}
+                  vaultError={vaultError}
+                  syncingAttendance={syncingAttendance}
+                  onSyncAttendance={() => void syncAttendance()}
+                  InboxComponent={Inbox}
+                  WorkspaceUtilitiesComponent={WorkspaceUtilities}
                 />
-
-                <div role="dialog" aria-modal="true" aria-label="Menu workspace" className="relative bg-[#fdfbf7] dark:bg-[#141c28] rounded-t-3xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden z-10 border-t border-[#e8e3d8] dark:border-slate-800 animate-in slide-in-from-bottom duration-200">
-                  {/* Drag Handle */}
-                  <div className="pt-3 pb-2 flex justify-center">
-                    <div className="w-12 h-1.5 bg-stone-300 dark:bg-slate-700 rounded-full" />
-                  </div>
-
-                  {/* Identity Header */}
-                  <div className="px-5 py-3 border-b border-[#e8e3d8] dark:border-slate-800 flex items-center justify-between bg-white dark:bg-[#101721]">
-                    <div className="flex items-center gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-indigo-950 dark:bg-indigo-900 text-amber-300 font-bold flex items-center justify-center text-sm shadow-xs font-serif border border-amber-400/40">
-                        {user?.name?.charAt(0) || 'E'}
-                      </div>
-                      <div>
-                        <div className="text-sm font-bold text-stone-900 dark:text-slate-100 flex items-center gap-2">
-                          <span className="truncate max-w-[150px]">{user?.name}</span>
-                          <span className="text-[10px] font-mono font-semibold text-indigo-900 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-2 py-0.5 rounded border border-indigo-200 dark:border-indigo-800">
-                            {roleLabels[activeContext?.role||'']||activeContext?.role}
-                          </span>
-                        </div>
-                        <div className="text-xs text-stone-500 dark:text-slate-400 truncate max-w-[220px]">{user?.email}</div>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => setIsBottomSheetOpen(false)}
-                      className="p-2 text-stone-400 hover:text-stone-600 dark:hover:text-slate-200 rounded-lg hover:bg-stone-100 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
-                  </div>
-
-                  {/* Search & Actions Bar inside sheet */}
-                  <div className="px-5 py-3 border-b border-[#e8e3d8] dark:border-slate-800 bg-[#f6f3eb]/60 dark:bg-slate-900/40 flex items-center gap-2">
-                    <div className="relative flex-1">
-                      <Search className="w-4 h-4 text-stone-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                      <input
-                        type="text"
-                        placeholder="Cari modul atau menu..."
-                        value={sheetSearch}
-                        onChange={(e) => setSheetSearch(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-900 dark:text-slate-100 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-indigo-900/20"
-                      />
-                    </div>
-                    <button
-                      onClick={() => {
-                        setIsBottomSheetOpen(false);
-                        setThemeModalOpen(true);
-                      }}
-                      className="p-2 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 rounded-xl text-stone-700 dark:text-slate-300 cursor-pointer"
-                      title="Kustomisasi Tema"
-                    >
-                      <Palette className="w-4 h-4 text-indigo-900 dark:text-indigo-400" />
-                    </button>
-                  </div>
-
-                  {/* Sheet Body */}
-                  <div className="overflow-y-auto px-5 py-4 space-y-5 flex-1">
-                    <section className="space-y-2">
-                      <h2 className="text-sm font-semibold">Workspace & akun</h2>
-                      {availableMemberships.map(m=><button key={m.id} className="w-full border rounded-lg px-3 py-2 text-left text-sm" onClick={()=>switchSchool(m.tenantId,m.schoolId,m.role)}>{m.schoolName||m.tenantName} · {roleLabels[m.role]||m.role}</button>)}
-                      {currentRole==='YAYASAN_ADMIN'&&<select aria-label="Pilih sekolah" className="w-full border rounded-lg p-2" value={activeContext?.schoolId||''} onChange={e=>switchSchool(activeContext!.tenantId,e.target.value||null,currentRole)}><option value="">Yayasan</option>{schoolOptions.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select>}
-                      <div className="flex flex-wrap gap-2"><button className="border rounded-lg px-3 py-2 text-sm" onClick={()=>{setIsBottomSheetOpen(false);setSaasOpen(true);}}>{['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN'].includes(currentRole)?'Workspace & Langganan':'Pengaturan akun & Bantuan'}</button><button className="border rounded-lg px-3 py-2 text-sm" onClick={()=>void logout()}>Keluar</button></div>
-                    </section>
-                    {demo&&<div>
-                      <div className="text-[11px] font-mono font-bold text-stone-400 dark:text-slate-500 uppercase tracking-wider mb-2">
-                        Ganti Akun Demo / Peran Cepat
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          disabled={!demo} onClick={() => loginDefaultUser('kepala.sd@yayasannusantara.org')}
-                          className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
-                            user?.email === 'kepala.sd@yayasannusantara.org'
-                              ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
-                              : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-50'
-                          }`}
-                        >
-                          <div className="font-bold">Kepala Sekolah</div>
-                          <div className="text-[10px] text-stone-500 dark:text-slate-400">SD Nusantara</div>
-                        </button>
-                        <button
-                          disabled={!demo} onClick={() => loginDefaultUser('guru.budi@yayasannusantara.org')}
-                          className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
-                            user?.email === 'guru.budi@yayasannusantara.org'
-                              ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
-                              : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-50'
-                          }`}
-                        >
-                          <div className="font-bold">Guru Kelas</div>
-                          <div className="text-[10px] text-stone-500 dark:text-slate-400">Budi Pratama (5-A)</div>
-                        </button>
-                        <button
-                          disabled={!demo} onClick={() => loginDefaultUser('ortu.sarah@gmail.com')}
-                          className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
-                            user?.email === 'ortu.sarah@gmail.com'
-                              ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
-                              : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-50'
-                          }`}
-                        >
-                          <div className="font-bold">Wali Murid</div>
-                          <div className="text-[10px] text-stone-500 dark:text-slate-400">Sarah Marlina</div>
-                        </button>
-                        <button
-                          disabled={!demo} onClick={() => loginDefaultUser('kenji@siswa.yayasannusantara.org')}
-                          className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
-                            user?.email === 'kenji@siswa.yayasannusantara.org'
-                              ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
-                              : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-50'
-                          }`}
-                        >
-                          <div className="font-bold">Siswa</div>
-                          <div className="text-[10px] text-stone-500 dark:text-slate-400">Kenji Pratama</div>
-                        </button>
-                        <button
-                          disabled={!demo} onClick={() => loginDefaultUser('superadmin@edumora.com')}
-                          className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
-                            user?.email === 'superadmin@edumora.com'
-                              ? 'bg-indigo-50 dark:bg-indigo-950/80 border-indigo-300 dark:border-indigo-700 text-indigo-950 dark:text-indigo-200 font-semibold'
-                              : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-50'
-                          }`}
-                        >
-                          <div className="font-bold">Super Admin</div>
-                          <div className="text-[10px] text-stone-500 dark:text-slate-400">Platform SaaS</div>
-                        </button>
-                        <button
-                          disabled={!demo} onClick={() => loginDefaultUser('kepala@mandiriharapan.sch.id')}
-                          className={`p-2.5 rounded-xl border text-left text-xs transition-all cursor-pointer ${
-                            user?.email === 'kepala@mandiriharapan.sch.id'
-                              ? 'bg-rose-50 dark:bg-rose-950/80 border-rose-300 dark:border-rose-700 text-rose-900 dark:text-rose-200 font-semibold'
-                              : 'bg-white dark:bg-slate-800/80 border-[#e8e3d8] dark:border-slate-700 text-stone-700 dark:text-slate-300 hover:bg-stone-50'
-                          }`}
-                        >
-                          <div className="font-bold text-rose-700 dark:text-rose-400">Tenant B</div>
-                          <div className="text-[10px] text-stone-500 dark:text-slate-400">Sekolah Mandiri</div>
-                        </button>
-                      </div>
-                    </div>}
-                    {activeContext?.schoolId&&planModules&&<Suspense fallback={<p className="text-xs">Memuat alat workspace…</p>}><WorkspaceUtilities key={activeContext.tenantId+':'+activeContext.schoolId+':'+currentRole} token={token} schoolId={activeContext.schoolId} role={currentRole} modules={planModules} demo={demo} currentTab={currentTab} onNavigate={(t,record)=>{setCurrentTab(t,record);setIsBottomSheetOpen(false);}}/></Suspense>}
-                    {activeContext?.schoolId&&planModules?.includes('M20')&&<Suspense fallback={<p>Memuat inbox…</p>}><Inbox key={activeContext.schoolId+':'+currentRole} token={token} schoolId={activeContext.schoolId}/></Suspense>}
-                    {entitled('attendance')&&planModules?.includes('M49')&&<section className="border rounded-lg p-3 space-y-2"><h2 className="font-semibold text-sm">Pusat sinkronisasi</h2><p className="text-xs">{offlineAttendance.length} presensi menunggu · {vaultReady?'Arsip terenkripsi aktif':'Arsip belum dibuka'}</p><button disabled={syncingAttendance||!offlineAttendance.length||!navigator.onLine} onClick={()=>void syncAttendance()} className="border rounded p-2 text-xs">Sinkronkan presensi</button><button onClick={()=>{setCurrentTab('attendance');setIsBottomSheetOpen(false);}} className="border rounded p-2 text-xs">Buka arsip</button>{vaultError&&<p role="alert" className="text-xs">{vaultError}</p>}</section>}
-                    {recent.some(t=>entitled(t))&&<section><h2 className="text-sm font-semibold mb-2">Terakhir dibuka</h2><div className="flex flex-wrap gap-2">{recent.filter(t=>entitled(t)).map(t=><button key={t} className="border rounded-lg p-2 text-xs" onClick={()=>{setCurrentTab(t);setIsBottomSheetOpen(false);}}>{allowedNavItems.find(i=>i.id===t)?.label}</button>)}</div></section>}
-                    {favorites.some(t=>entitled(t))&&<section><h2 className="text-sm font-semibold mb-2">Favorit</h2><div className="flex flex-wrap gap-2">{favorites.filter(t=>entitled(t)).map(t=><button key={t} className="border rounded-lg p-2 text-xs" onClick={()=>{setCurrentTab(t);setIsBottomSheetOpen(false);}}>{allowedNavItems.find(i=>i.id===t)?.label}</button>)}</div></section>}
-
-                    <section className="space-y-4">
-                      <h2 className="text-sm font-semibold">Menu ({filteredSheetItems.length})</h2>
-                      {schoolGroups.map(g=>{const items=g.tabs.flatMap(t=>filteredSheetItems.filter(i=>i.id===t));return items.length>0&&<div key={g.id}><h3 className="text-xs text-stone-500 dark:text-slate-400 mb-1.5">{g.label}</h3><div className="grid grid-cols-1 sm:grid-cols-2 gap-2">{items.map(i=><div key={i.id} className="flex items-center border rounded-lg dark:border-slate-700"><button aria-current={currentTab===i.id?'page':undefined} className="flex-1 min-w-0 flex gap-2 items-center p-3 text-left text-sm" onClick={()=>{setCurrentTab(i.id);setIsBottomSheetOpen(false);}}><i.icon className="h-4 w-4 shrink-0"/>{i.label}</button><button aria-label={(favorites.includes(i.id)?'Hapus favorit ':'Tambah favorit ')+i.label} className="touch-target" onClick={()=>saveNavigation(favorites.includes(i.id)?favorites.filter(t=>t!==i.id):[...favorites,i.id],recent)}>{favorites.includes(i.id)?'★':'☆'}</button></div>)}</div></div>})}
-                      {!filteredSheetItems.length&&<p className="text-sm text-stone-500">Tidak ada menu yang cocok.</p>}
-                    </section>
-                    {/* Bottom Actions */}
-                    <div className="pt-2 border-t border-[#e8e3d8] dark:border-slate-800 flex items-center gap-2">
-                      <button
-                        onClick={() => {
-                          setIsBottomSheetOpen(false);
-                          token && activeContext && loadSchoolData(token, activeContext.schoolId);
-                        }}
-                        className="flex-1 py-2.5 text-xs font-semibold text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-[#e8e3d8] dark:border-slate-700 hover:bg-stone-100 rounded-xl transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5 text-stone-600 dark:text-slate-400" />
-                        <span>Sinkron Data</span>
-                      </button>
-                      <button
-                        onClick={() => setIsBottomSheetOpen(false)}
-                        className="flex-1 py-2.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-xl shadow-xs transition-colors cursor-pointer"
-                      >
-                        Tutup
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              </Suspense>
             )}
           </>
         );
@@ -1917,11 +1880,19 @@ export default function App() {
 
       {/* Main Viewport Container */}
       <main
-        className={`transition-all duration-300 min-h-screen px-3 sm:px-5 lg:px-8 py-4 pb-24 lg:pb-12 ${
-          isSidebarCollapsed ? 'lg:pl-24' : 'lg:pl-72'
-        }`}
+        className={`transition-all duration-300 min-h-screen px-3 sm:px-5 lg:px-8 py-4 pb-24 lg:pb-10 ${
+          (activeContext?.role === 'PARENT_GUARDIAN' && currentTab === 'portals') ||
+          (teachers.includes(activeContext?.role || '') && currentTab === 'overview') ||
+          currentTab === 'attendance' ||
+          currentTab === 'lms' ||
+          currentTab === 'cbt' ||
+          currentTab === 'grading' ||
+          currentTab === 'timetables'
+            ? 'bg-[#F4F6FD] dark:bg-[#0b0f17]'
+            : ''
+        } ${isSidebarCollapsed ? 'lg:pl-24' : 'lg:pl-72'}`}
       >
-        {currentTab!=='portals'&&entitled('portals')&&!consumers.includes(activeContext?.role||'')&&planModules?.includes('M29')&&<div className="flex justify-end mb-2"><button className="text-xs border rounded-lg px-3 py-2" onClick={()=>{sessionStorage.setItem('edumora.ai.context',ALL_NAV_ITEMS.find(i=>i.id===currentTab)?.label||currentTab);setCurrentTab('portals');}}>Tanya Edumora AI tentang halaman ini</button></div>}
+        {currentTab!=='portals'&&currentTab!=='attendance'&&currentTab!=='lms'&&currentTab!=='cbt'&&currentTab!=='grading'&&currentTab!=='timetables'&&!(teachers.includes(activeContext?.role||'')&&currentTab==='overview')&&entitled('portals')&&!consumers.includes(activeContext?.role||'')&&planModules?.includes('M29')&&<div className="flex justify-end mb-2"><button className="text-xs border rounded-lg px-3 py-2" onClick={()=>{sessionStorage.setItem('edumora.ai.context',ALL_NAV_ITEMS.find(i=>i.id===currentTab)?.label||currentTab);setCurrentTab('portals');}}>Tanya Edumora AI tentang halaman ini</button></div>}
         {dataErrors.length>0&&<div role="alert" className="mb-3 rounded-lg border border-amber-300 p-3 text-sm">Sebagian data tidak dapat dimuat: {dataErrors.join(", ")}. <button className="underline" onClick={()=>loadSchoolData(token,activeContext?.schoolId||null)}>Coba lagi</button></div>}
         <Suspense fallback={<p role="status" className="p-4 text-sm">Memuat halaman…</p>}>{planModules===null||loading ? (
           <div className="py-20 text-center">
@@ -1937,8 +1908,24 @@ export default function App() {
               <div className="space-y-6">
                 {activeContext?.schoolId&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN','LIBRARIAN','CANTEEN_OPERATOR','FINANCE_OFFICER'].includes(activeContext.role)&&<DataTools key={activeContext.schoolId+activeContext.role} token={token} schoolId={activeContext.schoolId}/>}
                 {activeContext?.schoolId&&planModules?.includes('M28')&&['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext.role)&&<AnalyticsPanel key={activeContext.schoolId} token={token} schoolId={activeContext.schoolId}/>}
-                {planModules?.includes('M23')&&['TEACHER','HOMEROOM_TEACHER'].includes(activeContext?.role||'')&&<TeacherPortalPanel token={token}/>}
-                {teachers.includes(activeContext?.role||'')?<section className="space-y-3"><h1 className="text-xl font-semibold">Aktivitas mengajar</h1><div className="grid grid-cols-2 gap-2">{ALL_NAV_ITEMS.filter(i=>['attendance','lms','grading','timetables','cbt','portals'].includes(i.id)&&entitled(i.id)).map(i=><button className="rounded-lg border p-3 flex items-center gap-2 text-sm" key={i.id} onClick={()=>setCurrentTab(i.id)}><i.icon className="w-5 h-5"/>{i.label}</button>)}</div></section>:<>
+                {teachers.includes(activeContext?.role||'') ? (
+                  <TeacherPortalPanel
+                    token={token}
+                    schoolId={activeContext?.schoolId || null}
+                    userName={user?.name}
+                    role={activeContext?.role}
+                    hasTeacherPortalApi={Boolean(planModules?.includes('M23'))}
+                    canAccessTab={t => entitled(t)}
+                    canUseAI={Boolean(entitled('portals') && planModules?.includes('M29'))}
+                    announcementsFallback={announcements}
+                    onNavigate={(t, record) => setCurrentTab(t, record)}
+                    onOpenMenu={() => setIsBottomSheetOpen(true)}
+                    onOpenContextualAI={ctx => {
+                      sessionStorage.setItem('edumora.ai.context', ctx);
+                      setCurrentTab('portals');
+                    }}
+                  />
+                ) : <>
                  {/* Academic Institution Masthead Banner */}
                 <div className="bg-white dark:bg-[#141c28] border border-[#e8e3d8] dark:border-slate-800 rounded-2xl p-6 shadow-xs relative overflow-hidden">
                   <div className="absolute top-0 right-0 w-64 h-64 bg-amber-500/5 dark:bg-amber-400/5 rounded-full blur-3xl -mr-16 -mt-16 pointer-events-none" />
@@ -2057,7 +2044,7 @@ export default function App() {
                     className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
                   >
                     <div>
-                      <div className="text-[10px] font-mono font-bold text-indigo-900 dark:text-indigo-400 uppercase tracking-wider">LMS (M09)</div>
+                      <div className="text-[10px] font-mono font-bold text-indigo-900 dark:text-indigo-400 uppercase tracking-wider">LMS</div>
                       <div className="text-sm font-bold text-stone-900 dark:text-slate-100 mt-1 group-hover:text-indigo-950 dark:group-hover:text-indigo-300">Modul &amp; Tugas</div>
                       <div className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">{courseModules.length} Modul Terbit</div>
                     </div>
@@ -2069,7 +2056,7 @@ export default function App() {
                     className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-emerald-300 dark:hover:border-emerald-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
                   >
                     <div>
-                      <div className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">CBT (M10)</div>
+                      <div className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">CBT</div>
                       <div className="text-sm font-bold text-stone-900 dark:text-slate-100 mt-1 group-hover:text-emerald-700 dark:group-hover:text-emerald-300">Ujian &amp; Token</div>
                       <div className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">{exams.length} Ujian Aktif</div>
                     </div>
@@ -2081,7 +2068,7 @@ export default function App() {
                     className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
                   >
                     <div>
-                      <div className="text-[10px] font-mono font-bold text-indigo-900 dark:text-indigo-400 uppercase tracking-wider">PPDB (M15)</div>
+                      <div className="text-[10px] font-mono font-bold text-indigo-900 dark:text-indigo-400 uppercase tracking-wider">PPDB</div>
                       <div className="text-sm font-bold text-stone-900 dark:text-slate-100 mt-1 group-hover:text-indigo-950 dark:group-hover:text-indigo-300">Admisi &amp; Konversi</div>
                       <div className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">Konversi ke SIS langsung</div>
                     </div>
@@ -2093,7 +2080,7 @@ export default function App() {
                     className="p-4 bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-600 hover:shadow-xs transition-all text-left flex items-start justify-between cursor-pointer group"
                   >
                     <div>
-                      <div className="text-[10px] font-mono font-bold text-amber-800 dark:text-amber-400 uppercase tracking-wider">Website (M24)</div>
+                      <div className="text-[10px] font-mono font-bold text-amber-800 dark:text-amber-400 uppercase tracking-wider">Website</div>
                       <div className="text-sm font-bold text-stone-900 dark:text-slate-100 mt-1 group-hover:text-amber-900 dark:group-hover:text-amber-300">CMS Publik</div>
                       <div className="text-xs text-stone-500 dark:text-slate-400 mt-0.5 font-mono truncate max-w-[140px]">{schoolWebsite?.domain}</div>
                     </div>
@@ -2104,36 +2091,64 @@ export default function App() {
               </div>
             )}
 
-            {/* VIEW: LMS & TUGAS (M09) */}
-            {entitled(currentTab) && currentTab === 'lms' && activeContext?.schoolId && (
-              <ErrorBoundary title="LMS & Penugasan">
-                <Suspense fallback={<div className="rounded-2xl border border-stone-200 bg-white p-6 text-xs text-stone-500 dark:border-slate-800 dark:bg-[#141c28]">Memuat LMS…</div>}>
-                  <LmsManagementPanel
-                    token={token}
-                    schoolId={activeContext.schoolId}
-                    role={activeContext.role}
-                    courseModules={courseModules}
-                    assignments={assignments}
-                    classrooms={classroomOptions}
-                    subjects={subjects}
-                    notify={notify}
-                    onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
-                  />
-                </Suspense>
-              </ErrorBoundary>
+            {/* VIEW: LMS E-LEARNING */}
+            {entitled(currentTab) && currentTab === 'lms' && (
+              <LmsView
+                token={token}
+                schoolId={activeContext?.schoolId || ''}
+                role={activeContext?.role || ''}
+                roleLabel={roleLabels[activeContext?.role || ''] || activeContext?.role || ''}
+                userName={user?.name}
+                courseModules={courseModules}
+                assignments={assignments}
+                classrooms={classroomOptions}
+                subjects={subjects}
+                canManage={
+                  admins.includes(activeContext?.role || '') ||
+                  teachers.includes(activeContext?.role || '') ||
+                  (demo && activeContext?.role === 'PLATFORM_SUPER_ADMIN')
+                }
+                canDeleteModules={
+                  admins.includes(activeContext?.role || '') ||
+                  (demo && activeContext?.role === 'PLATFORM_SUPER_ADMIN')
+                }
+                canOpenCbt={entitled('cbt')}
+                canOpenAi={entitled('portals')}
+                onRefreshSchoolData={() => {
+                  if (token && activeContext?.schoolId) void loadSchoolData(token, activeContext.schoolId);
+                }}
+                onOpenCbt={() => setCurrentTab('cbt')}
+                onOpenAi={(prompt) => {
+                  if (prompt) sessionStorage.setItem('edumora.ai.context', prompt);
+                  setCurrentTab('portals');
+                }}
+                onOpenProfile={entitled('overview') ? () => setCurrentTab('overview') : undefined}
+                notify={notify}
+              />
             )}
 
-            {/* VIEW: CBT EXAMINATION ENGINE (M10) */}
+            {/* VIEW: UJIAN ONLINE CBT */}
             {entitled(currentTab) && currentTab === 'cbt' && activeContext?.schoolId && (
-              <ErrorBoundary title="Ujian berbasis komputer">
-                <Suspense fallback={<div className="rounded-2xl border border-stone-200 bg-white p-6 text-xs text-stone-500 dark:border-slate-800 dark:bg-[#141c28]">Memuat modul ujian CBT…</div>}>
+              <ErrorBoundary title="Ujian Online CBT">
+                <Suspense fallback={<div className="rounded-2xl border border-indigo-100 bg-white p-6 text-xs text-slate-500 dark:border-slate-800 dark:bg-[#141c28]">Memuat Ujian Online CBT…</div>}>
                   <CbtWorkspace
                     token={token}
                     schoolId={activeContext.schoolId}
+                    schoolName={activeContext.schoolName || 'Edumora'}
                     role={activeContext.role}
                     exams={exams}
                     classrooms={classroomOptions}
                     subjects={subjects}
+                    canOpenLms={entitled('lms')}
+                    canOpenAi={entitled('portals') && !consumers.includes(activeContext.role)}
+                    onOpenLms={() => setCurrentTab('lms')}
+                    onOpenAi={(prompt) => {
+                      if (prompt) sessionStorage.setItem('edumora.ai.context', prompt);
+                      setCurrentTab('portals');
+                    }}
+                    onRefreshExams={() => {
+                      if (token && activeContext?.schoolId) void loadSchoolData(token, activeContext.schoolId);
+                    }}
                     notify={notify}
                     onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
                   />
@@ -2141,13 +2156,20 @@ export default function App() {
               </ErrorBoundary>
             )}
 
-            {entitled(currentTab)&&currentTab==='events'&&activeContext?.schoolId&&<EventsPanel token={token} schoolId={activeContext.schoolId} role={activeContext.role}/>}
+            {entitled(currentTab)&&currentTab==='events'&&activeContext?.schoolId&&(
+              <EventsPanel
+                token={token}
+                schoolId={activeContext.schoolId}
+                role={activeContext.role}
+                notify={notify}
+              />
+            )}
             {/* VIEW: PPDB ADMISI & KONVERSI (M15) */}
             {entitled(currentTab) && currentTab === 'ppdb' && (
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                    PPDB &amp; Admisi Siswa Baru (M15)
+                    PPDB &amp; Admisi Siswa Baru
                   </h1>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Alur seleksi calon siswa baru dan konversi langsung ke buku induk SIS tanpa input ulang.
@@ -2215,7 +2237,7 @@ export default function App() {
               <div className="space-y-6">
                 <div>
                   <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                    School Website Builder &amp; CMS (M24)
+                    School Website Builder &amp; CMS
                   </h1>
                   <p className="text-xs text-slate-500 mt-0.5">
                     Website publik independen per sekolah melalui URL Edumora. Domain kustom membutuhkan konfigurasi DNS/TLS.
@@ -2445,7 +2467,7 @@ export default function App() {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
                     <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
-                      Buku Induk Siswa &bull; SIS (M05)
+                      Buku Induk Siswa &bull; SIS
                     </h1>
                     <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
                       Buku induk terpadu, nomor unik sekolah, dan status peserta didik berstandar Kemendikbudristek.
@@ -2559,457 +2581,124 @@ export default function App() {
               </div>
             )}
 
-            {/* VIEW: JADWAL & KURIKULUM (M06) */}
+            {/* VIEW: JADWAL PELAJARAN & ANTI-BENTROK */}
             {entitled(currentTab) && currentTab === 'timetables' && (
-              <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div>
-                    <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
-                      Jadwal Pelajaran &amp; Anti-Bentrok &bull; Timetable (M06)
-                    </h1>
-                    <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
-                      Mesin penjadwalan akademik dengan deteksi otomatis tabrakan jadwal guru, rombel, dan ruang kelas.
-                    </p>
-                  </div>
-
-                  {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowAddSubjectModal(true)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-900 dark:text-indigo-200 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-slate-700 rounded-lg shadow-xs transition-colors shrink-0 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Tambah Mapel</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setClashError(null);
-                          const firstClass = classroomOptions[0];
-                          const defaultTeacherId = firstClass?.homeroomTeacherId || timetables[0]?.teacherId || user?.id || '';
-                          setNewSlotForm(f => ({
-                            ...f,
-                            classroomId: f.classroomId || firstClass?.id || '',
-                            subjectId: f.subjectId || subjects[0]?.id || '',
-                            teacherId: f.teacherId || defaultTeacherId,
-                            roomName: f.roomName || (firstClass ? `Ruang ${firstClass.name}` : 'Ruang Kelas'),
-                          }));
-                          setShowAddSlotModal(true);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs transition-colors shrink-0 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Tambah Jadwal Baru</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {subjects.length > 0 && (
-                  <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 p-3 flex flex-wrap items-center gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400 mr-1">Mata Pelajaran ({subjects.length}):</span>
-                    {subjects.map(sub => (
-                      <span key={sub.id} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs bg-stone-50 dark:bg-slate-800 border border-stone-200 dark:border-slate-700 text-stone-800 dark:text-slate-200">
-                        <span className="font-mono text-[10px] font-bold text-indigo-700 dark:text-indigo-400">{sub.code}</span>
-                        <span>{sub.name}</span>
-                        {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
-                          confirmDeleteSubjectId === sub.id ? (
-                            <span className="inline-flex items-center gap-1 ml-1">
-                              <button type="button" onClick={() => void handleDeleteSubject(sub.id)} className="px-1.5 py-0.5 text-[10px] bg-rose-600 text-white rounded font-bold cursor-pointer">Hapus</button>
-                              <button type="button" onClick={() => setConfirmDeleteSubjectId(null)} className="px-1.5 py-0.5 text-[10px] border rounded cursor-pointer">Batal</button>
-                            </span>
-                          ) : (
-                            <button type="button" onClick={() => setConfirmDeleteSubjectId(sub.id)} className="text-stone-400 hover:text-rose-600 ml-0.5 cursor-pointer" aria-label={`Hapus mapel ${sub.name}`}>&times;</button>
-                          )
-                        )}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <label className="block text-sm">Hari<select className="ml-2 border rounded-lg p-2" value={scheduleDay} onChange={e=>setScheduleDay(e.target.value)}><option value="">Semua hari</option>{[...new Set(timetables.map(x=>x.dayOfWeek))].map(d=><option key={d}>{d}</option>)}</select></label>
-                <div className="sm:hidden grid gap-2">{timetables.filter(t=>!scheduleDay||t.dayOfWeek===scheduleDay).map(t=><article key={t.id} className="border rounded-lg bg-white dark:bg-slate-900 p-3"><p className="text-xs text-stone-500">{t.dayOfWeek} · {t.startTime}–{t.endTime}</p><h2 className="text-sm font-semibold">{t.subjectName}</h2><p className="text-xs">{t.classroomName} · {t.roomName} · {t.teacherName}</p></article>)}</div>
-                <WeeklySchedule slots={timetables} token={token} schoolId={activeContext?.schoolId||''} canEdit={['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'].includes(activeContext?.role||'')||(demo&&activeContext?.role==='PLATFORM_SUPER_ADMIN')}/>
-                <div className="hidden sm:block bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-x-auto shadow-xs">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-[#fdfbf7] dark:bg-[#101721] border-b border-[#e8e3d8] dark:border-slate-800 text-stone-500 dark:text-slate-400 font-mono font-semibold uppercase tracking-wider text-[10px]">
-                        <th className="py-3 px-4">Hari</th>
-                        <th className="py-3 px-4">Waktu</th>
-                        <th className="py-3 px-4">Kelas</th>
-                        <th className="py-3 px-4">Mata Pelajaran</th>
-                        <th className="py-3 px-4">Guru Pengampu</th>
-                        <th className="py-3 px-4">Ruang Kelas</th>
-                        {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
-                          <th className="py-3 px-4 text-right">Aksi</th>
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
-                      {timetables.filter(t=>!scheduleDay||t.dayOfWeek===scheduleDay).map(slot => (
-                        <tr key={slot.id} data-record-id={slot.id} className="hover:bg-[#f6f3eb]/40 dark:hover:bg-slate-800/40 transition-colors">
-                          <td className="py-3 px-4 font-mono font-bold text-indigo-950 dark:text-indigo-400">{slot.dayOfWeek}</td>
-                          <td className="py-3 px-4 font-mono font-medium text-stone-800 dark:text-slate-200 tabular-nums">
-                            {slot.startTime} - {slot.endTime}
-                          </td>
-                          <td className="py-3 px-4 font-medium text-stone-900 dark:text-slate-100">{slot.classroomName}</td>
-                          <td className="py-3 px-4 font-semibold text-stone-900 dark:text-slate-100">{slot.subjectName}</td>
-                          <td className="py-3 px-4 text-stone-700 dark:text-slate-300">{slot.teacherName}</td>
-                          <td className="py-3 px-4 text-stone-500 dark:text-slate-400 font-mono">{slot.roomName}</td>
-                          {['SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '') && (
-                            <td className="py-3 px-4 text-right">
-                              {confirmDeleteSlotId === slot.id ? (
-                                <span className="inline-flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={async () => {
-                                      setConfirmDeleteSlotId(null);
-                                      if (!token || !activeContext?.schoolId) return;
-                                      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/timetables/${slot.id}`, {
-                                        method: 'DELETE',
-                                        headers: { Authorization: `Bearer ${token}` },
-                                      });
-                                      if (res.ok) {
-                                        notify('Slot jadwal berhasil dihapus');
-                                        loadSchoolData(token, activeContext.schoolId);
-                                      } else {
-                                        const j = await res.json().catch(() => ({}));
-                                        notify(j.error?.message || 'Gagal menghapus jadwal', 'error');
-                                      }
-                                    }}
-                                    className="px-2 py-1 text-[10px] font-bold bg-rose-600 text-white rounded"
-                                  >
-                                    Hapus
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteSlotId(null)}
-                                    className="px-2 py-1 text-[10px] border rounded"
-                                  >
-                                    Batal
-                                  </button>
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setConfirmDeleteSlotId(slot.id)}
-                                  className="px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded"
-                                >
-                                  Hapus
-                                </button>
-                              )}
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              <TimetableView
+                token={token}
+                schoolId={activeContext?.schoolId || ''}
+                schoolName={activeContext?.schoolName}
+                userId={user?.id}
+                userName={user?.name}
+                role={activeContext?.role || ''}
+                roleLabel={roleLabels[activeContext?.role || ''] || activeContext?.role || ''}
+                slots={timetables}
+                classrooms={classroomOptions}
+                subjects={subjects}
+                teacherOptions={timetableTeachers}
+                canManage={
+                  ['YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'].includes(activeContext?.role || '') ||
+                  Boolean(demo && activeContext?.role === 'PLATFORM_SUPER_ADMIN')
+                }
+                canOpenAttendance={entitled('attendance')}
+                canOpenGrading={entitled('grading')}
+                canOpenAi={Boolean(entitled('portals') && !consumers.includes(activeContext?.role || '') && planModules?.includes('M29'))}
+                onNavigate={tab => setCurrentTab(tab as TabId)}
+                onOpenAi={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
+                onRefresh={() => {
+                  if (token && activeContext?.schoolId) return loadSchoolData(token, activeContext.schoolId);
+                }}
+                notify={notify}
+              />
             )}
 
-            {/* VIEW: PRESENSI HARIAN (M07) */}
+            {/* VIEW: PRESENSI DIGITAL */}
             {entitled(currentTab) && currentTab === 'attendance' && (
-              <div className="space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
-                      Smart Attendance &bull; Presensi Harian (M07)
-                    </h1>
-                    <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
-                      Pencatatan kehadiran harian siswa per kelas dengan validasi idempotensi tanpa double-scan.
-                    </p>
-                  </div>
-                  {(admins.includes(activeContext?.role || '') || teachers.includes(activeContext?.role || '')) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNewSessionForm(f => ({ ...f, classroomId: f.classroomId || classroomOptions[0]?.id || '' }));
-                        setShowNewSessionForm(v => !v);
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs transition-colors shrink-0 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>{showNewSessionForm ? 'Tutup Form Sesi' : 'Buka Sesi Presensi'}</span>
-                    </button>
-                  )}
-                </div>
-
-                {showNewSessionForm && (
-                  <form onSubmit={handleCreateSession} className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 p-4 grid sm:grid-cols-4 gap-3 items-end">
-                    <label className="text-xs font-semibold text-stone-700 dark:text-slate-300">
-                      Kelas / Rombel
-                      <select
-                        required
-                        value={newSessionForm.classroomId}
-                        onChange={e => setNewSessionForm(f => ({ ...f, classroomId: e.target.value }))}
-                        className="mt-1 block w-full border rounded-lg p-2 bg-white dark:bg-slate-800 text-xs"
-                      >
-                        <option value="">Pilih kelas</option>
-                        {classroomOptions.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      </select>
-                    </label>
-                    <label className="text-xs font-semibold text-stone-700 dark:text-slate-300">
-                      Tanggal
-                      <input
-                        type="date"
-                        required
-                        value={newSessionForm.date}
-                        onChange={e => setNewSessionForm(f => ({ ...f, date: e.target.value }))}
-                        className="mt-1 block w-full border rounded-lg p-2 bg-white dark:bg-slate-800 text-xs"
-                      />
-                    </label>
-                    <label className="text-xs font-semibold text-stone-700 dark:text-slate-300">
-                      Jenis Sesi
-                      <select
-                        value={newSessionForm.sessionType}
-                        onChange={e => setNewSessionForm(f => ({ ...f, sessionType: e.target.value }))}
-                        className="mt-1 block w-full border rounded-lg p-2 bg-white dark:bg-slate-800 text-xs"
-                      >
-                        <option value="DAILY_MORNING">Harian Pagi</option>
-                        <option value="SUBJECT">Sesi Mata Pelajaran</option>
-                      </select>
-                    </label>
-                    <button
-                      type="submit"
-                      disabled={creatingSession}
-                      className="px-4 py-2 text-xs font-bold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg disabled:opacity-50 cursor-pointer"
-                    >
-                      {creatingSession ? 'Membuka…' : 'Simpan Sesi'}
-                    </button>
-                  </form>
-                )}
-
-                {planModules?.includes('M49')&&<div className="border rounded-xl p-3 space-y-2"><p className="font-semibold text-sm">Arsip presensi offline terenkripsi</p><p className="text-xs">Opsional pada perangkat pribadi. Gunakan frasa sandi khusus minimal 16 karakter, bukan sandi akun. Arsip berlaku maksimal 72 jam dan hanya dapat dibuka setelah masuk kembali ke konteks yang sama.</p>{!vaultReady&&<form className="flex flex-wrap items-end gap-2" onSubmit={e=>{e.preventDefault();const f=e.currentTarget;const pass=String(new FormData(f).get('phrase'));f.reset();void unlockOffline(pass);}}><label className="text-xs">Frasa sandi arsip<input name="phrase" type="password" autoComplete="off" minLength={16} maxLength={256} required className="block border rounded p-2"/></label><button disabled={vaultBusy} className="border rounded p-2">Aktifkan / pulihkan arsip</button></form>}{vaultReady&&<p className="text-xs">Arsip aktif; antrean disimpan terenkripsi di perangkat ini.</p>}{vaultError&&<p role="alert" className="text-xs text-red-600">{vaultError}</p>}</div>}
-                {offlineAttendance.length>0&&<div className="border rounded-xl p-3 bg-amber-50 dark:bg-amber-950/50 text-amber-950 dark:text-amber-100 border-amber-300 dark:border-amber-800 space-y-2"><p role="status" className="text-sm font-semibold">{offlineAttendance.length} presensi belum tersinkron</p><p className="text-xs">{vaultReady?'Arsip terenkripsi aktif.':'Hanya tersimpan di memori tab. Jangan tutup atau pindah sekolah sebelum sinkron.'} Konflik tidak menimpa catatan server.</p><div className="flex flex-wrap items-center gap-2"><button type="button" disabled={syncingAttendance} onClick={syncAttendance} className="border rounded-lg px-3 py-2 text-xs font-semibold bg-white dark:bg-slate-900">Sinkronkan</button>{confirmClearOffline?(<div className="flex items-center gap-2 text-xs"><span>Buang seluruh antrean sementara?</span><button type="button" disabled={syncingAttendance} onClick={()=>{setOfflineAttendance([]);setConfirmClearOffline(false);}} className="rounded-lg bg-rose-600 px-3 py-1.5 font-semibold text-white">Ya, buang</button><button type="button" onClick={()=>setConfirmClearOffline(false)} className="rounded-lg border px-3 py-1.5">Batal</button></div>):(<button type="button" disabled={syncingAttendance} onClick={()=>setConfirmClearOffline(true)} className="border rounded-lg px-3 py-2 text-xs font-medium">Buang antrean</button>)}</div></div>}
-                {attendanceSessions.length===0&&<p className="border rounded-lg p-4 text-sm">Belum ada sesi presensi yang tersedia.</p>}
-                {attendanceSessions.length>0&&<label className="block text-sm font-medium">Sesi presensi<select className="block mt-1 w-full border rounded-lg p-2" value={activeSession?.id||''} onChange={e=>setSelectedSessionId(e.target.value)}>{attendanceSessions.map(a=><option key={a.id} value={a.id}>{a.date} · {a.classroomName} · {a.sessionType}</option>)}</select></label>}
-                {activeSession && (
-                  <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 p-5 shadow-xs space-y-4">
-                    <div className="flex items-center justify-between pb-3 border-b border-[#e8e3d8] dark:border-slate-800">
-                      <div className="text-sm font-serif font-bold text-stone-900 dark:text-slate-100">
-                        {activeSession.classroomName} &bull; {activeSession.date} ({activeSession.sessionType})
-                      </div>
-                      <span className="text-xs font-mono text-stone-500 dark:text-slate-400 bg-stone-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-stone-200 dark:border-slate-700">
-                        {activeSession.totalRecords} Siswa Terabsen
-                      </span>
-                    </div>
-
-                    <div className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
-                      {students.filter(student=>student.classroomId===activeSession.classroomId).map(student => {
-                        const recorded = attendanceRecords.find(r => r.studentId === student.id && r.sessionId === activeSession.id);
-                        return (
-                        <div key={student.id} data-record-id={student.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <div>
-                              <div className="font-semibold text-stone-900 dark:text-slate-100 text-xs">{student.fullName}</div>
-                              <div className="text-[11px] text-stone-400 dark:text-slate-500 font-mono">NIS: {student.nis}</div>
-                            </div>
-                            {recorded && (
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${
-                                recorded.status === 'HADIR' ? 'bg-emerald-50 text-emerald-700 border-emerald-200' :
-                                recorded.status === 'TERLAMBAT' ? 'bg-amber-50 text-amber-700 border-amber-200' :
-                                recorded.status === 'ALFA' ? 'bg-rose-50 text-rose-700 border-rose-200' :
-                                'bg-sky-50 text-sky-700 border-sky-200'
-                              }`}>
-                                {recorded.status}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <button
-                              onClick={() => handleCheckIn(activeSession.id, student.id, 'HADIR')}
-                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer border ${recorded?.status === 'HADIR' ? 'bg-emerald-600 text-white border-emerald-700' : 'text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 border-emerald-300 dark:border-emerald-800'}`}
-                            >
-                              Hadir
-                            </button>
-                            <button
-                              onClick={() => handleCheckIn(activeSession.id, student.id, 'TERLAMBAT')}
-                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer border ${recorded?.status === 'TERLAMBAT' ? 'bg-amber-600 text-white border-amber-700' : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 hover:bg-amber-100 border-amber-300 dark:border-amber-800'}`}
-                            >
-                              Terlambat
-                            </button>
-                            {['SAKIT','IZIN'].map(status=><button key={status} className={`px-2 py-2 text-xs border rounded-lg cursor-pointer ${recorded?.status === status ? 'bg-sky-600 text-white border-sky-700' : ''}`} onClick={()=>handleCheckIn(activeSession.id,student.id,status)}>{status==='SAKIT'?'Sakit':'Izin'}</button>)}
-                            <button
-                              onClick={() => handleCheckIn(activeSession.id, student.id, 'ALFA')}
-                              className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer border ${recorded?.status === 'ALFA' ? 'bg-rose-600 text-white border-rose-700' : 'text-rose-800 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 border-rose-300 dark:border-rose-800'}`}
-                            >
-                              Alfa
-                            </button>
-                          </div>
-                        </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
+              <AttendanceView
+                token={token}
+                schoolId={activeContext?.schoolId || ''}
+                userName={user?.name}
+                roleLabel={roleLabels[activeContext?.role || ''] || activeContext?.role || ''}
+                attendanceSessions={attendanceSessions}
+                selectedSessionId={activeSession?.id || ''}
+                onSelectSession={setSelectedSessionId}
+                students={students}
+                classrooms={classroomOptions}
+                onCheckIn={handleCheckIn}
+                onSessionCreated={(newId) => {
+                  if (newId) setSelectedSessionId(newId);
+                  if (token && activeContext?.schoolId) void loadSchoolData(token, activeContext.schoolId);
+                }}
+                onOpenStudents={entitled('students') ? () => setCurrentTab('students') : undefined}
+                onOpenAnnouncements={entitled('announcements') ? () => setCurrentTab('announcements') : undefined}
+                notify={notify}
+                hasOfflineModule={Boolean(planModules?.includes('M49'))}
+                offlineAttendance={offlineAttendance}
+                vaultReady={vaultReady}
+                vaultBusy={vaultBusy}
+                vaultError={vaultError}
+                syncingAttendance={syncingAttendance}
+                confirmClearOffline={confirmClearOffline}
+                onSetConfirmClearOffline={setConfirmClearOffline}
+                onUnlockOffline={unlockOffline}
+                onSyncAttendance={syncAttendance}
+                onClearOffline={() => {
+                  setOfflineAttendance([]);
+                  setConfirmClearOffline(false);
+                }}
+              />
             )}
 
-            {/* VIEW: PENILAIAN & RAPOR (M08) */}
+            {/* VIEW: PENILAIAN & RAPOR */}
             {entitled(currentTab) && currentTab === 'grading' && (
-              <div className="space-y-6">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h1 className="text-xl font-serif font-bold tracking-tight text-stone-900 dark:text-slate-100">
-                      Penilaian &bull; E-Rapor Digital (M08)
-                    </h1>
-                    <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
-                      Pengelolaan asesmen formatif/sumatif Kurikulum Merdeka dan alur persetujuan rapor resmi kepala sekolah.
-                    </p>
-                  </div>
-                  {(admins.includes(activeContext?.role || '') || teachers.includes(activeContext?.role || '')) && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setNewAssessmentForm(f => ({
-                            ...f,
-                            classroomId: f.classroomId || classroomOptions[0]?.id || '',
-                            subjectId: f.subjectId || subjects[0]?.id || '',
-                          }));
-                          setShowAddAssessmentModal(true);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Buat Asesmen</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReportForm(f => ({ ...f, studentId: f.studentId || students[0]?.id || '' }));
-                          setShowGenerateReportModal(true);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-900 dark:text-indigo-200 bg-white dark:bg-slate-800 border border-indigo-200 dark:border-slate-700 hover:bg-indigo-50 rounded-lg shadow-xs cursor-pointer"
-                      >
-                        <Award className="w-3.5 h-3.5" />
-                        <span>Buat / Perbarui Rapor</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {(admins.includes(activeContext?.role||'')||teachers.includes(activeContext?.role||''))&&<details className="border rounded-lg p-3 space-y-3"><summary className="cursor-pointer font-semibold">Input nilai & asesmen</summary><form className="grid gap-2 sm:grid-cols-2" onSubmit={async e=>{e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget));try{const r=await fetch('/api/v1/schools/'+activeContext!.schoolId+'/grades',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...f,score:Number(f.score)})});const j=await r.json();notify(r.ok?'Nilai tersimpan':j.error?.message||'Gagal menyimpan',r.ok?'success':'error');if(r.ok)void loadSchoolData(token,activeContext!.schoolId);}catch{notify('Koneksi gagal','error');}}}><label className="text-sm">Asesmen<select name="assessmentId" required value={gradeAssessment} onChange={e=>setGradeAssessment(e.target.value)} className="block w-full border rounded-lg p-2"><option value="">Pilih asesmen</option>{assessments.map(a=><option key={a.id} value={a.id}>{a.title} · {a.classroomName}</option>)}</select></label><label className="text-sm">Siswa<select name="studentId" required className="block w-full border rounded-lg p-2"><option value="">Pilih siswa</option>{students.filter(x=>x.classroomId===assessments.find(a=>a.id===gradeAssessment)?.classroomId).map(x=><option key={x.id} value={x.id}>{x.fullName}</option>)}</select></label><label className="text-sm">Nilai<input name="score" type="number" required min="0" max={assessments.find(a=>a.id===gradeAssessment)?.maxScore||100} className="block w-full border rounded-lg p-2"/></label><label className="text-sm">Catatan<input name="feedback" className="block w-full border rounded-lg p-2"/></label><button className="bg-indigo-950 text-white rounded-lg p-2">Simpan nilai</button></form>{grades.filter(x=>!gradeAssessment||x.assessmentId===gradeAssessment).slice(0,10).map(g=><p className="text-sm" key={g.id}>{g.studentName} · {g.assessmentTitle} · {g.score}</p>)}</details>}
-                {(admins.includes(activeContext?.role||'')||teachers.includes(activeContext?.role||''))&&activeContext?.schoolId&&<GradeMatrix students={students} assessments={assessments} grades={grades} token={token} schoolId={activeContext.schoolId} onSaved={()=>void loadSchoolData(token,activeContext.schoolId)}/>}
-                <h2 className="text-sm font-semibold">Rapor & publikasi</h2>
-                <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-x-auto shadow-xs">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-[#fdfbf7] dark:bg-[#101721] border-b border-[#e8e3d8] dark:border-slate-800 text-stone-500 dark:text-slate-400 font-mono font-semibold uppercase tracking-wider text-[10px]">
-                        <th className="py-3 px-4">NIS</th>
-                        <th className="py-3 px-4">Nama Siswa</th>
-                        <th className="py-3 px-4">Rata-Rata Akhir</th>
-                        <th className="py-3 px-4">Predikat Capaian</th>
-                        <th className="py-3 px-4">Status Dokumen</th>
-                        <th className="py-3 px-4 text-right">Otorisasi Resmi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
-                      {reportCards.filter(r=>activeContext?.role!=='PARENT_GUARDIAN'||r.status==='PUBLISHED').map(rep => (
-                        <tr key={rep.id} data-record-id={rep.id} className="hover:bg-[#f6f3eb]/40 dark:hover:bg-slate-800/40 transition-colors">
-                          <td className="py-3 px-4 font-mono font-medium text-stone-800 dark:text-slate-200">{rep.studentNis}</td>
-                          <td className="py-3 px-4 font-semibold text-stone-900 dark:text-slate-100">{rep.studentName}</td>
-                          <td className="py-3 px-4 font-mono font-bold text-stone-900 dark:text-slate-100 tabular-nums">{rep.finalAverage}</td>
-                          <td className="py-3 px-4 font-medium text-stone-700 dark:text-slate-300">{rep.predicate}</td>
-                          <td className="py-3 px-4">
-                            <span className="text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded text-[10px] font-mono font-bold border border-emerald-200 dark:border-emerald-800">
-                              {rep.status}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            {['SCHOOL_PRINCIPAL','YAYASAN_ADMIN','PLATFORM_SUPER_ADMIN'].includes(activeContext?.role||'') && rep.status === 'APPROVED' && (
-                              <button
-                                onClick={() => handlePublishReportCard(rep.id)}
-                                className="px-3 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs cursor-pointer"
-                              >
-                                Terbitkan ke Wali
-                              </button>
-                            )}
-                            {['SCHOOL_PRINCIPAL','YAYASAN_ADMIN','PLATFORM_SUPER_ADMIN'].includes(activeContext?.role||'') && rep.status === 'DRAFT' && (
-                              <button
-                                onClick={() => handleApproveReportCard(rep.id)}
-                                className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg shadow-xs cursor-pointer"
-                              >
-                                Setujui Rapor
-                              </button>
-                            )}
-                            {rep.status === 'PUBLISHED' && (
-                              <span className="text-xs font-mono font-semibold text-emerald-700 dark:text-emerald-400">Sah &amp; Terkunci</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              <GradingReportView
+                role={activeContext?.role || ''}
+                userName={user?.name}
+                schoolId={activeContext?.schoolId || ''}
+                schoolName={activeContext?.schoolName || 'Sekolah'}
+                token={token}
+                reportCards={reportCards}
+                students={students}
+                assessments={assessments}
+                grades={grades}
+                canEditGrades={admins.includes(activeContext?.role || '') || teachers.includes(activeContext?.role || '') || (demo && activeContext?.role === 'PLATFORM_SUPER_ADMIN')}
+                canAuthorizeReport={['SCHOOL_PRINCIPAL', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '')}
+                canOpenTimetables={entitled('timetables')}
+                canOpenAttendance={entitled('attendance')}
+                canOpenAi={Boolean(entitled('portals') && !consumers.includes(activeContext?.role || '') && planModules?.includes('M29'))}
+                onNavigate={tab => setCurrentTab(tab)}
+                onOpenAi={promptCtx => {
+                  sessionStorage.setItem('edumora.ai.context', promptCtx);
+                  setCurrentTab('portals');
+                }}
+                onApproveReportCard={handleApproveReportCard}
+                onPublishReportCard={handlePublishReportCard}
+                onSaved={() => activeContext?.schoolId && void loadSchoolData(token, activeContext.schoolId)}
+                notify={notify}
+              />
             )}
 
             {/* VIEW: KEUANGAN & SPP */}
             {entitled(currentTab) && currentTab === 'finance' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h1 className="text-xl font-bold tracking-tight text-slate-900">Keuangan &amp; Tagihan SPP (M11)</h1>
-                    <p className="text-xs text-slate-500 mt-0.5">Buku besar tagihan siswa, status pembayaran, dan rekonsiliasi kas.</p>
-                  </div>
-                  {['FINANCE_OFFICER','SCHOOL_PRINCIPAL','YAYASAN_ADMIN','PLATFORM_SUPER_ADMIN'].includes(activeContext?.role||'')&&<button
-                    onClick={() => {
-                      if (students.length > 0) setNewInvoiceForm(prev => ({ ...prev, studentId: students[0].id }));
-                      setShowNewInvoiceModal(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-950 dark:bg-indigo-600 hover:bg-indigo-900 rounded-lg shadow-xs transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Terbitkan Tagihan Baru</span>
-                  </button>}
-                </div>
-
-                <label className="block text-sm">Status pembayaran<select className="ml-2 border rounded-lg p-2" value={invoiceFilter} onChange={e=>setInvoiceFilter(e.target.value)}><option value="">Semua</option><option value="PAID">Lunas</option><option value="UNPAID">Belum lunas</option></select></label>
-                <div className="bg-white dark:bg-[#141c28] rounded-xl border border-[#e8e3d8] dark:border-slate-800 overflow-x-auto shadow-xs">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-[#fdfbf7] dark:bg-[#101721] border-b border-[#e8e3d8] dark:border-slate-800 text-stone-500 dark:text-slate-400 font-mono font-semibold uppercase tracking-wider text-[10px]">
-                        <th className="py-3 px-4">No. Tagihan</th>
-                        <th className="py-3 px-4">Nama Siswa</th>
-                        <th className="py-3 px-4">Keterangan Tagihan</th>
-                        <th className="py-3 px-4">Nominal Tagihan</th>
-                        <th className="py-3 px-4">Status Kas</th>
-                        <th className="py-3 px-4 text-right">Aksi Bayar</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#e8e3d8]/60 dark:divide-slate-800">
-                      {invoices.filter(x=>!invoiceFilter||(invoiceFilter==='UNPAID'?x.status!=='PAID':x.status===invoiceFilter)).map(invoice => (
-                        <tr key={invoice.id} data-record-id={invoice.id} className="hover:bg-[#f6f3eb]/40 dark:hover:bg-slate-800/40 transition-colors">
-                          <td className="py-3 px-4 font-mono font-medium text-indigo-950 dark:text-indigo-400 tabular-nums">{invoice.invoiceNumber}</td>
-                          <td className="py-3 px-4 font-semibold text-stone-900 dark:text-slate-100">{invoice.studentName}</td>
-                          <td className="py-3 px-4 text-stone-700 dark:text-slate-300">{invoice.title}</td>
-                          <td className="py-3 px-4 font-mono font-bold text-stone-900 dark:text-slate-100 tabular-nums">{formatIDR(invoice.amountDue)}</td>
-                          <td className="py-3 px-4">
-                            <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold border ${invoice.status === 'PAID' ? 'text-emerald-800 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800' : 'text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'}`}>
-                              {invoice.status === 'PAID' ? 'LUNAS' : 'MENUNGGU PEMBAYARAN'}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            {invoice.status !== 'PAID' ? (
-                              <button
-                                disabled={activeContext?.role==='PARENT_GUARDIAN'&&!entitled('portals')} onClick={() => activeContext?.role==='PARENT_GUARDIAN'?setCurrentTab('portals'):handlePayInvoice(invoice.id)}
-                                className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-semibold shadow-xs cursor-pointer transition-colors"
-                              >
-                                Proses Bayar
-                              </button>
-                            ) : (
-                              <span className="text-emerald-700 dark:text-emerald-400 font-mono text-[11px] font-semibold">Tercatat Kas</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              <FinanceSppView
+                role={activeContext?.role || ''}
+                schoolName={activeContext?.schoolName || 'Sekolah'}
+                invoices={invoices}
+                students={students}
+                invoiceFilter={invoiceFilter}
+                onChangeInvoiceFilter={setInvoiceFilter}
+                canCreateInvoice={['FINANCE_OFFICER', 'SCHOOL_PRINCIPAL', 'YAYASAN_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(activeContext?.role || '')}
+                onOpenNewInvoiceModal={() => {
+                  if (students.length > 0) setNewInvoiceForm(prev => ({ ...prev, studentId: students[0].id }));
+                  setShowNewInvoiceModal(true);
+                }}
+                onPayInvoice={handlePayInvoice}
+                payingInvoiceId={payingInvoiceId}
+                formatIDR={formatIDR}
+                notify={notify}
+              />
             )}
 
             {/* VIEW: 50 MODUL MASTER SCOPE REGISTRY */}
@@ -3241,18 +2930,14 @@ export default function App() {
             {entitled(currentTab)&&currentTab==='knowledge'&&activeContext?.schoolId&&<KnowledgePanel key={token+':'+activeContext.schoolId} token={token} schoolId={activeContext.schoolId}/>}
             {currentTab==='analytics'&&activeContext?.schoolId&&<AnalyticsPanel token={token} schoolId={activeContext.schoolId}/>}
             {currentTab==='announcements'&&activeContext?.schoolId&&(
-              <ErrorBoundary title="Pengumuman & Broadcast">
-                <Suspense fallback={<div className="rounded-2xl border border-stone-200 bg-white p-6 text-xs text-stone-500">Memuat pengumuman…</div>}>
-                  <AnnouncementsBroadcastPanel
-                    token={token}
-                    schoolId={activeContext.schoolId}
-                    role={activeContext.role}
-                    announcements={announcements}
-                    notify={notify}
-                    onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
-                  />
-                </Suspense>
-              </ErrorBoundary>
+              <AnnouncementsView
+                token={token}
+                schoolId={activeContext.schoolId}
+                role={activeContext.role}
+                announcements={announcements}
+                onRefreshAnnouncements={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
+                notify={notify}
+              />
             )}
             {/* VIEW: STUDENT & PARENT PORTALS & AI ADVISOR (M21, M22, M29, M38, M47) */}
             {entitled(currentTab) && currentTab === 'portals' && (
@@ -3278,7 +2963,7 @@ export default function App() {
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
             <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">
-              Tambah Jadwal Pelajaran (M06)
+              Tambah Jadwal Pelajaran
             </h2>
             <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
               Mesin anti-bentrok akan otomatis memverifikasi ketersediaan guru dan ruangan.
@@ -3493,7 +3178,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal: Tambah Mata Pelajaran (M06) */}
+      {/* Modal: Tambah Mata Pelajaran */}
       {showAddSubjectModal && (
         <div role="dialog" aria-modal="true" aria-label="Tambah Mata Pelajaran" className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
@@ -3525,11 +3210,11 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal: Buat Asesmen Baru (M08) */}
+      {/* Modal: Buat Asesmen Baru */}
       {showAddAssessmentModal && (
         <div role="dialog" aria-modal="true" aria-label="Buat Asesmen Baru" className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
-            <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">Buat Asesmen Baru (M08)</h2>
+            <h2 className="text-base font-serif font-bold text-stone-900 dark:text-slate-100">Buat Asesmen Baru</h2>
             <form onSubmit={handleCreateAssessment} className="mt-4 space-y-3">
               <div className="grid grid-cols-2 gap-3">
                 <label className="text-xs font-semibold">
@@ -3578,7 +3263,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Modal: Buat / Perbarui Draf E-Rapor (M08) */}
+      {/* Modal: Buat / Perbarui Draf E-Rapor */}
       {showGenerateReportModal && (
         <div role="dialog" aria-modal="true" aria-label="Buat Draf E-Rapor" className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-[#fdfbf7] dark:bg-[#141c28] rounded-2xl shadow-2xl max-w-md w-full p-6 border border-[#e8e3d8] dark:border-slate-800">
@@ -3617,28 +3302,6 @@ export default function App() {
           </div>
         </div>
       )}
-
-      {/* Modern Academic Footer */}
-      <footer
-        className={`transition-all duration-300 bg-white dark:bg-[#141c28] border-t border-[#e8e3d8] dark:border-slate-800 py-4 px-6 text-xs text-stone-500 dark:text-slate-400 mb-14 lg:mb-0 ${
-          isSidebarCollapsed ? 'lg:pl-24' : 'lg:pl-72'
-        }`}
-      >
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2">
-            <span className="font-serif font-bold text-stone-900 dark:text-slate-100">EDUMORA</span>
-            <span>&bull;</span>
-            <span>The Complete Education Operating System &bull; Standar UU PDP No. 27/2022</span>
-          </div>
-          <div className="flex items-center gap-3 text-stone-400 dark:text-slate-500 font-mono text-[11px]">
-            <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Workspace pendidikan</span>
-            <span>&bull;</span>
-            <span>50 Modul dalam katalog</span>
-            <span>&bull;</span>
-            <span className="text-indigo-700 dark:text-indigo-400 font-semibold">PWA · Sinkronisasi</span>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 }

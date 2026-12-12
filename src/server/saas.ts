@@ -48,9 +48,19 @@ export async function providerStatus(invoice:SaaSInvoice) {
  if(data.order_id!==invoice.id||Number(data.gross_amount)!==invoice.amount)throw new Error('PROVIDER_MISMATCH');
  return data;
 }
+const DEMO_ADDON_PRICES: Record<'AI_REQUESTS'|'STUDENTS'|'SCHOOLS'|'USERS', number> = {
+ AI_REQUESTS: 1500,
+ STUDENTS: 5000,
+ SCHOOLS: 750000,
+ USERS: 15000,
+};
 export function addonCatalog(){
  const kinds=['AI_REQUESTS','STUDENTS','SCHOOLS','USERS'] as const;
- return kinds.flatMap(kind=>{const amount=Number(process.env['EDUMORA_ADDON_'+kind+'_IDR']);return Number.isSafeInteger(amount)&&amount>0&&amount<=1000000000?[{kind,unitPrice:amount,durationDays:30}]:[];});
+ return kinds.flatMap(kind=>{
+  const raw=process.env['EDUMORA_ADDON_'+kind+'_IDR'];
+  const amount=raw!==undefined&&raw!==''?Number(raw):(demoMode()?DEMO_ADDON_PRICES[kind]:NaN);
+  return Number.isSafeInteger(amount)&&amount>0&&amount<=1000000000?[{kind,unitPrice:amount,durationDays:30}]:[];
+ });
 }
 export function applyAddonPayment(invoice:SaaSInvoice,state:string,fraud?:string){
  const existing=db.tenantAddons.find(x=>x.tenantId===invoice.tenantId&&x.reference==='payment:'+invoice.id);

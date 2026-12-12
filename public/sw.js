@@ -1,5 +1,5 @@
 // Edumora Service Worker - Modern Academic PWA (M49 Offline Education Engine)
-const CACHE_NAME = 'edumora-cache-v1';
+const CACHE_NAME = 'edumora-cache-v2';
 const STATIC_ASSETS = [
   '/',
   '/index.html',
@@ -39,8 +39,17 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
 
-  // Bypass API calls and non-GET requests to network
-  if (request.method !== 'GET' || url.pathname.startsWith('/api/')) {
+  // Bypass API calls, Vite dev endpoints, and non-GET requests to network
+  if (
+    request.method !== 'GET' ||
+    url.pathname.startsWith('/api/') ||
+    url.pathname.startsWith('/@vite/') ||
+    url.pathname.startsWith('/@react-refresh') ||
+    url.pathname.startsWith('/@fs/') ||
+    url.pathname.startsWith('/@id/') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.startsWith('/node_modules/')
+  ) {
     return;
   }
 

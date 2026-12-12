@@ -112,8 +112,8 @@ export default function FacilitiesBudgetView({
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-[#B48228]/20 text-[#DFBF73] border border-[#B48228]/40">
                 {facilities.length} Gedung &amp; Lab Kampus
               </span>
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-mono font-semibold bg-white/10 text-stone-200 border border-white/20">
-                M26, M42, M43, M44, M45
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-white/10 text-stone-200 border border-white/20">
+                Sarpras, Logistik &amp; RAPBS
               </span>
             </div>
           </div>
@@ -245,7 +245,7 @@ export default function FacilitiesBudgetView({
         <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
           <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
             <Bus className="w-4 h-4 text-indigo-600" />
-            <span>Manajemen Rute Armada Sekolah (M26)</span>
+            <span>Manajemen Rute Armada Sekolah</span>
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {transportRoutes.map(route => (
@@ -268,7 +268,7 @@ export default function FacilitiesBudgetView({
       {activeTab === 'documents' && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
           <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">Tata Naskah Dinas &amp; Persetujuan Digital (M45)</h3>
+            <h3 className="text-sm font-bold text-slate-900">Tata Naskah Dinas &amp; Persetujuan Digital</h3>
             <span className="text-xs text-slate-500">Penomoran Otomatis &amp; E-Sign</span>
           </div>
           <div className="overflow-x-auto">
@@ -307,7 +307,7 @@ export default function FacilitiesBudgetView({
         <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-slate-100">
             <div>
-              <h3 className="text-sm font-bold text-slate-900">Rencana Anggaran Pendapatan &amp; Belanja Sekolah (RAPBS - M44)</h3>
+              <h3 className="text-sm font-bold text-slate-900">Rencana Anggaran Pendapatan &amp; Belanja Sekolah (RAPBS)</h3>
               <p className="text-xs text-slate-500 mt-0.5">Realisasi penyerapan dana BOS dan yayasan berdasarkan target kerja.</p>
             </div>
             <span className="text-xs font-mono font-bold text-indigo-700 bg-indigo-50 px-3 py-1 rounded-lg border border-indigo-200">
@@ -344,7 +344,7 @@ export default function FacilitiesBudgetView({
       {activeTab === 'accreditation' && (
         <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-xs">
           <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">Standar Nasional Pendidikan &amp; Akreditasi BAN-S/M (M43)</h3>
+            <h3 className="text-sm font-bold text-slate-900">Standar Nasional Pendidikan &amp; Akreditasi BAN-S/M</h3>
             <span className="text-xs text-slate-500">Kesiapan Audit &amp; Dokumen Portofolio Mutu</span>
           </div>
           <div className="overflow-x-auto">

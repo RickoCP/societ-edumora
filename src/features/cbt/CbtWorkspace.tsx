@@ -1,138 +1,249 @@
-import React, { useEffect, useState } from 'react';
-import { BarChart3, CheckCircle2, Clock, Plus, Power, Trash2, WifiOff } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  BarChart3,
+  BookOpen,
+  Bookmark,
+  Calculator,
+  Calendar,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardList,
+  Clock,
+  Copy,
+  Download,
+  Eye,
+  FileText,
+  FlaskConical,
+  GraduationCap,
+  LayoutGrid,
+  Maximize2,
+  Minimize2,
+  Play,
+  Plus,
+  Send,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  WifiOff,
+  X,
+} from 'lucide-react';
+import { downloadCsv } from '../../components/AcademicWorkspace.tsx';
+import { CbtBannerArt, EdumoraAiBotArt } from '../../components/ParentIllustrations.tsx';
 import { schoolRequest } from '../../services/apiClient.ts';
 
 export interface CbtExamPaperItem {
   id: string;
-  title: string;
   classroomId?: string;
   subjectId?: string;
+  title: string;
   classroomName?: string;
   subjectName?: string;
   durationMinutes: number;
-  token: string;
+  token?: string;
   isActive: boolean;
   questionsCount?: number;
   attemptsCount?: number;
-  myAttempt?: {
-    status?: 'FINALIZED' | 'IN_PROGRESS';
-    isFinalized: boolean;
-    autoScore: number;
-    submittedAt?: string;
-  } | 'FINALIZED' | 'IN_PROGRESS' | null;
+  createdAt?: string;
+  myAttempt?:
+    | 'FINALIZED'
+    | 'IN_PROGRESS'
+    | {
+        status?: string;
+        isFinalized: boolean;
+        autoScore: number;
+        submittedAt?: string;
+      }
+    | null;
+  myScore?: number;
 }
 
 interface CbtQuestionItem {
   id: string;
-  subjectId?: string;
-  subjectName?: string;
   prompt: string;
   options: string[];
   scoreWeight: number;
-  correctOptionIndex?: number;
+}
+
+interface CbtResultItem {
+  id: string;
+  examId: string;
+  examTitle: string;
+  subjectName: string;
+  classroomName: string;
+  studentId: string;
+  studentName: string;
+  nis: string;
+  autoScore: number;
+  isFinalized: boolean;
+  startedAt: string;
+  submittedAt?: string;
+}
+
+interface BankQuestionItem {
+  id: string;
+  subjectId: string;
+  subjectName: string;
+  prompt: string;
+  options: string[];
+  correctOptionIndex: number;
+  scoreWeight: number;
 }
 
 interface CbtWorkspaceProps {
   token: string;
   schoolId: string;
+  schoolName?: string;
   role: string;
   exams: CbtExamPaperItem[];
   classrooms?: Array<{ id: string; name: string }>;
-  subjects?: Array<{ id: string; name: string; code: string }>;
-  notify: (message: string, type?: 'success' | 'error') => void;
+  subjects?: Array<{ id: string; name: string }>;
+  canOpenLms?: boolean;
+  canOpenAi?: boolean;
+  onOpenLms?: () => void;
+  onOpenAi?: (prompt?: string) => void;
+  onRefreshExams?: () => void;
   onRefresh?: () => void;
+  notify: (message: string, type?: 'success' | 'error') => void;
 }
 
-const isFinalizedAttempt = (attempt: CbtExamPaperItem['myAttempt']) =>
-  typeof attempt === 'string' ? attempt === 'FINALIZED' : Boolean(attempt?.isFinalized);
+type ActiveModal = null | 'schedule' | 'bank' | 'results' | 'settings' | 'create_exam';
+
+function subjectIconFor(subjectName?: string) {
+  const s = (subjectName || '').toLowerCase();
+  if (s.includes('mat')) return Calculator;
+  if (s.includes('ipa') || s.includes('sains') || s.includes('fisika') || s.includes('kimia')) return FlaskConical;
+  if (s.includes('bahasa') || s.includes('literasi')) return BookOpen;
+  return ClipboardList;
+}
+
+function formatDateShort(raw?: string): string {
+  if (!raw) return 'Terjadwal';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return raw;
+  return new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+}
+
+function isAttemptFinalized(attempt: CbtExamPaperItem['myAttempt']): boolean {
+  if (!attempt) return false;
+  if (typeof attempt === 'string') return attempt === 'FINALIZED';
+  return Boolean(attempt.isFinalized);
+}
+
+function isAttemptInProgress(attempt: CbtExamPaperItem['myAttempt']): boolean {
+  return attempt === 'IN_PROGRESS';
+}
 
 export default function CbtWorkspace({
   token,
   schoolId,
+  schoolName = 'Edumora',
   role,
   exams,
   classrooms = [],
   subjects = [],
+  canOpenLms = false,
+  canOpenAi = false,
+  onOpenLms,
+  onOpenAi,
+  onRefreshExams,
   notify,
-  onRefresh,
 }: CbtWorkspaceProps) {
   const isStudent = role === 'STUDENT';
-  const canAuthor = ['YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'TEACHER', 'HOMEROOM_TEACHER', 'PLATFORM_SUPER_ADMIN'].includes(role);
-  const canDelete = ['YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(role);
+  const isStaff = !isStudent && role !== 'PARENT_GUARDIAN';
 
-  const [viewMode, setViewMode] = useState<'exams' | 'bank'>('exams');
+  // Dashboard state
   const [tokens, setTokens] = useState<Record<string, string>>({});
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [aiQuery, setAiQuery] = useState('');
+  const [previewAiQuery, setPreviewAiQuery] = useState('');
+  const [modal, setModal] = useState<ActiveModal>(null);
+  const [resultsFilterExamId, setResultsFilterExamId] = useState<string>('');
+  const [resultsList, setResultsList] = useState<CbtResultItem[]>([]);
+  const [loadingResults, setLoadingResults] = useState(false);
+  const [bankQuestions, setBankQuestions] = useState<BankQuestionItem[]>([]);
+  const [loadingBank, setLoadingBank] = useState(false);
+  const [autoFullscreenPref, setAutoFullscreenPref] = useState(true);
+  const [togglingExamId, setTogglingExamId] = useState<string | null>(null);
+
+  // Create exam modal state
+  const [newTitle, setNewTitle] = useState('');
+  const [newClassId, setNewClassId] = useState('');
+  const [newSubjectId, setNewSubjectId] = useState('');
+  const [newDuration, setNewDuration] = useState('45');
+  const [newToken, setNewToken] = useState('');
+  const [creatingExam, setCreatingExam] = useState(false);
+
+  // Active exam / preview runner state
   const [activeExam, setActiveExam] = useState<CbtExamPaperItem | null>(null);
   const [questions, setQuestions] = useState<CbtQuestionItem[]>([]);
   const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [flaggedIds, setFlaggedIds] = useState<Record<string, boolean>>({});
   const [questionIndex, setQuestionIndex] = useState(0);
+  const [showAllNav, setShowAllNav] = useState(false);
   const [activeTokenInput, setActiveTokenInput] = useState('');
   const [result, setResult] = useState<{ autoScore: number; submittedAt?: string } | null>(null);
   const [deadlineMs, setDeadlineMs] = useState(0);
   const [remainingSec, setRemainingSec] = useState(0);
-  const [startingExamId, setStartingExamId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [autoSubmittedExamId, setAutoSubmittedExamId] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [confirmSubmit, setConfirmSubmit] = useState(false);
   const [confirmExit, setConfirmExit] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [offline, setOffline] = useState(() => (typeof navigator !== 'undefined' ? !navigator.onLine : false));
-
-  // Educator management state
-  const [bankQuestions, setBankQuestions] = useState<CbtQuestionItem[]>([]);
-  const [managingBusy, setManagingBusy] = useState(false);
-  const [confirmDeleteExamId, setConfirmDeleteExamId] = useState<string | null>(null);
-  const [confirmDeleteQuestionId, setConfirmDeleteQuestionId] = useState<string | null>(null);
-  const [showCreateExam, setShowCreateExam] = useState(false);
-  const [showCreateQuestion, setShowCreateQuestion] = useState(false);
-  const [attemptsModal, setAttemptsModal] = useState<{ examTitle: string; questionsCount: number; attempts: any[] } | null>(null);
-
-  const [examForm, setExamForm] = useState({
-    title: '',
-    classroomId: '',
-    subjectId: '',
-    durationMinutes: 45,
-    token: '',
-    isActive: true,
-    questionIds: [] as string[],
-  });
-
-  const [qForm, setQForm] = useState({
-    subjectId: '',
-    prompt: '',
-    optA: '',
-    optB: '',
-    optC: '',
-    optD: '',
-    correctOptionIndex: 0,
-    scoreWeight: 20,
-  });
-
-  const loadQuestionBank = async () => {
-    if (!canAuthor || !token || !schoolId) return;
-    try {
-      const data = await schoolRequest<CbtQuestionItem[]>(token, schoolId, 'cbt/questions');
-      setBankQuestions(Array.isArray(data) ? data : []);
-    } catch {
-      // ignore on read-only fallback
-    }
-  };
-
-  useEffect(() => {
-    if (canAuthor) void loadQuestionBank();
-  }, [canAuthor, token, schoolId]);
+  const autoSubmitFiredRef = useRef(false);
 
   useEffect(() => {
     const onOnline = () => setOffline(false);
     const onOffline = () => setOffline(true);
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
     window.addEventListener('online', onOnline);
     window.addEventListener('offline', onOffline);
+    document.addEventListener('fullscreenchange', onFsChange);
     return () => {
       window.removeEventListener('online', onOnline);
       window.removeEventListener('offline', onOffline);
+      document.removeEventListener('fullscreenchange', onFsChange);
     };
   }, []);
 
+  const enterFullscreenSafe = useCallback(() => {
+    try {
+      if (typeof document !== 'undefined' && !document.fullscreenElement && document.documentElement?.requestFullscreen) {
+        void document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } catch {
+      // Graceful fallback when running in iframe/sandbox without fullscreen permission
+    }
+  }, []);
+
+  const exitFullscreenSafe = useCallback(() => {
+    try {
+      if (typeof document !== 'undefined' && document.fullscreenElement && document.exitFullscreen) {
+        void document.exitFullscreen().catch(() => {});
+      }
+    } catch {
+      // Ignore
+    }
+  }, []);
+
+  const toggleFullscreen = () => {
+    if (isFullscreen) exitFullscreenSafe();
+    else enterFullscreenSafe();
+  };
+
+  // Server-synced countdown timer
   useEffect(() => {
     if (!deadlineMs || !activeExam || result) return;
     const tick = () => setRemainingSec(Math.max(0, Math.ceil((deadlineMs - Date.now()) / 1000)));
@@ -141,6 +252,41 @@ export default function CbtWorkspace({
     return () => clearInterval(timer);
   }, [deadlineMs, activeExam, result]);
 
+  const handleSubmit = useCallback(
+    async (isAutoTimeout = false) => {
+      if (!token || !schoolId || !activeExam || !isStudent) return;
+      if (submitting && !isAutoTimeout) return;
+      setSubmitting(true);
+      setConfirmSubmit(false);
+      try {
+        const data = await schoolRequest<any>(
+          token,
+          schoolId,
+          `cbt/exams/${encodeURIComponent(activeExam.id)}/submit`,
+          {
+            method: 'POST',
+            body: { answers, token: activeTokenInput || activeExam.token },
+          },
+        );
+        setResult(data);
+        exitFullscreenSafe();
+        onRefreshExams?.();
+        notify(
+          isAutoTimeout
+            ? `Waktu ujian habis! Jawaban otomatis difinalisasi. Nilai: ${data.autoScore}/100`
+            : `Ujian berhasil dikirim! Nilai otomatis: ${data.autoScore}/100`,
+          'success',
+        );
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Gagal mengirim jawaban ujian', 'error');
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [token, schoolId, activeExam, isStudent, submitting, answers, activeTokenInput, exitFullscreenSafe, onRefreshExams, notify],
+  );
+
+  // Automatic finalization on timeout for students
   useEffect(() => {
     if (
       isStudent &&
@@ -148,29 +294,124 @@ export default function CbtWorkspace({
       !result &&
       deadlineMs > 0 &&
       remainingSec === 0 &&
-      !submitting &&
-      autoSubmittedExamId !== activeExam.id
+      !autoSubmitFiredRef.current
     ) {
-      setAutoSubmittedExamId(activeExam.id);
+      autoSubmitFiredRef.current = true;
       void handleSubmit(true);
     }
-  }, [isStudent, activeExam, result, deadlineMs, remainingSec, submitting, autoSubmittedExamId]);
+  }, [isStudent, activeExam, result, deadlineMs, remainingSec, handleSubmit]);
+
+  const loadResults = useCallback(
+    async (filterExamId = '') => {
+      if (!token || !schoolId) return;
+      setResultsFilterExamId(filterExamId);
+      setModal('results');
+      setLoadingResults(true);
+      try {
+        const data = await schoolRequest<CbtResultItem[]>(token, schoolId, 'cbt/results');
+        setResultsList(Array.isArray(data) ? data : []);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Gagal memuat hasil ujian', 'error');
+      } finally {
+        setLoadingResults(false);
+      }
+    },
+    [token, schoolId, notify],
+  );
+
+  const loadBankQuestions = useCallback(async () => {
+    if (!token || !schoolId) return;
+    setModal('bank');
+    if (isStudent) return;
+    setLoadingBank(true);
+    try {
+      const data = await schoolRequest<{ questions?: BankQuestionItem[] }>(token, schoolId, 'lms/overview');
+      setBankQuestions(Array.isArray(data?.questions) ? data.questions : []);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal memuat bank soal', 'error');
+    } finally {
+      setLoadingBank(false);
+    }
+  }, [token, schoolId, isStudent, notify]);
+
+  const handleCopyToken = (examId: string, examToken?: string) => {
+    if (!examToken) return;
+    try {
+      void navigator.clipboard?.writeText(examToken);
+    } catch {
+      // Clipboard API may be unavailable in restricted contexts
+    }
+    setCopiedId(examId);
+    notify(`Token ${examToken} disalin ke papan klip.`);
+    window.setTimeout(() => setCopiedId(prev => (prev === examId ? null : prev)), 2000);
+  };
+
+  const handleToggleExamActive = async (exam: CbtExamPaperItem) => {
+    if (!token || !schoolId || !isStaff) return;
+    setTogglingExamId(exam.id);
+    try {
+      await schoolRequest<any>(token, schoolId, `lms/quizzes/${encodeURIComponent(exam.id)}/toggle`, {
+        method: 'POST',
+        body: { isActive: !exam.isActive },
+      });
+      notify(`Status ujian "${exam.title}" diperbarui menjadi ${!exam.isActive ? 'Aktif' : 'Nonaktif'}.`);
+      onRefreshExams?.();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal mengubah status ujian', 'error');
+    } finally {
+      setTogglingExamId(null);
+    }
+  };
+
+  const handleCreateExam = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTitle.trim() || !newClassId || !newSubjectId) {
+      notify('Judul ujian, kelas, dan mata pelajaran wajib diisi.', 'error');
+      return;
+    }
+    setCreatingExam(true);
+    try {
+      await schoolRequest<any>(token, schoolId, 'lms/quizzes', {
+        method: 'POST',
+        body: {
+          classroomId: newClassId,
+          subjectId: newSubjectId,
+          title: newTitle.trim(),
+          durationMinutes: Number(newDuration) || 45,
+          token: newToken.trim() || undefined,
+        },
+      });
+      notify('Paket ujian CBT baru berhasil dibuat dan diaktifkan.');
+      setModal(null);
+      setNewTitle('');
+      setNewToken('');
+      onRefreshExams?.();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Gagal membuat paket ujian', 'error');
+    } finally {
+      setCreatingExam(false);
+    }
+  };
 
   const handleStart = async (exam: CbtExamPaperItem) => {
-    if (!token || !schoolId || startingExamId) return;
-    setStartingExamId(exam.id);
+    if (!token || !schoolId) return;
     setResult(null);
     setAnswers({});
+    setFlaggedIds({});
     setQuestionIndex(0);
+    setShowAllNav(false);
     setConfirmSubmit(false);
     setConfirmExit(false);
     setSaveState('idle');
-    setAutoSubmittedExamId(null);
+    autoSubmitFiredRef.current = false;
 
     const examToken = isStudent ? tokens[exam.id]?.trim() || '' : exam.token || '';
-    if (isStudent && !examToken && !exam.myAttempt) {
-      setStartingExamId(null);
-      notify('Masukkan token ujian dari pengawas terlebih dahulu.', 'error');
+    if (isStudent && !examToken && !isAttemptFinalized(exam.myAttempt) && !isAttemptInProgress(exam.myAttempt)) {
+      notify('Masukkan token akses dari guru terlebih dahulu.', 'error');
+      return;
+    }
+    if (!examToken && !isStudent) {
+      notify('Token ujian tidak tersedia.', 'error');
       return;
     }
     setActiveTokenInput(examToken);
@@ -184,8 +425,7 @@ export default function CbtWorkspace({
         : await schoolRequest<any>(
             token,
             schoolId,
-            `cbt/exams/${encodeURIComponent(exam.id)}/questions`,
-            examToken ? { headers: { 'X-Exam-Token': examToken } } : undefined,
+            `cbt/exams/${encodeURIComponent(exam.id)}/questions?token=${encodeURIComponent(examToken)}`,
           );
 
       setActiveExam(exam);
@@ -193,26 +433,29 @@ export default function CbtWorkspace({
       setAnswers(data.answers || {});
       if (data.isFinalized) {
         setResult(data);
+      } else if (isStudent && autoFullscreenPref) {
+        enterFullscreenSafe();
       }
       const ms = isStudent
         ? Date.parse(data.deadlineAt) - Date.parse(data.serverNow)
-        : Math.max(1, exam.durationMinutes) * 60_000;
-      setRemainingSec(Math.max(0, Math.ceil(ms / 1000)));
-      setDeadlineMs(Date.now() + Math.max(0, ms));
+        : exam.durationMinutes * 60_000;
+      const safeMs = Number.isFinite(ms) ? Math.max(0, ms) : exam.durationMinutes * 60_000;
+      setRemainingSec(Math.max(0, Math.ceil(safeMs / 1000)));
+      setDeadlineMs(Date.now() + safeMs);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Gagal memulai ujian CBT', 'error');
-    } finally {
-      setStartingExamId(null);
     }
   };
 
   const handleSaveAnswer = async (questionId: string, optionIndex: number) => {
     if (!isStudent) {
       setAnswers(prev => ({ ...prev, [questionId]: optionIndex }));
+      setSaveState('saved');
       return;
     }
     if (!activeExam || submitting || remainingSec <= 0) return;
 
+    setAnswers(prev => ({ ...prev, [questionId]: optionIndex }));
     setSubmitting(true);
     setSaveState('saving');
     try {
@@ -229,7 +472,7 @@ export default function CbtWorkspace({
       setSaveState('saved');
       if (data.isFinalized) {
         setResult(data);
-        onRefresh?.();
+        exitFullscreenSafe();
       }
     } catch (err) {
       setSaveState('error');
@@ -239,792 +482,1218 @@ export default function CbtWorkspace({
     }
   };
 
-  const handleSubmit = async (autoExpired = false) => {
-    if (!token || !schoolId || !activeExam || submitting || !isStudent) return;
-    setSubmitting(true);
-    setConfirmSubmit(false);
-    try {
-      const data = await schoolRequest<any>(
-        token,
-        schoolId,
-        `cbt/exams/${encodeURIComponent(activeExam.id)}/submit`,
-        {
-          method: 'POST',
-          body: { answers, token: activeTokenInput || activeExam.token },
-        },
-      );
-      setResult(data);
-      onRefresh?.();
-      notify(
-        autoExpired
-          ? `Waktu ujian habis — jawaban otomatis difinalisasi! Nilai: ${data.autoScore}/100`
-          : `Ujian berhasil disubmit! Nilai otomatis: ${data.autoScore}/100`,
-        'success',
-      );
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal submit ujian', 'error');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  const handleCreateExam = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (managingBusy) return;
-    setManagingBusy(true);
-    try {
-      await schoolRequest(token, schoolId, 'cbt/exams', {
-        method: 'POST',
-        body: {
-          title: examForm.title.trim(),
-          classroomId: examForm.classroomId,
-          subjectId: examForm.subjectId,
-          durationMinutes: Number(examForm.durationMinutes) || 45,
-          token: examForm.token.trim() || undefined,
-          questionIds: examForm.questionIds,
-          isActive: examForm.isActive,
-        },
-      });
-      notify('Paket ujian CBT berhasil dibuat!', 'success');
-      setShowCreateExam(false);
-      setExamForm({ title: '', classroomId: classrooms[0]?.id || '', subjectId: subjects[0]?.id || '', durationMinutes: 45, token: '', isActive: true, questionIds: [] });
-      onRefresh?.();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal membuat paket ujian', 'error');
-    } finally {
-      setManagingBusy(false);
-    }
-  };
-
-  const handleToggleExamActive = async (exam: CbtExamPaperItem) => {
-    if (managingBusy) return;
-    setManagingBusy(true);
-    try {
-      await schoolRequest(token, schoolId, `cbt/exams/${encodeURIComponent(exam.id)}`, {
-        method: 'PATCH',
-        body: { isActive: !exam.isActive },
-      });
-      notify(`Paket ujian "${exam.title}" ${exam.isActive ? 'dinonaktifkan' : 'diaktifkan'}.`, 'success');
-      onRefresh?.();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal mengubah status ujian', 'error');
-    } finally {
-      setManagingBusy(false);
-    }
-  };
-
-  const handleDeleteExam = async (examId: string) => {
-    setConfirmDeleteExamId(null);
-    setManagingBusy(true);
-    try {
-      await schoolRequest(token, schoolId, `cbt/exams/${encodeURIComponent(examId)}`, { method: 'DELETE' });
-      notify('Paket ujian berhasil dihapus.', 'success');
-      onRefresh?.();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menghapus paket ujian', 'error');
-    } finally {
-      setManagingBusy(false);
-    }
-  };
-
-  const handleOpenAttempts = async (exam: CbtExamPaperItem) => {
-    try {
-      const data = await schoolRequest<any>(token, schoolId, `cbt/exams/${encodeURIComponent(exam.id)}/attempts`);
-      setAttemptsModal({
-        examTitle: data.exam?.title || exam.title,
-        questionsCount: data.exam?.questionsCount ?? exam.questionsCount ?? 0,
-        attempts: data.attempts || [],
-      });
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal memuat rekap nilai CBT', 'error');
-    }
-  };
-
-  const handleCreateQuestion = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (managingBusy) return;
-    const options = [qForm.optA, qForm.optB, qForm.optC, qForm.optD].map(o => o.trim()).filter(Boolean);
-    if (options.length < 2) {
-      notify('Minimal 2 pilihan jawaban wajib diisi.', 'error');
-      return;
-    }
-    setManagingBusy(true);
-    try {
-      await schoolRequest(token, schoolId, 'cbt/questions', {
-        method: 'POST',
-        body: {
-          subjectId: qForm.subjectId,
-          prompt: qForm.prompt.trim(),
-          options,
-          correctOptionIndex: Math.min(qForm.correctOptionIndex, options.length - 1),
-          scoreWeight: Number(qForm.scoreWeight) || 20,
-        },
-      });
-      notify('Butir soal berhasil ditambahkan ke Bank Soal!', 'success');
-      setShowCreateQuestion(false);
-      setQForm({ subjectId: subjects[0]?.id || '', prompt: '', optA: '', optB: '', optC: '', optD: '', correctOptionIndex: 0, scoreWeight: 20 });
-      void loadQuestionBank();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menambah butir soal', 'error');
-    } finally {
-      setManagingBusy(false);
-    }
-  };
-
-  const handleDeleteQuestion = async (qId: string) => {
-    setConfirmDeleteQuestionId(null);
-    setManagingBusy(true);
-    try {
-      await schoolRequest(token, schoolId, `cbt/questions/${encodeURIComponent(qId)}`, { method: 'DELETE' });
-      notify('Soal berhasil dihapus dari Bank Soal.', 'success');
-      void loadQuestionBank();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Gagal menghapus soal', 'error');
-    } finally {
-      setManagingBusy(false);
-    }
+  const toggleFlagQuestion = (questionId: string) => {
+    setFlaggedIds(prev => ({ ...prev, [questionId]: !prev[questionId] }));
   };
 
   const closeExam = () => {
+    exitFullscreenSafe();
     setActiveExam(null);
     setConfirmExit(false);
     setConfirmSubmit(false);
+    setDeadlineMs(0);
   };
 
+  const activeQuestion = questions[questionIndex];
+  const answeredCount = useMemo(
+    () => questions.filter(q => answers[q.id] !== undefined).length,
+    [questions, answers],
+  );
+  const flaggedCount = useMemo(
+    () => questions.filter(q => flaggedIds[q.id]).length,
+    [questions, flaggedIds],
+  );
+  const progressPct = questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0;
+
+  const filteredResults = useMemo(
+    () => (resultsFilterExamId ? resultsList.filter(r => r.examId === resultsFilterExamId) : resultsList),
+    [resultsList, resultsFilterExamId],
+  );
+
+  const exportResultsCsv = () => {
+    downloadCsv(`hasil-cbt-${schoolId}.csv`, [
+      ['No', 'NIS', 'Nama Siswa', 'Kelas', 'Ujian', 'Mapel', 'Nilai', 'Status', 'Waktu Selesai'],
+      ...filteredResults.map((r, i) => [
+        String(i + 1),
+        r.nis || '—',
+        r.studentName,
+        r.classroomName,
+        r.examTitle,
+        r.subjectName,
+        String(r.autoScore),
+        r.isFinalized ? 'Selesai' : 'Berlangsung',
+        r.submittedAt ? formatDateShort(r.submittedAt) : '—',
+      ]),
+    ]);
+    notify('Laporan hasil ujian CSV berhasil diunduh.');
+  };
+
+  const activeExamsCount = exams.filter(e => e.isActive).length;
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="font-serif text-xl font-bold tracking-tight text-stone-900 dark:text-slate-100">
-            Ujian berbasis komputer (CBT)
-          </h1>
-          <p className="mt-0.5 text-xs text-stone-500 dark:text-slate-400">
-            Ujian dengan proteksi token, simpan otomatis per soal, batas waktu diverifikasi server, dan finalisasi otomatis saat waktu habis.
-          </p>
+    <div className="max-w-6xl mx-auto space-y-3.5 pb-4 font-sans">
+      {/* 1. TOP SEGMENTED SWITCHER: LMS E-LEARNING | UJIAN ONLINE CBT */}
+      {canOpenLms && onOpenLms && (
+        <div className="rounded-2xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 p-1 shadow-[0_4px_14px_-8px_rgba(79,70,229,0.12)] grid grid-cols-2 gap-1">
+          <button
+            type="button"
+            onClick={onOpenLms}
+            className="min-h-[42px] rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-[#F5F4FD] dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            LMS E-Learning
+          </button>
+          <button
+            type="button"
+            aria-current="page"
+            className="min-h-[42px] rounded-xl bg-gradient-to-r from-[#5B52EA] to-[#7467F2] text-white text-xs font-bold shadow-xs cursor-default"
+          >
+            Ujian Online CBT
+          </button>
         </div>
+      )}
 
-        {canAuthor && (
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl border border-stone-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-900">
-              <button
-                type="button"
-                onClick={() => setViewMode('exams')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${viewMode === 'exams' ? 'bg-indigo-950 text-white dark:bg-indigo-600' : 'text-stone-600 dark:text-slate-300'}`}
-              >
-                Paket Ujian ({exams.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('bank')}
-                className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${viewMode === 'bank' ? 'bg-indigo-950 text-white dark:bg-indigo-600' : 'text-stone-600 dark:text-slate-300'}`}
-              >
-                Bank Soal ({bankQuestions.length})
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setExamForm(f => ({ ...f, classroomId: f.classroomId || classrooms[0]?.id || '', subjectId: f.subjectId || subjects[0]?.id || '' }));
-                setShowCreateExam(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-950 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-900 dark:bg-indigo-600"
+      {/* 2. PURPLE HERO BANNER */}
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#5B52EA] via-[#6E63F0] to-[#8C7FF8] text-white px-4 py-4 sm:px-6 sm:py-5 shadow-[0_12px_28px_-14px_rgba(79,70,229,0.55)]">
+        <div className="relative z-10 flex items-center justify-between gap-2">
+          <div className="min-w-0 max-w-[62%] sm:max-w-[65%]">
+            <h1
+              aria-label="Ujian Online CBT - Ujian berbasis komputer"
+              className="font-sans text-[22px] sm:text-[26px] font-extrabold tracking-tight leading-tight"
             >
-              <Plus className="w-3.5 h-3.5" /> Buat Paket Ujian
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setQForm(f => ({ ...f, subjectId: f.subjectId || subjects[0]?.id || '' }));
-                setShowCreateQuestion(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3.5 py-2 text-xs font-semibold text-indigo-900 hover:bg-indigo-100 dark:border-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-200"
-            >
-              <Plus className="w-3.5 h-3.5" /> Tambah Soal
-            </button>
+              Ujian Online CBT
+            </h1>
+            <p className="text-[12px] sm:text-sm text-indigo-100/95 leading-snug mt-1">
+              {isStudent
+                ? 'Ujian berbasis komputer dengan mode fokus, simpan otomatis, dan timer server.'
+                : 'Pelaksanaan ujian berbasis komputer yang aman, terencana, dan efisien.'}
+            </p>
           </div>
-        )}
-      </div>
+          <div className="shrink-0 -mr-2 -my-2">
+            <CbtBannerArt className="w-[134px] h-[88px] sm:w-[180px] sm:h-[116px]" />
+          </div>
+        </div>
+      </section>
 
-      {viewMode === 'bank' && canAuthor ? (
-        <div className="space-y-3">
-          {bankQuestions.length === 0 ? (
-            <div className="rounded-2xl border border-[#e8e3d8] bg-white p-6 text-center text-xs text-stone-500 dark:border-slate-800 dark:bg-[#141c28]">
-              Belum ada soal di Bank Soal sekolah ini. Klik "Tambah Soal" untuk memulai.
-            </div>
-          ) : (
-            bankQuestions.map((q, idx) => (
-              <div key={q.id} className="rounded-2xl border border-[#e8e3d8] bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-[#141c28]">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <span className="rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
-                      {q.subjectName || 'Mata Pelajaran'} · Bobot {q.scoreWeight}
-                    </span>
-                    <p className="mt-1.5 text-sm font-bold text-stone-900 dark:text-white">
-                      {idx + 1}. {q.prompt}
-                    </p>
-                  </div>
-                  {canDelete && (
-                    confirmDeleteQuestionId === q.id ? (
-                      <div className="flex items-center gap-1 shrink-0">
-                        <button type="button" onClick={() => void handleDeleteQuestion(q.id)} className="rounded bg-rose-600 px-2 py-1 text-[10px] font-bold text-white">Hapus</button>
-                        <button type="button" onClick={() => setConfirmDeleteQuestionId(null)} className="rounded border px-2 py-1 text-[10px]">Batal</button>
-                      </div>
-                    ) : (
-                      <button type="button" onClick={() => setConfirmDeleteQuestionId(q.id)} className="rounded-lg p-1.5 text-stone-400 hover:bg-rose-50 hover:text-rose-600" title="Hapus Soal">
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )
-                  )}
-                </div>
-                <div className="mt-2.5 grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
-                  {q.options.map((opt, oIdx) => (
-                    <div
-                      key={oIdx}
-                      className={`rounded-lg border px-2.5 py-1.5 ${
-                        q.correctOptionIndex === oIdx
-                          ? 'border-emerald-300 bg-emerald-50 font-semibold text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
-                          : 'border-stone-200 bg-stone-50 text-stone-700 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300'
-                      }`}
-                    >
-                      {String.fromCharCode(65 + oIdx)}. {opt} {q.correctOptionIndex === oIdx ? '✓' : ''}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      ) : exams.length === 0 ? (
-        <div className="rounded-2xl border border-[#e8e3d8] bg-white p-6 text-center text-sm text-stone-500 dark:border-slate-800 dark:bg-[#141c28] dark:text-slate-400">
-          Belum ada paket ujian CBT yang aktif pada sekolah ini.
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          {exams.map(exam => {
-            const finalized = isFinalizedAttempt(exam.myAttempt);
-            return (
-              <div
-                key={exam.id}
-                data-record-id={exam.id}
-                className="flex flex-col justify-between rounded-2xl border border-[#e8e3d8] bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#141c28]"
+      {/* 3. COMPACT EDUMORA AI BAR */}
+      {canOpenAi && onOpenAi && (
+        <section className="rounded-2xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 px-3 py-2 shadow-[0_4px_14px_-8px_rgba(79,70,229,0.12)] flex items-center gap-2.5">
+          <EdumoraAiBotArt className="w-10 h-10 shrink-0" />
+          <form
+            onSubmit={e => {
+              e.preventDefault();
+              onOpenAi(
+                aiQuery.trim() ||
+                  (isStudent
+                    ? 'Bantu saya mempersiapkan kisi-kisi belajar untuk ujian CBT.'
+                    : 'Bantu susun kisi-kisi, soal HOTS, dan analisis hasil ujian CBT.'),
+              );
+            }}
+            className="flex-1 min-w-0 flex items-center gap-1.5 rounded-full bg-[#F6F5FC] dark:bg-slate-900 border border-indigo-100 dark:border-slate-700 pl-3.5 pr-1 py-1"
+          >
+            <input
+              type="text"
+              value={aiQuery}
+              onChange={e => setAiQuery(e.target.value)}
+              placeholder="Tanya Edumora AI tentang ujian..."
+              aria-label="Tanya Edumora AI tentang ujian"
+              className="flex-1 min-w-0 bg-transparent text-xs text-slate-800 dark:text-white placeholder:text-slate-400 focus:outline-none"
+            />
+            <button
+              type="submit"
+              aria-label="Kirim pertanyaan ke Edumora AI"
+              className="w-8 h-8 rounded-full bg-[#5B52EA] hover:bg-[#4B42D8] text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            >
+              <Send className="w-3.5 h-3.5" />
+            </button>
+          </form>
+        </section>
+      )}
+
+      {/* 4. QUICK ACCESS 4-TILE STRIP */}
+      <section aria-label="Akses cepat CBT" className="grid grid-cols-4 gap-2">
+        <button
+          type="button"
+          onClick={() => setModal('schedule')}
+          className="min-h-[72px] rounded-2xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 hover:border-indigo-300 px-1.5 py-2.5 shadow-[0_4px_12px_-8px_rgba(79,70,229,0.12)] flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer transition-colors"
+        >
+          <Calendar className="w-5 h-5 text-[#5B52EA] dark:text-indigo-300 shrink-0" />
+          <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 leading-tight">
+            Jadwal Ujian
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void loadBankQuestions()}
+          className="min-h-[72px] rounded-2xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 hover:border-indigo-300 px-1.5 py-2.5 shadow-[0_4px_12px_-8px_rgba(79,70,229,0.12)] flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer transition-colors"
+        >
+          <ClipboardList className="w-5 h-5 text-[#5B52EA] dark:text-indigo-300 shrink-0" />
+          <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 leading-tight">
+            {isStudent ? 'Kisi-Kisi' : 'Bank Soal'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void loadResults('')}
+          className="min-h-[72px] rounded-2xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 hover:border-indigo-300 px-1.5 py-2.5 shadow-[0_4px_12px_-8px_rgba(79,70,229,0.12)] flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer transition-colors"
+        >
+          <BarChart3 className="w-5 h-5 text-[#5B52EA] dark:text-indigo-300 shrink-0" />
+          <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 leading-tight">
+            Hasil Ujian
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setModal('settings')}
+          className="min-h-[72px] rounded-2xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 hover:border-indigo-300 px-1.5 py-2.5 shadow-[0_4px_12px_-8px_rgba(79,70,229,0.12)] flex flex-col items-center justify-center gap-1.5 text-center cursor-pointer transition-colors"
+        >
+          <Settings className="w-5 h-5 text-[#5B52EA] dark:text-indigo-300 shrink-0" />
+          <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 leading-tight">
+            Pengaturan
+          </span>
+        </button>
+      </section>
+
+      {/* 5. DAFTAR UJIAN AKTIF */}
+      <section className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2 px-0.5">
+          <div className="flex items-center gap-2">
+            <Calendar className="w-4 h-4 text-[#5B52EA]" />
+            <h2 className="font-sans text-sm font-extrabold text-slate-900 dark:text-white">
+              Daftar Ujian Aktif
+            </h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-bold text-[#5B52EA] dark:text-indigo-300 tabular-nums">
+              {activeExamsCount} aktif · {exams.length} paket
+            </span>
+            {isStaff && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNewClassId(classrooms[0]?.id || '');
+                  setNewSubjectId(subjects[0]?.id || '');
+                  setModal('create_exam');
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-[#5B52EA] hover:bg-[#4B42D8] text-white px-2.5 py-1 text-[11px] font-bold cursor-pointer transition-colors"
               >
-                <div>
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-semibold text-indigo-700 dark:text-indigo-300">
-                      {exam.subjectName}
-                    </span>
-                    <span
-                      className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
-                        exam.isActive
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          : 'border-stone-200 bg-stone-100 text-stone-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
-                      }`}
-                    >
-                      {exam.isActive ? 'AKTIF' : 'NONAKTIF'}
-                    </span>
-                  </div>
-
-                  <div className="mt-2 text-sm font-bold text-stone-900 dark:text-slate-100">
-                    {exam.title}
-                  </div>
-                  <div className="mt-0.5 text-xs text-stone-500 dark:text-slate-400 tabular-nums">
-                    {exam.classroomName} · {exam.durationMinutes} Menit
-                    {!isStudent && typeof exam.attemptsCount === 'number' ? ` · ${exam.attemptsCount} selesai` : ''}
-                  </div>
-
-                  <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-stone-200 bg-stone-50 p-2.5 text-xs dark:border-slate-700 dark:bg-slate-800/70">
-                    <span className="font-medium text-stone-600 dark:text-slate-300">Token Akses:</span>
-                    {isStudent ? (
-                      <input
-                        aria-label={`Token ujian ${exam.title}`}
-                        type="password"
-                        autoComplete="off"
-                        value={tokens[exam.id] || ''}
-                        onChange={e => setTokens(prev => ({ ...prev, [exam.id]: e.target.value }))}
-                        className="min-w-0 w-28 rounded-lg border border-stone-300 bg-white p-2 text-xs text-stone-900 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-100"
-                        placeholder={finalized ? 'Sudah selesai' : 'Token guru'}
-                      />
-                    ) : (
-                      <span className="font-mono font-bold tracking-wider text-indigo-700 dark:text-indigo-300">
-                        {exam.token}
-                      </span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="mt-4 space-y-2 border-t border-stone-100 pt-3 dark:border-slate-800">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-mono text-[11px] text-stone-500 dark:text-slate-400 tabular-nums">
-                      {exam.questionsCount ?? 0} Butir Soal
-                    </span>
-                    <button
-                      type="button"
-                      disabled={startingExamId === exam.id || (isStudent && !exam.isActive && !exam.myAttempt)}
-                      onClick={() => void handleStart(exam)}
-                      className="rounded-xl bg-indigo-950 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-indigo-900 disabled:opacity-50 dark:bg-indigo-600 dark:hover:bg-indigo-500"
-                    >
-                      {startingExamId === exam.id
-                        ? 'Memuat…'
-                        : isStudent
-                          ? finalized
-                            ? 'Lihat hasil'
-                            : exam.myAttempt
-                              ? 'Lanjutkan ujian'
-                              : 'Mulai ujian'
-                          : 'Pratinjau soal'}
-                    </button>
-                  </div>
-
-                  {canAuthor && (
-                    <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={managingBusy}
-                          onClick={() => void handleToggleExamActive(exam)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2 py-1 text-[11px] font-medium text-stone-700 hover:bg-stone-50 dark:border-slate-700 dark:text-slate-200"
-                        >
-                          <Power className="w-3 h-3" /> {exam.isActive ? 'Nonaktifkan' : 'Aktifkan'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleOpenAttempts(exam)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2 py-1 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-200"
-                        >
-                          <BarChart3 className="w-3 h-3" /> Rekap Nilai
-                        </button>
-                      </div>
-                      {canDelete && (
-                        confirmDeleteExamId === exam.id ? (
-                          <span className="inline-flex items-center gap-1">
-                            <button type="button" onClick={() => void handleDeleteExam(exam.id)} className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">Hapus</button>
-                            <button type="button" onClick={() => setConfirmDeleteExamId(null)} className="rounded border px-2 py-0.5 text-[10px]">Batal</button>
-                          </span>
-                        ) : (
-                          <button type="button" onClick={() => setConfirmDeleteExamId(exam.id)} className="rounded p-1 text-stone-400 hover:text-rose-600" title="Hapus Paket Ujian">
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Modal: Buat Paket Ujian CBT */}
-      {showCreateExam && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <form onSubmit={handleCreateExam} className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full p-5 space-y-3 border border-stone-200 dark:border-slate-700 max-h-[90vh] overflow-y-auto">
-            <h2 className="text-base font-serif font-bold">Buat Paket Ujian CBT Baru</h2>
-            <input required minLength={3} value={examForm.title} onChange={e => setExamForm({ ...examForm, title: e.target.value })} placeholder="Judul ujian (mis: PTS Matematika Semester Ganjil) *" className="w-full rounded-xl border p-2.5 text-xs dark:bg-slate-800" />
-            <div className="grid grid-cols-2 gap-2.5">
-              <select required value={examForm.classroomId} onChange={e => setExamForm({ ...examForm, classroomId: e.target.value })} className="rounded-xl border p-2.5 text-xs dark:bg-slate-800">
-                <option value="">Pilih kelas *</option>
-                {classrooms.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-              <select required value={examForm.subjectId} onChange={e => setExamForm({ ...examForm, subjectId: e.target.value })} className="rounded-xl border p-2.5 text-xs dark:bg-slate-800">
-                <option value="">Pilih mapel *</option>
-                {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-            </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <input type="number" min={5} max={300} required value={examForm.durationMinutes} onChange={e => setExamForm({ ...examForm, durationMinutes: Number(e.target.value) })} placeholder="Durasi (menit)" className="rounded-xl border p-2.5 text-xs dark:bg-slate-800" />
-              <input type="text" value={examForm.token} onChange={e => setExamForm({ ...examForm, token: e.target.value })} placeholder="Token (kosong = otomatis)" className="rounded-xl border p-2.5 text-xs font-mono uppercase dark:bg-slate-800" />
-            </div>
-            <label className="flex items-center gap-2 text-xs font-medium cursor-pointer">
-              <input type="checkbox" checked={examForm.isActive} onChange={e => setExamForm({ ...examForm, isActive: e.target.checked })} />
-              Langsung aktifkan ujian untuk siswa
-            </label>
-            <div className="space-y-1.5">
-              <p className="text-xs font-semibold">Pilih Butir Soal dari Bank Soal ({examForm.questionIds.length} dipilih)</p>
-              <div className="max-h-40 overflow-y-auto rounded-xl border p-2 space-y-1.5 dark:border-slate-700">
-                {bankQuestions.length === 0 ? (
-                  <p className="text-[11px] text-stone-500 p-2">Belum ada soal di Bank Soal. Anda bisa menambahkan soal terlebih dahulu.</p>
-                ) : (
-                  bankQuestions.map(q => {
-                    const checked = examForm.questionIds.includes(q.id);
-                    return (
-                      <label key={q.id} className="flex items-start gap-2 text-xs p-1.5 rounded hover:bg-stone-50 dark:hover:bg-slate-800 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => setExamForm(f => ({
-                            ...f,
-                            questionIds: checked ? f.questionIds.filter(x => x !== q.id) : [...f.questionIds, q.id],
-                          }))}
-                          className="mt-0.5"
-                        />
-                        <span className="line-clamp-2">{q.prompt} <em className="text-stone-400">({q.subjectName})</em></span>
-                      </label>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setShowCreateExam(false)} className="rounded-xl border px-3.5 py-2 text-xs">Batal</button>
-              <button type="submit" disabled={managingBusy} className="rounded-xl bg-indigo-950 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 dark:bg-indigo-600">
-                {managingBusy ? 'Menyimpan…' : 'Simpan Paket Ujian'}
+                <Plus className="w-3 h-3" />
+                <span>Buat Ujian</span>
               </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Modal: Tambah Soal Bank Soal */}
-      {showCreateQuestion && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <form onSubmit={handleCreateQuestion} className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full p-5 space-y-3 border border-stone-200 dark:border-slate-700 max-h-[90vh] overflow-y-auto">
-            <h2 className="text-base font-serif font-bold">Tambah Soal ke Bank Soal CBT</h2>
-            <div className="grid grid-cols-2 gap-2.5">
-              <select required value={qForm.subjectId} onChange={e => setQForm({ ...qForm, subjectId: e.target.value })} className="rounded-xl border p-2.5 text-xs dark:bg-slate-800">
-                <option value="">Pilih mapel *</option>
-                {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-              <input type="number" min={1} max={100} required value={qForm.scoreWeight} onChange={e => setQForm({ ...qForm, scoreWeight: Number(e.target.value) })} placeholder="Bobot skor" className="rounded-xl border p-2.5 text-xs dark:bg-slate-800" />
-            </div>
-            <textarea required minLength={5} rows={3} value={qForm.prompt} onChange={e => setQForm({ ...qForm, prompt: e.target.value })} placeholder="Tuliskan pertanyaan soal *" className="w-full rounded-xl border p-2.5 text-xs dark:bg-slate-800" />
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <input required value={qForm.optA} onChange={e => setQForm({ ...qForm, optA: e.target.value })} placeholder="Opsi A *" className="rounded-xl border p-2 text-xs dark:bg-slate-800" />
-              <input required value={qForm.optB} onChange={e => setQForm({ ...qForm, optB: e.target.value })} placeholder="Opsi B *" className="rounded-xl border p-2 text-xs dark:bg-slate-800" />
-              <input value={qForm.optC} onChange={e => setQForm({ ...qForm, optC: e.target.value })} placeholder="Opsi C" className="rounded-xl border p-2 text-xs dark:bg-slate-800" />
-              <input value={qForm.optD} onChange={e => setQForm({ ...qForm, optD: e.target.value })} placeholder="Opsi D" className="rounded-xl border p-2 text-xs dark:bg-slate-800" />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Kunci Jawaban Benar</label>
-              <select value={qForm.correctOptionIndex} onChange={e => setQForm({ ...qForm, correctOptionIndex: Number(e.target.value) })} className="w-full rounded-xl border p-2.5 text-xs dark:bg-slate-800">
-                <option value={0}>Opsi A</option>
-                <option value={1}>Opsi B</option>
-                <option value={2}>Opsi C</option>
-                <option value={3}>Opsi D</option>
-              </select>
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t">
-              <button type="button" onClick={() => setShowCreateQuestion(false)} className="rounded-xl border px-3.5 py-2 text-xs">Batal</button>
-              <button type="submit" disabled={managingBusy} className="rounded-xl bg-indigo-950 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50 dark:bg-indigo-600">
-                {managingBusy ? 'Menyimpan…' : 'Simpan Soal'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {/* Modal: Rekap Hasil & Nilai Siswa */}
-      {attemptsModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-2xl w-full p-5 space-y-4 border border-stone-200 dark:border-slate-700 max-h-[85vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b pb-3">
-              <div>
-                <h2 className="text-base font-serif font-bold">Rekap Hasil CBT: {attemptsModal.examTitle}</h2>
-                <p className="text-xs text-stone-500">{attemptsModal.attempts.length} peserta tercatat · {attemptsModal.questionsCount} butir soal</p>
-              </div>
-              <button type="button" onClick={() => setAttemptsModal(null)} className="text-xs text-stone-500 hover:underline">Tutup</button>
-            </div>
-            {attemptsModal.attempts.length === 0 ? (
-              <p className="py-6 text-center text-xs text-stone-500">Belum ada siswa yang mengerjakan paket ujian ini.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b text-[10px] uppercase text-stone-500">
-                      <th className="py-2 pr-3">Siswa</th>
-                      <th className="py-2 pr-3">NIS</th>
-                      <th className="py-2 pr-3">Status</th>
-                      <th className="py-2 pr-3">Terjawab</th>
-                      <th className="py-2 text-right">Nilai</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-100 dark:divide-slate-800">
-                    {attemptsModal.attempts.map(a => (
-                      <tr key={a.id}>
-                        <td className="py-2 pr-3 font-semibold">{a.studentName}</td>
-                        <td className="py-2 pr-3 font-mono text-stone-500">{a.studentNis}</td>
-                        <td className="py-2 pr-3">
-                          <span className={`rounded px-2 py-0.5 text-[10px] font-semibold ${a.isFinalized ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                            {a.isFinalized ? 'SELESAI' : 'MENGERJAKAN'}
-                          </span>
-                        </td>
-                        <td className="py-2 pr-3 font-mono">{a.answeredCount}/{attemptsModal.questionsCount}</td>
-                        <td className="py-2 text-right font-mono font-bold text-indigo-700 dark:text-indigo-300">{a.autoScore}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
             )}
           </div>
         </div>
-      )}
 
+        {exams.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-indigo-200 dark:border-slate-700 bg-white dark:bg-[#141c28] p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+            Belum ada paket ujian CBT yang tersedia pada sekolah ini.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {exams.map(exam => {
+              const SubIcon = subjectIconFor(exam.subjectName);
+              const finalized = isAttemptFinalized(exam.myAttempt);
+              const inProgress = isAttemptInProgress(exam.myAttempt);
+              const statusLabel = finalized
+                ? `Selesai${typeof exam.myScore === 'number' ? ` · ${exam.myScore}` : ''}`
+                : inProgress
+                  ? 'Berlangsung'
+                  : exam.isActive
+                    ? 'Aktif'
+                    : 'Nonaktif';
+              const statusClass = finalized
+                ? 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300'
+                : inProgress
+                  ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                  : exam.isActive
+                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400';
+
+              return (
+                <article
+                  key={exam.id}
+                  data-record-id={exam.id}
+                  className="rounded-2xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 p-4 shadow-[0_4px_16px_-8px_rgba(79,70,229,0.12)] flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2.5">
+                    {/* Header row */}
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-[#F1EFFE] dark:bg-indigo-950/70 text-[#5B52EA] dark:text-indigo-300 flex items-center justify-center shrink-0">
+                          <SubIcon className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-[11.5px] font-bold text-[#5B52EA] dark:text-indigo-300 truncate">
+                            {exam.subjectName || 'Mata Pelajaran'}
+                          </div>
+                          <h3 className="font-sans text-[14px] font-extrabold text-slate-900 dark:text-white leading-snug mt-0.5">
+                            {exam.title}
+                          </h3>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[10.5px] font-bold px-2 py-0.5 rounded-md shrink-0 whitespace-nowrap ${statusClass}`}
+                      >
+                        {statusLabel}
+                      </span>
+                    </div>
+
+                    {/* Class & Duration metadata */}
+                    <div className="flex items-center flex-wrap gap-x-2.5 gap-y-1 text-[11.5px] text-slate-500 dark:text-slate-400 tabular-nums">
+                      <span className="inline-flex items-center gap-1">
+                        <Users className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{exam.classroomName || 'Kelas'}</span>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{exam.durationMinutes} Menit</span>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <FileText className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{exam.questionsCount ?? 0} Soal</span>
+                      </span>
+                    </div>
+
+                    {/* Token Akses Bar (Role-differentiated!) */}
+                    <div className="rounded-xl bg-[#F7F6FE] dark:bg-slate-900/80 border border-indigo-100/80 dark:border-slate-700 px-3 py-2 flex items-center justify-between gap-2">
+                      <span className="text-[11.5px] font-semibold text-slate-600 dark:text-slate-300 shrink-0">
+                        Token Akses:
+                      </span>
+                      {isStudent ? (
+                        finalized ? (
+                          <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                            Sudah Terverifikasi
+                          </span>
+                        ) : (
+                          <input
+                            aria-label={`Token ujian ${exam.title}`}
+                            type="password"
+                            autoComplete="off"
+                            value={tokens[exam.id] || ''}
+                            onChange={e => setTokens(prev => ({ ...prev, [exam.id]: e.target.value }))}
+                            placeholder="Masukkan token"
+                            className="min-w-0 flex-1 max-w-[155px] rounded-lg border border-indigo-200 dark:border-slate-600 bg-white dark:bg-slate-950 px-2.5 py-1 text-xs font-mono text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-300"
+                          />
+                        )
+                      ) : (
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-mono text-xs font-extrabold tracking-wider text-[#5B52EA] dark:text-indigo-300 truncate">
+                            {exam.token || '—'}
+                          </span>
+                          {exam.token && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyToken(exam.id, exam.token)}
+                              aria-label={`Salin token ${exam.token}`}
+                              className="w-7 h-7 rounded-lg bg-white dark:bg-slate-800 border border-indigo-100 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-[#5B52EA] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                            >
+                              {copiedId === exam.id ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Action Footer — Role Differentiated */}
+                  <div className="pt-1 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                      <span>{isStudent ? 'Mode Layar Penuh Fokus' : `${exam.attemptsCount ?? 0} peserta selesai`}</span>
+                      <span>{formatDateShort(exam.createdAt)}</span>
+                    </div>
+
+                    {isStudent ? (
+                      <button
+                        type="button"
+                        disabled={!exam.isActive && !exam.myAttempt}
+                        onClick={() => void handleStart(exam)}
+                        className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-[#5B52EA] to-[#7467F2] hover:from-[#4B42D8] hover:to-[#6356E0] disabled:opacity-45 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-all"
+                      >
+                        {finalized ? <CheckCircle2 className="w-4 h-4" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                        <span>
+                          {finalized ? 'Lihat Hasil Ujian' : inProgress ? 'Lanjutkan Ujian' : 'Kerjakan Ujian'}
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={!exam.isActive}
+                          onClick={() => void handleStart(exam)}
+                          className="min-h-[42px] rounded-xl bg-gradient-to-r from-[#5B52EA] to-[#7467F2] hover:from-[#4B42D8] hover:to-[#6356E0] disabled:opacity-45 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Pratinjau Soal</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void loadResults(exam.id)}
+                          className="min-h-[42px] rounded-xl bg-[#F4F3FF] dark:bg-indigo-950/60 hover:bg-[#EAE7FF] border border-indigo-200/80 dark:border-indigo-800 text-[#4F46E5] dark:text-indigo-300 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <BarChart3 className="w-3.5 h-3.5" />
+                          <span>Hasil ({exam.attemptsCount ?? 0})</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* ================================================================== */}
+      {/* FULLSCREEN EXAM RUNNER & TEACHER PREVIEW OVERLAY                   */}
+      {/* ================================================================== */}
       {activeExam && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Ujian CBT ${activeExam.title}`}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-3 sm:p-4 backdrop-blur-xs"
+          aria-label="Ujian"
+          className="fixed inset-0 z-[70] flex flex-col bg-[#F4F6FD] dark:bg-[#0b0f17] text-slate-900 dark:text-slate-100"
         >
-          <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-y-auto rounded-2xl border border-[#e8e3d8] bg-white p-5 sm:p-6 shadow-2xl dark:border-slate-800 dark:bg-[#141c28]">
-            <div className="flex items-start justify-between gap-3 border-b border-stone-200 pb-3 dark:border-slate-800">
-              <div>
-                <h2 className="font-serif text-base font-bold text-stone-900 dark:text-white">
-                  {activeExam.title}
-                </h2>
-                <div className="text-xs text-stone-500 dark:text-slate-400">
-                  {activeExam.subjectName} · {activeExam.classroomName}
+          {/* Focused Top App Bar */}
+          <header className="shrink-0 z-20 bg-white/95 dark:bg-[#141c28]/95 backdrop-blur-md border-b border-indigo-100/80 dark:border-slate-800 px-3.5 sm:px-6 h-14 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                aria-label="Keluar dari halaman ujian"
+                onClick={() => {
+                  if (result || !isStudent) closeExam();
+                  else setConfirmExit(true);
+                }}
+                className="w-9 h-9 rounded-xl bg-[#F4F3FF] dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-[#EAE7FF] flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+              <div className="min-w-0">
+                <div className="text-sm font-extrabold text-[#3F37C9] dark:text-indigo-300 leading-tight truncate">
+                  Edumora
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate leading-tight">
+                  {schoolName} · {isStudent ? 'Mode Ujian Fokus' : 'Pratinjau Guru'}
                 </div>
               </div>
-              {isStudent && !result ? (
-                confirmExit ? (
-                  <div className="flex items-center gap-1.5">
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={toggleFullscreen}
+                aria-label={isFullscreen ? 'Keluar layar penuh' : 'Aktifkan layar penuh'}
+                className="inline-flex items-center gap-1 rounded-xl border border-indigo-200/80 dark:border-slate-700 bg-white dark:bg-slate-800 px-2.5 py-1.5 text-[11px] font-bold text-[#4F46E5] dark:text-indigo-300 cursor-pointer"
+              >
+                {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">{isFullscreen ? 'Keluar Fullscreen' : 'Layar Penuh'}</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Main Focused Exam Scrollable Canvas */}
+          <div className="flex-1 overflow-y-auto">
+            <div className="max-w-3xl mx-auto px-3.5 sm:px-6 py-3.5 pb-6 space-y-3">
+              {/* Exit Confirmation Banner (Student) */}
+              {confirmExit && (
+                <div
+                  role="alert"
+                  className="rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 text-xs"
+                >
+                  <span className="font-semibold text-amber-950 dark:text-amber-200">
+                    Jawaban tersimpan tetap aman dan dapat dilanjutkan sebelum batas waktu berakhir. Keluar sekarang?
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={closeExam}
-                      className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white"
+                      className="rounded-xl bg-rose-600 hover:bg-rose-700 text-white px-3 py-1.5 font-bold cursor-pointer"
                     >
-                      Keluar
+                      Ya, Keluar
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmExit(false)}
-                      className="rounded-lg border border-stone-300 px-2.5 py-1 text-xs font-medium dark:border-slate-700"
+                      className="rounded-xl border border-amber-300 bg-white dark:bg-slate-900 px-3 py-1.5 font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
                     >
-                      Lanjutkan
+                      Lanjutkan Ujian
                     </button>
                   </div>
+                </div>
+              )}
+
+              {/* Offline Banner */}
+              {offline && !result && (
+                <div
+                  role="alert"
+                  className="rounded-2xl border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/50 px-3.5 py-2.5 flex items-center gap-2 text-xs text-amber-900 dark:text-amber-200"
+                >
+                  <WifiOff className="w-4 h-4 shrink-0" />
+                  <span>
+                    Koneksi terputus. Jawaban terakhir Anda sudah aman di server; sambungkan ulang internet sebelum waktu habis.
+                  </span>
+                </div>
+              )}
+
+              {/* Purple Exam Title Hero Card */}
+              <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#5B52EA] via-[#6D62F0] to-[#8C7FF8] text-white px-4 py-3 shadow-[0_10px_24px_-12px_rgba(79,70,229,0.5)]">
+                <div className="relative z-10 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-2xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0">
+                      {React.createElement(subjectIconFor(activeExam.subjectName), { className: 'w-5 h-5 text-white' })}
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="font-sans text-[14.5px] sm:text-base font-extrabold leading-snug">
+                        {activeExam.title}
+                      </h2>
+                      <div className="text-[11px] text-indigo-100 mt-0.5 flex items-center flex-wrap gap-1.5">
+                        <span>{activeExam.classroomName || 'Kelas'}</span>
+                        <span aria-hidden="true">|</span>
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          <span>Durasi: {activeExam.durationMinutes} Menit</span>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                  <GraduationCap className="w-11 h-11 text-white/25 shrink-0 hidden sm:block" />
+                </div>
+              </section>
+
+              {/* RESULT SCREEN */}
+              {result ? (
+                <section className="rounded-3xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 p-6 sm:p-8 text-center shadow-sm space-y-3">
+                  <div className="w-16 h-16 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+                    <CheckCircle2 className="w-10 h-10" />
+                  </div>
+                  <h3 className="font-sans text-lg font-extrabold text-slate-900 dark:text-white">
+                    Ujian Berhasil Disubmit
+                  </h3>
+                  <div className="font-mono text-4xl font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                    {result.autoScore} <span className="text-lg text-slate-400">/ 100</span>
+                  </div>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto leading-relaxed">
+                    Hasil jawaban telah dikoreksi otomatis dan divalidasi oleh server Edumora serta tercatat pada audit log.
+                  </p>
+                  <div className="pt-2">
+                    <button
+                      type="button"
+                      onClick={closeExam}
+                      className="rounded-xl bg-[#5B52EA] hover:bg-[#4B42D8] text-white px-5 py-2.5 text-xs font-bold cursor-pointer"
+                    >
+                      Kembali ke Daftar Ujian
+                    </button>
+                  </div>
+                </section>
+              ) : (
+                <>
+                  {/* TIMER & PROGRESS SPLIT CARD */}
+                  <section className="rounded-2xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 p-3 shadow-xs grid grid-cols-2 gap-3 items-center">
+                    <div className="flex items-center gap-2.5 pr-2 border-r border-slate-100 dark:border-slate-800">
+                      <div
+                        className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                          remainingSec <= 120
+                            ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-300'
+                            : 'bg-[#F1EFFE] text-[#5B52EA] dark:bg-indigo-950/70 dark:text-indigo-300'
+                        }`}
+                      >
+                        <Clock className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                          Waktu Tersisa
+                        </div>
+                        <div
+                          role="status"
+                          className={`font-mono text-xl sm:text-2xl font-extrabold leading-tight tabular-nums ${
+                            remainingSec <= 120
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-slate-900 dark:text-white'
+                          }`}
+                        >
+                          {String(Math.floor(remainingSec / 60)).padStart(2, '0')}:
+                          {String(remainingSec % 60).padStart(2, '0')}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-baseline justify-between gap-1 text-[11px]">
+                        <span className="font-semibold text-slate-500 dark:text-slate-400">Progres</span>
+                        <span className="font-extrabold text-[#5B52EA] dark:text-indigo-300 tabular-nums">
+                          {progressPct}%
+                        </span>
+                      </div>
+                      <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100 tabular-nums">
+                        {answeredCount} dari {questions.length} soal
+                      </div>
+                      <div className="h-2 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-gradient-to-r from-[#5B52EA] to-[#8C7FF8] transition-all"
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* NAVIGASI NOMOR SOAL CARD */}
+                  <section className="rounded-2xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 p-3 shadow-xs space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-extrabold text-slate-900 dark:text-white">Navigasi Soal</span>
+                      <div className="flex items-center gap-3 text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                          Dijawab
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
+                          Ragu ({flaggedCount})
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className="w-2.5 h-2.5 rounded-full border border-slate-300 bg-white dark:bg-slate-900" />
+                          Belum
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap gap-1.5 flex-1">
+                        {(showAllNav ? questions : questions.slice(0, 12)).map((q, i) => {
+                          const isCurrent = i === questionIndex;
+                          const isFlagged = Boolean(flaggedIds[q.id]);
+                          const isAnswered = answers[q.id] !== undefined;
+                          return (
+                            <button
+                              key={q.id}
+                              type="button"
+                              aria-label={`Soal ${i + 1}${isFlagged ? ' ditandai ragu-ragu' : ''}${isAnswered ? ' sudah dijawab' : ''}`}
+                              aria-current={isCurrent ? 'step' : undefined}
+                              onClick={() => setQuestionIndex(i)}
+                              className={`min-w-[38px] h-9 rounded-xl border text-xs font-extrabold tabular-nums transition-all cursor-pointer relative ${
+                                isCurrent
+                                  ? 'bg-[#5B52EA] border-[#5B52EA] text-white shadow-xs'
+                                  : isFlagged
+                                    ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-400 text-amber-800 dark:text-amber-200'
+                                    : isAnswered
+                                      ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-400 text-emerald-800 dark:text-emerald-200'
+                                      : 'bg-white dark:bg-slate-900 border-indigo-100 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-indigo-300'
+                              }`}
+                            >
+                              {i + 1}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {questions.length > 12 && (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllNav(v => !v)}
+                          aria-label="Tampilkan semua nomor soal"
+                          className="w-9 h-9 rounded-xl border border-indigo-100 dark:border-slate-700 bg-[#F6F5FC] dark:bg-slate-900 text-[#5B52EA] flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <LayoutGrid className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </section>
+
+                  {/* ACTIVE QUESTION CARD */}
+                  {activeQuestion && (
+                    <section className="rounded-2xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 p-4 sm:p-5 shadow-xs space-y-3.5">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-extrabold text-[#5B52EA] dark:text-indigo-300 tabular-nums">
+                            Soal No. {questionIndex + 1}
+                          </span>
+                          <span className="text-[11px] font-semibold text-slate-400 tabular-nums">
+                            · Bobot {activeQuestion.scoreWeight}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          aria-pressed={Boolean(flaggedIds[activeQuestion.id])}
+                          onClick={() => toggleFlagQuestion(activeQuestion.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer ${
+                            flaggedIds[activeQuestion.id]
+                              ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200'
+                              : 'bg-[#F8F7FC] dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-amber-300'
+                          }`}
+                        >
+                          <Bookmark
+                            className={`w-3.5 h-3.5 ${flaggedIds[activeQuestion.id] ? 'fill-amber-500 text-amber-600' : ''}`}
+                          />
+                          <span>{flaggedIds[activeQuestion.id] ? 'Ditandai Ragu' : 'Tandai Ragu'}</span>
+                        </button>
+                      </div>
+
+                      <p className="text-[15px] sm:text-base font-bold text-slate-900 dark:text-white leading-relaxed">
+                        {activeQuestion.prompt}
+                      </p>
+
+                      <div role="radiogroup" aria-label={`Pilihan jawaban soal nomor ${questionIndex + 1}`} className="space-y-2">
+                        {activeQuestion.options.map((opt, optIdx) => {
+                          const selected = answers[activeQuestion.id] === optIdx;
+                          const letter = String.fromCharCode(65 + optIdx);
+                          return (
+                            <label
+                              key={optIdx}
+                              className={`flex min-h-[48px] items-center gap-3 rounded-2xl border px-3.5 py-2 text-sm transition-all cursor-pointer ${
+                                selected
+                                  ? 'bg-[#F1EFFE] dark:bg-indigo-950/70 border-[#5B52EA] text-slate-900 dark:text-white font-bold shadow-2xs'
+                                  : 'bg-white dark:bg-slate-900/70 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-[#FAF9FF] dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name={`question_${activeQuestion.id}`}
+                                checked={selected}
+                                disabled={submitting || (isStudent && remainingSec <= 0)}
+                                onChange={() => void handleSaveAnswer(activeQuestion.id, optIdx)}
+                                className="sr-only"
+                              />
+                              <span
+                                className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-extrabold shrink-0 transition-colors ${
+                                  selected
+                                    ? 'bg-[#5B52EA] text-white'
+                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                                }`}
+                              >
+                                {letter}
+                              </span>
+                              <span className="flex-1 leading-snug">{opt}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      {/* Teacher Preview AI helper (never shown during live student exam!) */}
+                      {!isStudent && canOpenAi && onOpenAi && (
+                        <div className="rounded-2xl bg-gradient-to-r from-[#F1EFFE] to-[#F7F5FF] dark:from-indigo-950/60 dark:to-slate-900 border border-indigo-100 dark:border-indigo-900/70 p-3 space-y-2">
+                          <div className="flex items-center gap-2.5">
+                            <EdumoraAiBotArt className="w-10 h-10 shrink-0" />
+                            <div className="min-w-0">
+                              <div className="text-xs font-extrabold text-[#4F46E5] dark:text-indigo-300">
+                                Edumora AI · Bantuan Pengajar
+                              </div>
+                              <div className="text-[11px] text-slate-600 dark:text-slate-300">
+                                Butuh rubrik pembahasan atau variasi soal setara? Tanyakan di sini.
+                              </div>
+                            </div>
+                          </div>
+                          <form
+                            onSubmit={e => {
+                              e.preventDefault();
+                              const promptText =
+                                previewAiQuery.trim() ||
+                                `Buat pembahasan singkat untuk soal: "${activeQuestion.prompt}"`;
+                              closeExam();
+                              onOpenAi(promptText);
+                            }}
+                            className="flex items-center gap-1.5 rounded-full bg-white dark:bg-slate-950 border border-indigo-200/80 dark:border-slate-700 pl-3 pr-1 py-1"
+                          >
+                            <Sparkles className="w-3.5 h-3.5 text-[#5B52EA] shrink-0" />
+                            <input
+                              type="text"
+                              value={previewAiQuery}
+                              onChange={e => setPreviewAiQuery(e.target.value)}
+                              placeholder="Tanya Edumora AI..."
+                              aria-label="Tanya Edumora AI tentang soal ini"
+                              className="flex-1 min-w-0 bg-transparent text-xs text-slate-800 dark:text-white focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              aria-label="Kirim ke Edumora AI"
+                              className="w-7 h-7 rounded-full bg-[#5B52EA] text-white flex items-center justify-center shrink-0 cursor-pointer"
+                            >
+                              <ChevronRight className="w-4 h-4" />
+                            </button>
+                          </form>
+                        </div>
+                      )}
+                    </section>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* PINNED BOTTOM NAVIGATION & SUBMIT BAR */}
+          {!result && (
+            <footer className="shrink-0 z-20 bg-white/95 dark:bg-[#141c28]/95 backdrop-blur-md border-t border-indigo-100/80 dark:border-slate-800 px-3.5 sm:px-6 py-2.5 shadow-[0_-6px_18px_-10px_rgba(79,70,229,0.16)]">
+              <div className="max-w-3xl mx-auto space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 min-w-0">
+                    <CheckCircle2
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        saveState === 'error'
+                          ? 'text-rose-500'
+                          : saveState === 'saved'
+                            ? 'text-emerald-600'
+                            : 'text-[#5B52EA]'
+                      }`}
+                    />
+                    <span className="truncate">
+                      {isStudent
+                        ? saveState === 'saving'
+                          ? 'Menyimpan…'
+                          : saveState === 'saved'
+                            ? 'Tersimpan'
+                            : saveState === 'error'
+                              ? 'Gagal simpan'
+                              : 'Auto-simpan'
+                        : 'Mode Pratinjau'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={questionIndex === 0}
+                      onClick={() => setQuestionIndex(i => Math.max(0, i - 1))}
+                      className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-indigo-200/80 dark:border-slate-700 bg-white dark:bg-[#141c28] disabled:opacity-40 px-2.5 py-1.5 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      <span>Sebelumnya</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={questionIndex >= questions.length - 1}
+                      onClick={() => setQuestionIndex(i => Math.min(questions.length - 1, i + 1))}
+                      className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-[#5B52EA] hover:bg-[#4B42D8] disabled:opacity-40 text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
+                    >
+                      <span>Berikutnya</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {isStudent ? (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setConfirmSubmit(true)}
+                    className="w-full min-h-[44px] rounded-xl bg-gradient-to-r from-[#5B52EA] to-[#7467F2] hover:from-[#4B42D8] hover:to-[#6356E0] disabled:opacity-50 text-white text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 shadow-sm cursor-pointer transition-all"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Kirim Jawaban</span>
+                  </button>
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setConfirmExit(true)}
-                    className="rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-600 hover:bg-stone-50 dark:border-slate-700 dark:text-slate-300"
+                    onClick={closeExam}
+                    className="w-full min-h-[40px] rounded-xl border border-indigo-200 dark:border-slate-700 bg-[#F8F7FC] dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-extrabold cursor-pointer hover:bg-indigo-50"
                   >
-                    Keluar
+                    Tutup Pratinjau Soal
                   </button>
-                )
-              ) : (
-                <button
-                  type="button"
-                  onClick={closeExam}
-                  className="rounded-lg border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-600 hover:bg-stone-50 dark:border-slate-700 dark:text-slate-300"
-                >
-                  Tutup
-                </button>
-              )}
+                )}
+              </div>
+            </footer>
+          )}
+
+          {/* SUBMIT CONFIRMATION MODAL (BEFORE FINALIZING) */}
+          {confirmSubmit && isStudent && (
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Konfirmasi pengiriman jawaban"
+              className="fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+            >
+              <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-[#141c28] border border-indigo-100 dark:border-slate-800 p-5 shadow-2xl space-y-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-sans text-sm font-extrabold text-slate-900 dark:text-white">
+                      Kirim Jawaban Sekarang?
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                      Setelah dikirim, jawaban akan dikunci dan dinilai otomatis oleh server.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/50 p-2">
+                    <div className="text-lg font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums">
+                      {answeredCount}
+                    </div>
+                    <div className="text-[10.5px] font-semibold text-emerald-700/80 dark:text-emerald-300/80">
+                      Dijawab
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-amber-50 dark:bg-amber-950/50 p-2">
+                    <div className="text-lg font-extrabold text-amber-700 dark:text-amber-300 tabular-nums">
+                      {flaggedCount}
+                    </div>
+                    <div className="text-[10.5px] font-semibold text-amber-700/80 dark:text-amber-300/80">
+                      Ragu-ragu
+                    </div>
+                  </div>
+                  <div className="rounded-xl bg-slate-100 dark:bg-slate-800 p-2">
+                    <div className="text-lg font-extrabold text-slate-700 dark:text-slate-200 tabular-nums">
+                      {Math.max(0, questions.length - answeredCount)}
+                    </div>
+                    <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
+                      Kosong
+                    </div>
+                  </div>
+                </div>
+
+                {flaggedCount > 0 && (
+                  <p className="text-[11.5px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 rounded-xl px-3 py-2">
+                    Masih ada {flaggedCount} soal yang ditandai ragu-ragu. Anda masih bisa memeriksanya sebelum mengirim.
+                  </p>
+                )}
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setConfirmSubmit(false)}
+                    className="min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer"
+                  >
+                    Periksa Lagi
+                  </button>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => void handleSubmit(false)}
+                    className="min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    {submitting ? 'Mengirim…' : 'Ya, Kirim Sekarang'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ================================================================== */}
+      {/* DASHBOARD MODALS: JADWAL / BANK SOAL / HASIL / PENGATURAN / BUAT   */}
+      {/* ================================================================== */}
+      {modal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+        >
+          <div className="w-full sm:max-w-lg max-h-[86vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#141c28] border border-indigo-100 dark:border-slate-800 p-4 sm:p-5 shadow-2xl space-y-3.5">
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+              <h3 className="font-sans text-sm font-extrabold text-slate-900 dark:text-white">
+                {modal === 'schedule' && 'Jadwal Ujian Online CBT'}
+                {modal === 'bank' && (isStudent ? 'Kisi-Kisi & Materi Persiapan' : 'Bank Soal CBT')}
+                {modal === 'results' && 'Hasil & Nilai Ujian CBT'}
+                {modal === 'settings' && 'Pengaturan Keamanan & Mode Ujian'}
+                {modal === 'create_exam' && 'Buat Paket Ujian CBT Baru'}
+              </h3>
+              <button
+                type="button"
+                aria-label="Tutup dialog"
+                onClick={() => setModal(null)}
+                className="w-8 h-8 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
-            {offline && isStudent && !result && (
-              <div
-                role="alert"
-                className="mt-3 flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200"
-              >
-                <WifiOff className="h-4 w-4 shrink-0" />
-                <span>Koneksi terputus. Jawaban tersimpan di server hingga soal terakhir yang terkonfirmasi.</span>
+            {modal === 'schedule' && (
+              <div className="space-y-2.5">
+                {isStaff && (
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewClassId(classrooms[0]?.id || '');
+                        setNewSubjectId(subjects[0]?.id || '');
+                        setModal('create_exam');
+                      }}
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#5B52EA] text-white px-3 py-1.5 text-xs font-bold cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Jadwalkan Ujian Baru</span>
+                    </button>
+                  </div>
+                )}
+                {exams.map(e => (
+                  <div
+                    key={e.id}
+                    className="rounded-2xl bg-[#F7F6FE] dark:bg-slate-900 border border-indigo-100/80 dark:border-slate-700 p-3 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-bold text-[#5B52EA] dark:text-indigo-300">
+                        {e.subjectName} · {e.classroomName}
+                      </div>
+                      <div className="text-xs font-extrabold text-slate-900 dark:text-white truncate">{e.title}</div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        {e.durationMinutes} Menit · {e.questionsCount ?? 0} Soal · {formatDateShort(e.createdAt)}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[10.5px] font-bold px-2 py-0.5 rounded-md shrink-0 ${
+                        e.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {e.isActive ? 'Aktif' : 'Nonaktif'}
+                    </span>
+                  </div>
+                ))}
               </div>
             )}
 
-            <div className="mt-4">
-              {result ? (
-                <div className="py-8 text-center space-y-3">
-                  <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-emerald-200 bg-emerald-100 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
-                    <CheckCircle2 className="h-7 w-7" />
-                  </div>
-                  <div className="text-lg font-bold text-stone-900 dark:text-white">Ujian Selesai &amp; Tersimpan!</div>
-                  <div className="font-mono text-3xl font-extrabold text-indigo-700 dark:text-indigo-400 tabular-nums">
-                    Nilai: {result.autoScore} / 100
-                  </div>
-                  <p className="text-xs text-stone-500 dark:text-slate-400">
-                    Hasil jawaban telah dikoreksi otomatis oleh server dan dicatat ke audit log.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={closeExam}
-                    className="mt-3 rounded-xl bg-indigo-950 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-900 dark:bg-indigo-600"
-                  >
-                    Kembali ke Portal
-                  </button>
-                </div>
-              ) : questions.length === 0 ? (
-                <div className="py-10 text-center space-y-3">
-                  <p className="text-sm font-semibold text-stone-700 dark:text-slate-200">
-                    Belum ada butir soal pada paket ujian ini.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={closeExam}
-                    className="rounded-xl bg-indigo-950 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-900 dark:bg-indigo-600"
-                  >
-                    Tutup
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm font-medium tabular-nums">
-                      Soal {questionIndex + 1}/{questions.length}
-                    </span>
-                    <div className="flex items-center gap-3">
-                      {isStudent && (
-                        <span className="text-xs text-stone-500 dark:text-slate-400">
-                          {saveState === 'saving'
-                            ? 'Menyimpan jawaban…'
-                            : saveState === 'saved'
-                              ? 'Tersimpan di server'
-                              : saveState === 'error'
-                                ? 'Gagal menyimpan, coba pilih ulang'
-                                : 'Simpan otomatis aktif'}
-                        </span>
-                      )}
-                      <span
-                        role="status"
-                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-sm font-bold tabular-nums ${
-                          remainingSec <= 120
-                            ? 'border-rose-300 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                            : 'border-stone-200 bg-stone-50 text-stone-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100'
-                        }`}
-                      >
-                        <Clock className="h-3.5 w-3.5" />
-                        {Math.floor(remainingSec / 60)}:{String(remainingSec % 60).padStart(2, '0')}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    {questions.map((q, i) => (
+            {modal === 'bank' && (
+              <div className="space-y-2.5">
+                {isStudent ? (
+                  <div className="space-y-3 text-xs text-slate-600 dark:text-slate-300">
+                    <p>
+                      Bank soal kunci jawaban hanya dapat diakses oleh guru. Pelajari ringkasan materi dan latihan tugas di LMS E-Learning untuk persiapan ujian.
+                    </p>
+                    {canOpenLms && onOpenLms && (
                       <button
                         type="button"
-                        key={q.id}
-                        aria-label={`Soal ${i + 1}`}
-                        aria-current={i === questionIndex ? 'step' : undefined}
-                        onClick={() => setQuestionIndex(i)}
-                        className={`touch-target rounded-lg border px-3 text-xs font-semibold tabular-nums transition ${
-                          i === questionIndex
-                            ? 'border-indigo-950 bg-indigo-950 text-white dark:border-indigo-500 dark:bg-indigo-600'
-                            : answers[q.id] !== undefined
-                              ? 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
-                              : 'border-stone-300 bg-white text-stone-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-                        }`}
+                        onClick={() => {
+                          setModal(null);
+                          onOpenLms();
+                        }}
+                        className="w-full rounded-xl bg-[#5B52EA] text-white py-2.5 text-xs font-bold cursor-pointer"
                       >
-                        {i + 1}
+                        Buka Materi di LMS E-Learning
                       </button>
-                    ))}
-                  </div>
-
-                  {questions.map(
-                    (q, qIdx) =>
-                      qIdx === questionIndex && (
-                        <div
-                          key={q.id}
-                          className="rounded-xl border border-stone-200 bg-stone-50/70 p-4 dark:border-slate-700 dark:bg-slate-800/50"
-                        >
-                          <div className="mb-3 flex items-start justify-between gap-2 text-sm font-bold text-stone-900 dark:text-white">
-                            <span>Soal No. {qIdx + 1}: {q.prompt}</span>
-                            <span className="shrink-0 rounded-md bg-stone-200/70 px-2 py-0.5 font-mono text-[11px] font-semibold text-stone-700 dark:bg-slate-700 dark:text-slate-200">
-                              Bobot {q.scoreWeight}
-                            </span>
-                          </div>
-                          <div className="space-y-2">
-                            {q.options.map((opt, optIdx) => {
-                              const isCorrectKey = !isStudent && q.correctOptionIndex === optIdx;
-                              return (
-                                <label
-                                  key={optIdx}
-                                  className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-2.5 rounded-xl border p-2.5 text-xs transition-colors ${
-                                    answers[q.id] === optIdx
-                                      ? 'border-indigo-500 bg-indigo-50 font-medium text-indigo-950 dark:border-indigo-400 dark:bg-indigo-950/60 dark:text-indigo-100'
-                                      : isCorrectKey
-                                        ? 'border-emerald-400 bg-emerald-50/70 text-emerald-950 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-100'
-                                        : 'border-stone-200 bg-white text-stone-700 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800'
-                                  }`}
-                                >
-                                  <span className="flex items-center gap-2.5">
-                                    <input
-                                      type="radio"
-                                      name={`question_${q.id}`}
-                                      checked={answers[q.id] === optIdx}
-                                      disabled={isStudent ? (submitting || remainingSec <= 0) : false}
-                                      onChange={() => void handleSaveAnswer(q.id, optIdx)}
-                                      className="text-indigo-600"
-                                    />
-                                    <span>{opt}</span>
-                                  </span>
-                                  {isCorrectKey && (
-                                    <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                      Kunci Jawaban
-                                    </span>
-                                  )}
-                                </label>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ),
-                  )}
-
-                  <div className="flex justify-between gap-2">
-                    <button
-                      type="button"
-                      className="rounded-xl border border-stone-300 px-4 py-2 text-xs font-semibold dark:border-slate-700"
-                      disabled={questionIndex === 0}
-                      onClick={() => setQuestionIndex(i => i - 1)}
-                    >
-                      Sebelumnya
-                    </button>
-                    <button
-                      type="button"
-                      className="rounded-xl border border-stone-300 px-4 py-2 text-xs font-semibold dark:border-slate-700"
-                      disabled={questionIndex >= questions.length - 1}
-                      onClick={() => setQuestionIndex(i => i + 1)}
-                    >
-                      Berikutnya
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 pt-3 dark:border-slate-800">
-                    <span className="text-xs text-stone-500 dark:text-slate-400 tabular-nums">
-                      Tersimpan {Object.keys(answers).length} dari {questions.length} butir
-                      {remainingSec === 0 ? ' · Waktu habis, kirim hasil' : ''}
-                    </span>
-                    {isStudent && (
-                      confirmSubmit ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-medium text-amber-800 dark:text-amber-300">
-                            Kirim jawaban final sekarang?
-                          </span>
-                          <button
-                            type="button"
-                            disabled={submitting}
-                            onClick={() => void handleSubmit(false)}
-                            className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700"
-                          >
-                            Ya, kirim sekarang
-                          </button>
-                          <button
-                            type="button"
-                            disabled={submitting}
-                            onClick={() => setConfirmSubmit(false)}
-                            className="rounded-xl border border-stone-300 px-3 py-2 text-xs font-medium dark:border-slate-700"
-                          >
-                            Batal
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={submitting}
-                          onClick={() => setConfirmSubmit(true)}
-                          className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-emerald-700"
-                        >
-                          Kirim Jawaban &amp; Selesai
-                        </button>
-                      )
                     )}
                   </div>
+                ) : loadingBank ? (
+                  <p className="text-xs text-slate-500 py-4 text-center">Memuat bank soal…</p>
+                ) : bankQuestions.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-4 text-center">Belum ada butir soal di bank soal.</p>
+                ) : (
+                  bankQuestions.map((q, idx) => (
+                    <div
+                      key={q.id}
+                      className="rounded-2xl bg-[#F7F6FE] dark:bg-slate-900 border border-indigo-100/80 dark:border-slate-700 p-3 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between text-[11px] text-slate-500">
+                        <span className="font-bold text-[#5B52EA] dark:text-indigo-300">
+                          #{idx + 1} · {q.subjectName}
+                        </span>
+                        <span className="tabular-nums">Bobot {q.scoreWeight}</span>
+                      </div>
+                      <div className="text-xs font-bold text-slate-900 dark:text-white">{q.prompt}</div>
+                      <div className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                        Kunci: {String.fromCharCode(65 + q.correctOptionIndex)}. {q.options[q.correctOptionIndex]}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {modal === 'results' && (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <select
+                    aria-label="Filter hasil berdasarkan ujian"
+                    value={resultsFilterExamId}
+                    onChange={e => setResultsFilterExamId(e.target.value)}
+                    className="flex-1 min-w-0 rounded-xl border border-indigo-100 dark:border-slate-700 bg-[#FAF9FF] dark:bg-slate-900 px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-white"
+                  >
+                    <option value="">Semua Paket Ujian</option>
+                    {exams.map(e => (
+                      <option key={e.id} value={e.id}>
+                        {e.title}
+                      </option>
+                    ))}
+                  </select>
+                  {isStaff && filteredResults.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={exportResultsCsv}
+                      className="inline-flex items-center gap-1 rounded-xl bg-[#5B52EA] text-white px-3 py-1.5 text-xs font-bold shrink-0 cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>CSV</span>
+                    </button>
+                  )}
                 </div>
-              )}
-            </div>
+
+                {loadingResults ? (
+                  <p className="text-xs text-slate-500 py-4 text-center">Memuat hasil ujian…</p>
+                ) : filteredResults.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-4 text-center">Belum ada peserta yang menyelesaikan ujian ini.</p>
+                ) : (
+                  <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {filteredResults.map(res => (
+                      <div key={res.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                        <div className="min-w-0">
+                          <div className="font-bold text-slate-900 dark:text-white truncate">{res.studentName}</div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {res.examTitle} · {res.classroomName}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="font-mono text-sm font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                            {res.autoScore}
+                          </div>
+                          <div className="text-[10.5px] text-slate-500">
+                            {res.isFinalized ? 'Selesai' : 'Berlangsung'}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {modal === 'settings' && (
+              <div className="space-y-3">
+                <div className="rounded-2xl bg-[#F7F6FE] dark:bg-slate-900 border border-indigo-100/80 dark:border-slate-700 p-3 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-extrabold text-slate-900 dark:text-white flex items-center gap-1.5">
+                      <ShieldCheck className="w-4 h-4 text-[#5B52EA]" />
+                      <span>Mode Fullscreen Fokus Otomatis</span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Aktifkan layar penuh secara otomatis saat ujian dimulai agar peserta lebih fokus.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={autoFullscreenPref}
+                    onClick={() => setAutoFullscreenPref(v => !v)}
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer ${
+                      autoFullscreenPref ? 'bg-[#5B52EA]' : 'bg-slate-300 dark:bg-slate-700'
+                    }`}
+                  >
+                    <span
+                      className={`block w-5 h-5 rounded-full bg-white shadow-xs transition-transform ${
+                        autoFullscreenPref ? 'translate-x-5' : 'translate-x-0'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {isStaff && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-extrabold text-slate-800 dark:text-slate-100">
+                      Status Aktif Paket Ujian
+                    </div>
+                    {exams.map(e => (
+                      <div
+                        key={e.id}
+                        className="rounded-xl border border-slate-100 dark:border-slate-800 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="font-semibold text-slate-800 dark:text-slate-100 truncate">{e.title}</span>
+                        <button
+                          type="button"
+                          disabled={togglingExamId === e.id}
+                          onClick={() => void handleToggleExamActive(e)}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-bold shrink-0 cursor-pointer ${
+                            e.isActive
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-slate-100 text-slate-600 border border-slate-200'
+                          }`}
+                        >
+                          {togglingExamId === e.id ? '…' : e.isActive ? 'Aktif' : 'Nonaktif'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {modal === 'create_exam' && isStaff && (
+              <form onSubmit={handleCreateExam} className="space-y-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+                    <span>Kelas</span>
+                    <select
+                      required
+                      value={newClassId}
+                      onChange={e => setNewClassId(e.target.value)}
+                      className="w-full rounded-xl border border-indigo-100 dark:border-slate-700 bg-[#FAF9FF] dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-800 dark:text-white"
+                    >
+                      {classrooms.map(c => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+                    <span>Mata Pelajaran</span>
+                    <select
+                      required
+                      value={newSubjectId}
+                      onChange={e => setNewSubjectId(e.target.value)}
+                      className="w-full rounded-xl border border-indigo-100 dark:border-slate-700 bg-[#FAF9FF] dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-800 dark:text-white"
+                    >
+                      {subjects.map(s => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <input
+                  type="text"
+                  required
+                  value={newTitle}
+                  onChange={e => setNewTitle(e.target.value)}
+                  placeholder="Judul paket ujian CBT..."
+                  className="w-full rounded-xl border border-indigo-100 dark:border-slate-700 bg-[#FAF9FF] dark:bg-slate-900 px-3 py-2 text-xs text-slate-800 dark:text-white"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+                    <span>Durasi (Menit)</span>
+                    <input
+                      type="number"
+                      min={5}
+                      max={180}
+                      value={newDuration}
+                      onChange={e => setNewDuration(e.target.value)}
+                      className="w-full rounded-xl border border-indigo-100 dark:border-slate-700 bg-[#FAF9FF] dark:bg-slate-900 px-2.5 py-2 text-xs text-slate-800 dark:text-white"
+                    />
+                  </label>
+                  <label className="text-xs font-semibold text-slate-600 dark:text-slate-300 space-y-1">
+                    <span>Token (Opsional)</span>
+                    <input
+                      type="text"
+                      value={newToken}
+                      onChange={e => setNewToken(e.target.value)}
+                      placeholder="Otomatis"
+                      className="w-full rounded-xl border border-indigo-100 dark:border-slate-700 bg-[#FAF9FF] dark:bg-slate-900 px-2.5 py-2 text-xs font-mono text-slate-800 dark:text-white"
+                    />
+                  </label>
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setModal(null)}
+                    className="rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingExam}
+                    className="rounded-xl bg-[#5B52EA] hover:bg-[#4B42D8] disabled:opacity-50 text-white px-4 py-2 text-xs font-bold cursor-pointer"
+                  >
+                    {creatingExam ? 'Menyimpan…' : 'Aktifkan Ujian'}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}

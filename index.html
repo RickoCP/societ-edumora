@@ -9,7 +9,7 @@
         var RealWebSocket = window.WebSocket;
         if (RealWebSocket) {
           var PatchedWebSocket = function (url, protocols) {
-            var isViteHmr = protocols === 'vite-hmr' || (typeof url === 'string' && (url.indexOf('token=') !== -1 || url.indexOf('24678') !== -1));
+            var isViteHmr = protocols === 'vite-hmr' || (Array.isArray(protocols) && protocols.indexOf('vite-hmr') !== -1) || (typeof url === 'string' && (url.indexOf('token=') !== -1 || url.indexOf('24678') !== -1));
             if (isViteHmr) {
               var listeners = {};
               var dummy = {
