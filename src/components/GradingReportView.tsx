@@ -852,11 +852,6 @@ export default function GradingReportView({
       { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
     ];
 
-    const switcherItems: Array<{ id: 'timetables' | 'attendance' | 'grading'; label: string; icon: React.ComponentType<{ className?: string }> }> = [];
-    if (canOpenTimetables) switcherItems.push({ id: 'timetables', label: 'Jadwal Pelajaran', icon: Calendar });
-    if (canOpenAttendance) switcherItems.push({ id: 'attendance', label: 'Presensi Digital', icon: CalendarCheck });
-    switcherItems.push({ id: 'grading', label: 'Rapor Digital', icon: FileText });
-
     const displayedAverage = teacherTab === 'beranda' ? classAverage ?? activeCard?.finalAverage : activeCard?.finalAverage;
     const displayedPredicate =
       teacherTab === 'beranda' && classAverage !== null
@@ -865,36 +860,7 @@ export default function GradingReportView({
 
     return (
       <div className="max-w-6xl mx-auto space-y-3.5 pb-6 font-sans">
-        {/* 1. TOP CONTEXTUAL SWITCHER: Jadwal Pelajaran | Presensi Digital | Rapor Digital */}
-        {switcherItems.length > 1 && onNavigate && (
-          <div
-            className="rounded-2xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 p-1 shadow-[0_4px_14px_-8px_rgba(79,70,229,0.12)] grid gap-1"
-            style={{ gridTemplateColumns: `repeat(${switcherItems.length}, minmax(0, 1fr))` }}
-          >
-            {switcherItems.map(item => {
-              const Icon = item.icon;
-              const isActive = item.id === 'grading';
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => !isActive && onNavigate(item.id)}
-                  className={`min-h-[40px] px-2 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap truncate ${
-                    isActive
-                      ? 'bg-gradient-to-r from-[#5B52EA] to-[#7467F2] text-white shadow-xs cursor-default'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-[#F5F4FD] dark:hover:bg-slate-800 cursor-pointer'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5 shrink-0 hidden sm:block" />
-                  <span className="truncate">{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* 2. PURPLE GRADIENT HERO BANNER */}
+        {/* 1. PURPLE GRADIENT HERO BANNER */}
         <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#5B52EA] via-[#6E63F0] to-[#8C7FF8] text-white px-4 py-4 sm:px-6 sm:py-5 shadow-[0_12px_28px_-14px_rgba(79,70,229,0.55)]">
           <div className="relative z-10 flex items-center justify-between gap-2">
             <div className="min-w-0 max-w-[65%] sm:max-w-[68%]">

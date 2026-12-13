@@ -31,13 +31,83 @@ export function scanMediaDemo(buffer:Buffer):boolean{
 }
 const config=()=>({bucket:process.env.EDUMORA_S3_BUCKET?.trim()||undefined,host:process.env.CLAMAV_HOST?.trim()||undefined,port:Number(process.env.CLAMAV_PORT||3310)});
 function s3(){return new S3Client({region:process.env.EDUMORA_S3_REGION||'us-east-1',endpoint:process.env.EDUMORA_S3_ENDPOINT||undefined,forcePathStyle:!!process.env.EDUMORA_S3_ENDPOINT,maxAttempts:2});}
+export type MediaCategory = 'KURIKULUM' | 'SOP' | 'REGULASI' | 'PANDUAN' | 'LAPORAN' | 'LAINNYA';
+export type MediaAccessScope = 'ALL_STAFF' | 'MANAGEMENT_ONLY' | 'PUBLIC_LINK';
+interface MediaMeta {category:MediaCategory;folder:string;accessScope:MediaAccessScope}
+const mediaMetaStore=new Map<string,MediaMeta>();
+const schoolFoldersStore=new Map<string,string[]>();
+const defaultFolders=['Dokumen Umum','Kurikulum & Akademik','SOP & Keselamatan','Publikasi & PPDB'];
+function inferCategory(name:string):MediaCategory{
+ const lower=name.toLowerCase();
+ if(lower.includes('kurikulum')||lower.includes('kalender')||lower.includes('silabus')||lower.includes('rpp'))return 'KURIKULUM';
+ if(lower.includes('sop')||lower.includes('evakuasi')||lower.includes('keselamatan')||lower.includes('prosedur'))return 'SOP';
+ if(lower.includes('regulasi')||lower.includes('sk_')||lower.includes('peraturan')||lower.includes('pdp'))return 'REGULASI';
+ if(lower.includes('pedoman')||lower.includes('panduan')||lower.includes('manual'))return 'PANDUAN';
+ if(lower.includes('laporan')||lower.includes('rekap')||lower.includes('rapbs')||lower.includes('audit'))return 'LAPORAN';
+ return 'LAINNYA';
+}
+function inferFolder(cat:MediaCategory):string{
+ if(cat==='KURIKULUM'||cat==='PANDUAN')return 'Kurikulum & Akademik';
+ if(cat==='SOP'||cat==='REGULASI')return 'SOP & Keselamatan';
+ return 'Dokumen Umum';
+}
+function metaKey(tenantId:string,schoolId:string,fileId:string){return tenantId+':'+schoolId+':'+fileId;}
+function folderKey(tenantId:string,schoolId:string){return tenantId+':'+schoolId;}
+function getFileMeta(f:MediaAsset):MediaMeta{
+ const existing=mediaMetaStore.get(metaKey(f.tenantId,f.schoolId,f.id));
+ if(existing)return existing;
+ const cat=inferCategory(f.name);
+ return {category:cat,folder:inferFolder(cat),accessScope:'ALL_STAFF'};
+}
+function getSchoolFolders(tenantId:string,schoolId:string):string[]{
+ const custom=schoolFoldersStore.get(folderKey(tenantId,schoolId))||[];
+ return Array.from(new Set([...defaultFolders,...custom]));
+}
 export function attachMediaRoutes(router:Router,requireAuth:RequestHandler){
- router.get('/schools/:schoolId/media',requireAuth,(req,res)=>{const a=(req as any).auth as AuthContext;const {bucket,host}=config();return res.json({data:{files:db.mediaAssets.filter(f=>f.tenantId===a.tenantId&&f.schoolId===req.params.schoolId).map(({objectKey,...row})=>row),usedBytes:db.mediaAssets.filter(f=>f.tenantId===a.tenantId).reduce((s,f)=>s+f.size,0),quotaBytes:quota[planFor(a.tenantId).code],storageAdapter:bucket&&host?'S3_CLAMAV':demoMode()?'DEMO_STORAGE':'NOT_CONFIGURED'}});});
+ router.get('/schools/:schoolId/media',requireAuth,(req,res)=>{
+  const a=(req as any).auth as AuthContext;const {bucket,host}=config();
+  const schoolFiles=db.mediaAssets.filter(f=>f.tenantId===a.tenantId&&f.schoolId===req.params.schoolId).map(({objectKey,...row})=>({...row,...getFileMeta({...row,objectKey})}));
+  return res.json({data:{files:schoolFiles,folders:getSchoolFolders(a.tenantId,req.params.schoolId),usedBytes:db.mediaAssets.filter(f=>f.tenantId===a.tenantId).reduce((s,f)=>s+f.size,0),quotaBytes:quota[planFor(a.tenantId).code],storageAdapter:bucket&&host?'S3_CLAMAV':demoMode()?'DEMO_STORAGE':'NOT_CONFIGURED'}});
+ });
+ router.post('/schools/:schoolId/media/folders',requireAuth,(req,res)=>{
+  const a=(req as any).auth as AuthContext;
+  const p=z.object({name:z.string().trim().min(2).max(60).regex(/^[^\x00-\x1f/\\]+$/)}).safeParse(req.body);
+  if(!p.success)return deny(res,400,'INVALID_FOLDER','Nama folder tidak valid.');
+  const key=folderKey(a.tenantId,req.params.schoolId);
+  const current=getSchoolFolders(a.tenantId,req.params.schoolId);
+  if(!current.includes(p.data.name)){
+   const existingCustom=schoolFoldersStore.get(key)||[];
+   schoolFoldersStore.set(key,[...existingCustom,p.data.name]);
+   db.addAuditLog({tenantId:a.tenantId,schoolId:req.params.schoolId,userId:a.user.id,userName:a.user.name,action:'MEDIA_FOLDER_CREATED',resource:'media',resourceId:p.data.name,details:{folder:p.data.name}});
+  }
+  return res.status(201).json({data:{folder:p.data.name,folders:getSchoolFolders(a.tenantId,req.params.schoolId)}});
+ });
+ router.patch('/schools/:schoolId/media/:id',requireAuth,(req,res)=>{
+  const a=(req as any).auth as AuthContext;
+  const row=db.mediaAssets.find(f=>f.id===req.params.id&&f.schoolId===req.params.schoolId&&f.tenantId===a.tenantId);
+  if(!row)return deny(res,404,'NOT_FOUND','File tidak ditemukan.');
+  const p=z.object({
+   category:z.enum(['KURIKULUM','SOP','REGULASI','PANDUAN','LAPORAN','LAINNYA']).optional(),
+   folder:z.string().trim().min(1).max(60).optional(),
+   accessScope:z.enum(['ALL_STAFF','MANAGEMENT_ONLY','PUBLIC_LINK']).optional(),
+  }).safeParse(req.body);
+  if(!p.success)return deny(res,400,'INVALID_INPUT','Metadata dokumen tidak valid.');
+  const cur=getFileMeta(row);
+  const next:MediaMeta={
+   category:p.data.category??cur.category,
+   folder:p.data.folder??cur.folder,
+   accessScope:p.data.accessScope??cur.accessScope,
+  };
+  mediaMetaStore.set(metaKey(a.tenantId,req.params.schoolId,row.id),next);
+  db.addAuditLog({tenantId:a.tenantId,schoolId:row.schoolId,userId:a.user.id,userName:a.user.name,action:'MEDIA_METADATA_UPDATED',resource:'media',resourceId:row.id,details:{category:next.category,folder:next.folder,accessScope:next.accessScope}});
+  const {objectKey:_,...clean}=row;
+  return res.json({data:{...clean,...next}});
+ });
  router.post('/schools/:schoolId/media',requireAuth,async(req,res)=>{
   const a=(req as any).auth as AuthContext;const {bucket,host,port}=config();
   const useDemoAdapter=!bucket&&!host&&demoMode();
   if(!useDemoAdapter&&(!bucket||!host))return deny(res,503,'MEDIA_NOT_CONFIGURED','Storage dan scanner belum dikonfigurasi.');
-  const p=z.object({name:z.string().min(1).max(120).regex(/^[^\x00-\x1f/\\]+$/),contentType:z.enum(['application/pdf','image/png','image/jpeg']),base64:z.string().max(Math.ceil(max/3)*4+4).regex(/^[A-Za-z0-9+/]+={0,2}$/)}).safeParse(req.body);
+  const p=z.object({name:z.string().min(1).max(120).regex(/^[^\x00-\x1f/\\]+$/),contentType:z.enum(['application/pdf','image/png','image/jpeg']),base64:z.string().max(Math.ceil(max/3)*4+4).regex(/^[A-Za-z0-9+/]+={0,2}$/),category:z.enum(['KURIKULUM','SOP','REGULASI','PANDUAN','LAPORAN','LAINNYA']).optional(),folder:z.string().trim().min(1).max(60).optional(),accessScope:z.enum(['ALL_STAFF','MANAGEMENT_ONLY','PUBLIC_LINK']).optional()}).safeParse(req.body);
   if(!p.success)return deny(res,400,'INVALID_FILE','File tidak valid.');const buffer=Buffer.from(p.data.base64,'base64');
   if(!buffer.length||buffer.length>max||!validMedia(buffer,p.data.contentType))return deny(res,400,'INVALID_FILE','Jenis atau ukuran file tidak valid.');
   const sha256=createHash('sha256').update(buffer).digest('hex');const existing=db.mediaAssets.find(f=>f.tenantId===a.tenantId&&f.schoolId===req.params.schoolId&&f.sha256===sha256);
@@ -55,6 +125,8 @@ export function attachMediaRoutes(router:Router,requireAuth:RequestHandler){
     try{await client.send(new PutObjectCommand({Bucket:bucket!,Key:objectKey,Body:buffer,ContentType:p.data.contentType,ServerSideEncryption:'AES256'}),{abortSignal:AbortSignal.timeout(10000)});}finally{client.destroy();}
    }
    const row={id:randomUUID(),tenantId:a.tenantId,schoolId:req.params.schoolId,objectKey,name:p.data.name,contentType:p.data.contentType,size:buffer.length,sha256,createdBy:a.user.id,createdAt:new Date().toISOString()};db.mediaAssets.push(row);
+   const cat=p.data.category??inferCategory(row.name);
+   mediaMetaStore.set(metaKey(a.tenantId,req.params.schoolId,row.id),{category:cat,folder:p.data.folder??inferFolder(cat),accessScope:p.data.accessScope??'ALL_STAFF'});
    return res.status(201).json({data:{id:row.id,name:row.name,size:row.size,storageAdapter:useDemoAdapter?'DEMO_STORAGE':'S3_CLAMAV'}});
   }catch{return deny(res,503,'MEDIA_UNAVAILABLE','Storage atau scanner tidak tersedia.');}
  });

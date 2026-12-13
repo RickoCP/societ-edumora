@@ -14,6 +14,9 @@ const AnalyticsPanel=lazy(()=>import('./components/AnalyticsPanel.tsx'));
 const AccreditationView=lazy(()=>import('./components/AccreditationView.tsx'));
 const AuditSecurityView=lazy(()=>import('./components/AuditSecurityView.tsx'));
 import type { AuditSecurityMeta } from './components/AuditSecurityView.tsx';
+const ModuleCatalogView=lazy(()=>import('./components/ModuleCatalogView.tsx'));
+const BudgetRapbsView=lazy(()=>import('./components/BudgetRapbsView.tsx'));
+const PpdbAdmissionsView=lazy(()=>import('./components/PpdbAdmissionsView.tsx'));
 const CbtWorkspace=lazy(()=>import('./features/cbt/CbtWorkspace.tsx'));
 import type { CbtExamPaperItem } from './features/cbt/CbtWorkspace.tsx';
 const StudentEditModal=lazy(()=>import('./components/AcademicCrudPanels.tsx').then(m=>({default:m.StudentEditModal})));
@@ -35,6 +38,8 @@ import type { AttendanceSessionData } from './components/AttendanceView.tsx';
 const LmsView=lazy(()=>import('./components/LmsView.tsx'));
 import type { LmsCourseModuleItem, LmsAssignmentItem } from './components/LmsView.tsx';
 const MediaPanel=lazy(()=>import('./components/MediaPanel.tsx'));
+const SchoolWebsiteBuilderView=lazy(()=>import('./components/SchoolWebsiteBuilderView.tsx'));
+import type { SchoolWebsiteData } from './components/SchoolWebsiteBuilderView.tsx';
 import {
   BusFront,
   Building2,
@@ -213,20 +218,7 @@ interface AnnouncementItem {
   isPinned: boolean;
 }
 
-interface SchoolWebsiteItem {
-  publicUrl?:string;
-  id: string;
-  domain: string;
-  theme: 'MODERN' | 'FORMAL' | 'MINIMALIST';
-  siteTitle: string;
-  heroTitle: string;
-  heroSubtitle: string;
-  aboutText: string;
-  contactPhone: string;
-  contactEmail: string;
-  publishedVersion: number;
-  isPublished: boolean;
-}
+type SchoolWebsiteItem = SchoolWebsiteData;
 
 interface PPDBApplicationItem {
   id: string;
@@ -468,15 +460,18 @@ export default function App() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isBottomSheetOpen, setIsBottomSheetOpen] = useState(false);
   useEffect(()=>{
-    if(!isBottomSheetOpen)return;
+    if(!isBottomSheetOpen||!token||saasOpen){
+      document.body.style.overflow='';
+      return;
+    }
     const prev=document.activeElement as HTMLElement|null;
     const dialog=()=>document.querySelector<HTMLElement>('[aria-label="Menu workspace"][role="dialog"]');
     const getFocusable=()=>Array.from(dialog()?.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')||[]).filter(el=>el.getClientRects().length>0);
     const timer=requestAnimationFrame(()=>getFocusable()[0]?.focus());
     const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){setIsBottomSheetOpen(false);return;}if(e.key==='Tab'){const items=getFocusable();if(!items.length)return;const first=items[0],last=items[items.length-1];if(e.shiftKey&&(document.activeElement===first||!dialog()?.contains(document.activeElement))){e.preventDefault();last.focus();}else if(!e.shiftKey&&(document.activeElement===last||!dialog()?.contains(document.activeElement))){e.preventDefault();first.focus();}}};
     document.addEventListener('keydown',key);const old=document.body.style.overflow;document.body.style.overflow='hidden';
-    return()=>{cancelAnimationFrame(timer);document.removeEventListener('keydown',key);document.body.style.overflow=old;prev?.focus();};
-  },[isBottomSheetOpen]);
+    return()=>{cancelAnimationFrame(timer);document.removeEventListener('keydown',key);document.body.style.overflow=old==='hidden'?'':old;prev?.focus();};
+  },[isBottomSheetOpen,token,saasOpen]);
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
   const [schoolDropdownOpen, setSchoolDropdownOpen] = useState(false);
   const [themeModalOpen, setThemeModalOpen] = useState(false);
@@ -532,7 +527,6 @@ export default function App() {
   const [exams, setExams] = useState<ExamPaperItem[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [schoolWebsite, setSchoolWebsite] = useState<SchoolWebsiteItem | null>(null);
-  const [ppdbClassroom,setPpdbClassroom]=useState(''),[ppdbGender,setPpdbGender]=useState('');
   const [ppdbApplications, setPpdbApplications] = useState<PPDBApplicationItem[]>([]);
 
   // Phase 5, 6, 7 Collections
@@ -587,7 +581,6 @@ export default function App() {
   });
   const [clashError, setClashError] = useState<string | null>(null);
   const [confirmDeleteSlotId, setConfirmDeleteSlotId] = useState<string | null>(null);
-  const [savingWebsite, setSavingWebsite] = useState(false);
 
   const [editingStudent, setEditingStudent] = useState<StudentItem | null>(null);
   const [enrollingStudent, setEnrollingStudent] = useState(false);
@@ -1229,33 +1222,6 @@ export default function App() {
     }
   };
 
-  const updatePPDBStatus=async(appId:string,status:string)=>{
-    if(!activeContext?.schoolId)return;const r=await fetch(`/api/v1/schools/${activeContext.schoolId}/admissions/applications/${appId}/status`,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({status})});if(r.ok)loadSchoolData(token,activeContext.schoolId);else notify('Gagal memperbarui status','error');
-  };
-  // Action: PPDB conversion after acceptance
-  const handleConvertPPDBToStudent = async (appId: string) => {
-    if (!token || !activeContext?.schoolId||!ppdbClassroom||!ppdbGender) {notify('Pilih kelas dan jenis kelamin','error');return;}
-
-    try {
-      const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/admissions/applications/${appId}/enroll`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ classroomId: ppdbClassroom,gender:ppdbGender }),
-      });
-      const data = await res.json();
-      if (res.ok) {
-        notify(`Calon siswa berhasil dikonversi ke buku induk SIS dengan NIS ${data.data.student.nis}!`);
-        loadSchoolData(token, activeContext.schoolId);
-      } else {
-        notify(data.error?.message || 'Gagal mengonversi calon siswa', 'error');
-      }
-    } catch {
-      notify('Gagal memproses admisi', 'error');
-    }
-  };
 
   useEffect(()=>{
     const id=recordTarget;
@@ -1304,7 +1270,7 @@ export default function App() {
       if(activeContext?.tenantId===tenantId&&activeContext?.role===role)setPlanModules(planModules);
     }catch(err){notify(err instanceof Error?err.message:'Gagal berpindah','error');}finally{setLoading(false);}
   };
-  const logout=async(skipOfflinePrompt=false)=>{if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}if(offlineAttendance.length&&!skipOfflinePrompt){setPendingOfflineAction({message:vaultReady?'Keluar dari sesi? Arsip presensi terenkripsi tetap tersimpan aman.':'Presensi belum tersinkron. Keluar dan buang antrean sementara?',run:async()=>{await logout(true);}});return;}await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum keluar.','error');return;}vault.current=null;setVaultReady(false);setOfflineAttendance([]);schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);setPlanModules(null);history.replaceState(null,'',window.location.pathname);updateCurrentTab('overview');loadSchoolData('',null);}};
+  const logout=async(skipOfflinePrompt=false)=>{if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}if(offlineAttendance.length&&!skipOfflinePrompt){setPendingOfflineAction({message:vaultReady?'Keluar dari sesi? Arsip presensi terenkripsi tetap tersimpan aman.':'Presensi belum tersinkron. Keluar dan buang antrean sementara?',run:async()=>{await logout(true);}});return;}await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum keluar.','error');return;}vault.current=null;setVaultReady(false);setOfflineAttendance([]);schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setIsBottomSheetOpen(false);setRoleDropdownOpen(false);setSchoolDropdownOpen(false);setThemeModalOpen(false);document.body.style.overflow='';setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);setPlanModules(null);history.replaceState(null,'',window.location.pathname);updateCurrentTab('overview');loadSchoolData('',null);window.scrollTo(0,0);}};
   if(!token)return <ErrorBoundary title="Halaman masuk Edumora"><Suspense fallback={<p className="p-4">Memuat Edumora…</p>}><TenantLogin onLogin={loginDefaultUser} onSso={completeLogin} demo={demo}/></Suspense></ErrorBoundary>;
   if(saasOpen&&activeContext)return <ErrorBoundary title="Workspace & Langganan"><Suspense fallback={<p className="p-4">Memuat workspace…</p>}><SaaSPanel key={activeContext.tenantId+':'+activeContext.role} token={token} role={activeContext?.role||''} onClose={()=>setSaasOpen(false)} onLogout={()=>void logout()}/></Suspense></ErrorBoundary>;
   return (
@@ -1374,7 +1340,6 @@ export default function App() {
         const groupItems=(label:string)=>schoolGroups.find(g=>g.label===label)?.tabs.flatMap(t=>allowedNavItems.filter(i=>i.id===t))||[];
         const finalMobileItems=mobileTabs(currentRole,allowedNavItems.map(i=>i.id)).flatMap(t=>allowedNavItems.filter(i=>i.id===t));
         const filteredSheetItems=allowedNavItems.filter(i=>!sheetSearch.trim()||[i.label,i.badge,i.category,groupFor(i.id)?.label].join(' ').toLowerCase().includes(sheetSearch.toLowerCase()));
-        const activeItems=groupItems(groupFor(currentTab)?.label||'');
         const title=allowedNavItems.find(i=>i.id===currentTab)?.label||'Workspace';
         return (
           <>
@@ -1585,7 +1550,7 @@ export default function App() {
 
             {/* 2. TOP NAVBAR (DESKTOP & MOBILE) */}
             {(() => {
-              const isModernPurpleRole = currentRole === 'PARENT_GUARDIAN' || currentRole === 'STUDENT' || teachers.includes(currentRole) || ['PICKUP_OFFICER','SHUTTLE_DRIVER','SHUTTLE_ASSISTANT','CANTEEN_OPERATOR','LIBRARIAN'].includes(currentRole) || currentTab === 'overview' || currentTab === 'analytics' || currentTab === 'accreditation' || currentTab === 'audit' || currentTab === 'students' || currentTab === 'canteen_wallet' || currentTab === 'library' || (currentTab === 'portals' && !consumers.includes(currentRole));
+              const isModernPurpleRole = currentRole === 'PARENT_GUARDIAN' || currentRole === 'STUDENT' || teachers.includes(currentRole) || ['PICKUP_OFFICER','SHUTTLE_DRIVER','SHUTTLE_ASSISTANT','CANTEEN_OPERATOR','LIBRARIAN'].includes(currentRole) || currentTab === 'overview' || currentTab === 'analytics' || currentTab === 'accreditation' || currentTab === 'audit' || currentTab === 'modules' || currentTab === 'budget' || currentTab === 'facilities' || currentTab === 'ppdb' || currentTab === 'counseling_safety' || currentTab === 'hr_payroll' || currentTab === 'knowledge' || currentTab === 'website' || currentTab === 'media' || currentTab === 'students' || currentTab === 'canteen_wallet' || currentTab === 'library' || (currentTab === 'portals' && !consumers.includes(currentRole));
               return (
             <header
               className={`sticky top-0 z-30 backdrop-blur-md px-4 lg:px-8 py-2.5 lg:py-3 flex items-center justify-between transition-all duration-300 ${
@@ -1757,7 +1722,6 @@ export default function App() {
             </header>
               );
             })()}
-            {activeItems.length>1&&!['events','announcements','attendance','lms','cbt','grading','timetables','transport_move','students','portals'].includes(currentTab)&&<div className={`workspace-tabs sticky top-[57px] z-20 bg-white dark:bg-slate-900 border-b px-4 py-2 ${isSidebarCollapsed?'lg:pl-24':'lg:pl-72'}`} aria-label={groupFor(currentTab)?.label}><div className="flex flex-wrap gap-2 items-center">{activeItems.map(i=><button key={i.id} aria-current={currentTab===i.id?'page':undefined} onClick={()=>setCurrentTab(i.id)} className={`px-3 py-2 rounded-md text-sm ${currentTab===i.id?'bg-indigo-950 text-white dark:bg-indigo-600':'text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'}`}>{i.label}</button>)}</div></div>}
             {/* 3. FIXED MOBILE BOTTOM NAVIGATION BAR (< lg) */}
             <nav aria-label="Navigasi utama" className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/98 dark:bg-[#141c28]/98 backdrop-blur-md border-t border-slate-100 dark:border-slate-800 px-2 pt-1.5 pb-[max(8px,env(safe-area-inset-bottom))] flex items-center justify-around gap-1 shadow-[0_-6px_24px_-10px_rgba(79,70,229,0.14)]">
               {finalMobileItems.map(item => {
@@ -1866,12 +1830,12 @@ export default function App() {
                   isDarkMode={isDarkMode}
                   onToggleDarkMode={toggleDarkMode}
                   onOpenThemeModal={() => setThemeModalOpen(true)}
-                  onOpenAccountSettings={() => setSaasOpen(true)}
+                  onOpenAccountSettings={() => { setIsBottomSheetOpen(false); setSaasOpen(true); }}
                   onSyncData={() => {
                     if (token && activeContext?.schoolId) void loadSchoolData(token, activeContext.schoolId);
                   }}
                   syncingData={loading}
-                  onLogout={() => void logout()}
+                  onLogout={() => { setIsBottomSheetOpen(false); void logout(); }}
                   onClose={() => setIsBottomSheetOpen(false)}
                   currentTab={currentTab}
                   onSelectTab={(t, record) => setCurrentTab(t, record)}
@@ -1924,12 +1888,20 @@ export default function App() {
           currentTab === 'library' ||
           currentTab === 'analytics' ||
           currentTab === 'accreditation' ||
-          currentTab === 'audit'
+          currentTab === 'audit' ||
+          currentTab === 'modules' ||
+          currentTab === 'budget' ||
+          currentTab === 'facilities' ||
+          currentTab === 'ppdb' ||
+          currentTab === 'counseling_safety' ||
+          currentTab === 'hr_payroll' ||
+          currentTab === 'knowledge' ||
+          currentTab === 'website' ||
+          currentTab === 'media'
             ? 'bg-[#F4F6FD] dark:bg-[#0b0f17]'
             : ''
         } ${isSidebarCollapsed ? 'lg:pl-24' : 'lg:pl-72'}`}
       >
-        {currentTab!=='portals'&&currentTab!=='overview'&&currentTab!=='analytics'&&currentTab!=='accreditation'&&currentTab!=='audit'&&currentTab!=='attendance'&&currentTab!=='lms'&&currentTab!=='cbt'&&currentTab!=='grading'&&currentTab!=='timetables'&&entitled('portals')&&!consumers.includes(activeContext?.role||'')&&planModules?.includes('M29')&&<div className="flex justify-end mb-2"><button className="text-xs border rounded-lg px-3 py-2" onClick={()=>{sessionStorage.setItem('edumora.ai.context',ALL_NAV_ITEMS.find(i=>i.id===currentTab)?.label||currentTab);setCurrentTab('portals');}}>Tanya Edumora AI tentang halaman ini</button></div>}
         {dataErrors.length>0&&<div role="alert" className="mb-3 rounded-lg border border-amber-300 p-3 text-sm">Sebagian data tidak dapat dimuat: {dataErrors.join(", ")}. <button className="underline" onClick={()=>loadSchoolData(token,activeContext?.schoolId||null)}>Coba lagi</button></div>}
         <Suspense fallback={<p role="status" className="p-4 text-sm">Memuat halaman…</p>}>{planModules===null||loading ? (
           <div className="py-20 text-center">
@@ -2083,301 +2055,60 @@ export default function App() {
                 notify={notify}
               />
             )}
-            {/* VIEW: PPDB ADMISI & KONVERSI (M15) */}
-            {entitled(currentTab) && currentTab === 'ppdb' && (
-              <div className="space-y-6">
-                <div>
-                  <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                    PPDB &amp; Admisi Siswa Baru
-                  </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Alur seleksi calon siswa baru dan konversi langsung ke buku induk SIS tanpa input ulang.
-                  </p>
-                </div>
-
-                <form className="bg-white rounded-lg p-3 border grid sm:grid-cols-2 gap-2" onSubmit={async e=>{e.preventDefault();if(!activeContext?.schoolId)return;const f=Object.fromEntries(new FormData(e.currentTarget));const r=await fetch(`/api/v1/schools/${activeContext.schoolId}/admissions/periods`,{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({...f,quota:Number(f.quota),isOpen:true})});notify(r.ok?'Periode PPDB dibuka':'Gagal membuka periode',r.ok?'success':'error');}}><h2 className="font-semibold sm:col-span-2">Buka periode PPDB</h2><input name="title" required placeholder="Nama periode" className="border p-2 rounded"/><input name="academicYear" required placeholder="2026/2027" className="border p-2 rounded"/><label>Mulai<input name="startDate" type="date" required className="border p-2 rounded block w-full"/></label><label>Selesai<input name="endDate" type="date" required className="border p-2 rounded block w-full"/></label><input name="quota" type="number" min="1" required placeholder="Kuota" className="border p-2 rounded"/><button className="bg-indigo-700 text-white rounded p-2">Buka pendaftaran</button></form>
-                <div className="flex flex-wrap gap-2"><label>Kelas konversi<select value={ppdbClassroom} onChange={e=>setPpdbClassroom(e.target.value)} className="border p-2 rounded"><option value="">Pilih kelas</option>{classroomOptions.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Jenis kelamin calon siswa<select value={ppdbGender} onChange={e=>setPpdbGender(e.target.value)} className="border p-2 rounded"><option value="">Pilih</option><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></label></div>
-                <div className="bg-white rounded-lg border border-slate-200 overflow-hidden shadow-xs">
-                  <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
-                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                      Daftar Calon Siswa Terdaftar
-                    </h2>
-                    <span className="text-xs font-mono text-slate-500">{ppdbApplications.length} Pendaftar</span>
-                  </div>
-
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold uppercase tracking-wider text-[11px]">
-                        <th className="py-3 px-4">No. Registrasi</th>
-                        <th className="py-3 px-4">Calon Siswa</th>
-                        <th className="py-3 px-4">NISN</th>
-                        <th className="py-3 px-4">Nama Wali</th>
-                        <th className="py-3 px-4">Kontak</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4 text-right">Tindakan</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {ppdbApplications.map(app => (
-                        <tr key={app.id} data-record-id={app.id} className="hover:bg-slate-50 transition-colors">
-                          <td className="py-3 px-4 font-mono font-medium text-slate-800">{app.registrationNumber}</td>
-                          <td className="py-3 px-4 font-bold text-slate-900">{app.candidateName}</td>
-                          <td className="py-3 px-4 font-mono text-slate-500">{app.candidateNisn}</td>
-                          <td className="py-3 px-4 text-slate-700">{app.guardianName}</td>
-                          <td className="py-3 px-4 font-mono text-slate-500">{app.guardianPhone}</td>
-                          <td className="py-3 px-4">
-                            <span className="text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded text-[11px] font-semibold border border-indigo-200">
-                              {app.status}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-right">
-                            {app.status === 'ACCEPTED' ? (
-                              <button
-                                onClick={() => handleConvertPPDBToStudent(app.id)}
-                                className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-semibold shadow-xs transition-colors"
-                              >
-                                Konversi ke SIS
-                              </button>
-                            ) : app.status==='ENROLLED'? (
-                              <span className="text-[11px] text-emerald-600 font-medium">Siswa Aktif</span>
-                            ) : ( <div className="flex gap-1 justify-end">{app.status==='SUBMITTED'&&<button className="border rounded p-1" onClick={()=>updatePPDBStatus(app.id,'VERIFIED')}>Verifikasi</button>}{app.status==='VERIFIED'&&<button className="border rounded p-1" onClick={()=>updatePPDBStatus(app.id,'ACCEPTED')}>Terima</button>}{app.status!=='REJECTED'&&<button className="border rounded p-1" onClick={()=>updatePPDBStatus(app.id,'REJECTED')}>Tolak</button>}</div>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+            {/* VIEW: PPDB ADMISI & KONVERSI */}
+            {entitled(currentTab) && currentTab === 'ppdb' && activeContext?.schoolId && (
+              <PpdbAdmissionsView
+                token={token}
+                schoolId={activeContext.schoolId}
+                schoolName={activeContext.schoolName || undefined}
+                schoolLevel={schoolOptions.find(s => s.id === activeContext.schoolId)?.level}
+                schoolDomain={schoolWebsite?.domain || undefined}
+                applications={ppdbApplications}
+                classrooms={classroomOptions}
+                canOpenStudents={Boolean(entitled('students'))}
+                canUseAI={Boolean(entitled('portals') && planModules?.includes('M29'))}
+                notify={notify}
+                onRefresh={() => {
+                  if (token && activeContext?.schoolId) return loadSchoolData(token, activeContext.schoolId);
+                }}
+                onNavigate={t => setCurrentTab(t)}
+                onOpenAI={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
+              />
             )}
 
-            {/* VIEW: WEBSITE BUILDER & CMS (M24) */}
-            {entitled(currentTab) && currentTab === 'website' && (
-              <div className="space-y-6">
-                <div>
-                  <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                    School Website Builder &amp; CMS
-                  </h1>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    Website publik independen per sekolah melalui URL Edumora. Domain kustom membutuhkan konfigurasi DNS/TLS.
-                  </p>
-                </div>
-
-                {(() => {
-                  const ws: SchoolWebsiteItem = schoolWebsite || {
-                    id: '',
-                    domain: '',
-                    theme: 'MODERN',
-                    siteTitle: `${activeContext?.schoolName || 'Sekolah'} — Website Resmi`,
-                    heroTitle: '',
-                    heroSubtitle: '',
-                    aboutText: '',
-                    contactPhone: '',
-                    contactEmail: '',
-                    publishedVersion: 1,
-                    isPublished: false,
-                  };
-                  const updateWs = (patch: Partial<SchoolWebsiteItem>) => setSchoolWebsite({ ...ws, ...patch });
-                  return (
-                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                  {/* Left: CMS Editor Settings */}
-                  <div className="bg-white p-5 rounded-lg border border-slate-200 shadow-xs space-y-4">
-                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                      Konfigurasi Website Sekolah
-                    </h2>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">URL Website Sekolah</label>
-                      <input
-                        type="text"
-                        disabled
-                        value={ws.publicUrl || ''}
-                        className="w-full text-xs p-2.5 bg-slate-100 border border-slate-200 rounded-lg font-mono text-slate-600"
-                      />{ws.isPublished&&ws.publicUrl&&<a className="text-xs text-indigo-700 underline" href={ws.publicUrl} target="_blank" rel="noreferrer">Buka website publik</a>}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Tema Tampilan</label>
-                        <select
-                          value={ws.theme}
-                          onChange={e => updateWs({ theme: e.target.value as SchoolWebsiteItem['theme'] })}
-                          className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                        >
-                          <option value="MODERN">Modern</option>
-                          <option value="FORMAL">Formal Akademik</option>
-                          <option value="MINIMALIST">Minimalis</option>
-                        </select>
-                      </div>
-                      <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 pt-5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={ws.isPublished}
-                          onChange={e => updateWs({ isPublished: e.target.checked })}
-                          className="rounded border-slate-300 text-indigo-600"
-                        />
-                        Publikasikan
-                      </label>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Judul Website</label>
-                      <input
-                        type="text"
-                        value={ws.siteTitle}
-                        onChange={e => updateWs({ siteTitle: e.target.value })}
-                        className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Hero Headline</label>
-                      <input
-                        type="text"
-                        value={ws.heroTitle}
-                        onChange={e => updateWs({ heroTitle: e.target.value })}
-                        className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Hero Subtitle</label>
-                      <textarea
-                        rows={2}
-                        value={ws.heroSubtitle}
-                        onChange={e => updateWs({ heroSubtitle: e.target.value })}
-                        className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Tentang Sekolah</label>
-                      <textarea
-                        rows={3}
-                        value={ws.aboutText}
-                        onChange={e => updateWs({ aboutText: e.target.value })}
-                        className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Telepon</label>
-                        <input
-                          type="text"
-                          value={ws.contactPhone || ''}
-                          onChange={e => updateWs({ contactPhone: e.target.value })}
-                          className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">Email</label>
-                        <input
-                          type="email"
-                          value={ws.contactEmail || ''}
-                          onChange={e => updateWs({ contactEmail: e.target.value })}
-                          className="w-full text-xs p-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none"
-                        />
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={savingWebsite}
-                      onClick={async () => {
-                        if (!token || !activeContext?.schoolId || savingWebsite) return;
-                        setSavingWebsite(true);
-                        try {
-                          const res = await fetch(`/api/v1/schools/${activeContext.schoolId}/website`, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-                            body: JSON.stringify({
-                              theme: ws.theme,
-                              siteTitle: ws.siteTitle,
-                              heroTitle: ws.heroTitle,
-                              heroSubtitle: ws.heroSubtitle,
-                              aboutText: ws.aboutText,
-                              isPublished: ws.isPublished,
-                              contactPhone: ws.contactPhone,
-                              contactEmail: ws.contactEmail,
-                            }),
-                          });
-                          const j = await res.json().catch(() => ({}));
-                          if (res.ok) {
-                            if (j.data) setSchoolWebsite(j.data);
-                            notify('Konfigurasi website berhasil disimpan!');
-                            loadSchoolData(token, activeContext.schoolId);
-                          } else {
-                            notify(j.error?.message || 'Gagal menyimpan konfigurasi website', 'error');
-                          }
-                        } catch {
-                          notify('Koneksi ke server gagal', 'error');
-                        } finally {
-                          setSavingWebsite(false);
-                        }
-                      }}
-                      className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-xs transition-colors"
-                    >
-                      {savingWebsite ? 'Menyimpan…' : 'Simpan & Terapkan Website'}
-                    </button>
-                  </div>
-
-                  {/* Right: Live Responsive Preview Frame */}
-                  <div className="lg:col-span-2 bg-white rounded-lg border border-slate-200 overflow-hidden shadow-xs">
-                    <div className="px-4 py-3 bg-slate-100 border-b border-slate-200 flex items-center justify-between text-xs text-slate-600">
-                      <div className="flex items-center gap-2">
-                        <Globe className="w-3.5 h-3.5 text-slate-500" />
-                        <span className="font-mono">{ws.domain || ws.publicUrl || 'Belum ada domain kustom'}</span>
-                      </div>
-                      <span className={`font-semibold px-2 py-0.5 rounded border text-[10px] ${
-                        ws.isPublished
-                          ? 'text-emerald-700 bg-emerald-50 border-emerald-200'
-                          : 'text-amber-700 bg-amber-50 border-amber-200'
-                      }`}>
-                        {ws.isPublished ? 'TERPUBLIKASI' : 'DRAF (BELUM PUBLIK)'}
-                      </span>
-                    </div>
-
-                    <div className="p-8 space-y-6">
-                      <div className="space-y-2 border-b border-slate-100 pb-6">
-                        <div className="text-[11px] font-bold text-indigo-600 uppercase tracking-wider font-mono">
-                          {activeContext?.schoolName}
-                        </div>
-                        <h2 className="text-2xl font-bold tracking-tight text-slate-900">
-                          {ws.heroTitle || ws.siteTitle}
-                        </h2>
-                        <p className="text-xs text-slate-600 max-w-xl">
-                          {ws.heroSubtitle}
-                        </p>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                        <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
-                          <div className="text-xl font-bold font-mono text-indigo-700 tabular-nums">{metrics?.activeStudents ?? students.length}</div>
-                          <div className="text-xs text-slate-600 mt-0.5">Siswa Aktif Terdaftar</div>
-                        </div>
-                        <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
-                          <div className="text-xl font-bold font-mono text-emerald-700 tabular-nums">{ws.theme}</div>
-                          <div className="text-xs text-slate-600 mt-0.5">Tema Publik Aktif</div>
-                        </div>
-                        <div className="p-4 bg-slate-50 rounded-lg border border-slate-200">
-                          <div className="text-xl font-bold font-mono text-slate-800 tabular-nums">v{ws.publishedVersion}</div>
-                          <div className="text-xs text-slate-600 mt-0.5">Versi Publikasi</div>
-                        </div>
-                      </div>
-
-                      <div className="p-5 bg-indigo-50/50 rounded-lg border border-indigo-100 space-y-2">
-                        <h3 className="text-xs font-bold uppercase tracking-wider text-indigo-900">Profil &amp; Visi Pendidikan</h3>
-                        <p className="text-xs text-slate-700 leading-relaxed">
-                          {ws.aboutText}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                  );
-                })()}
-              </div>
+            {/* VIEW: WEBSITE SEKOLAH BUILDER & CMS */}
+            {entitled(currentTab) && currentTab === 'website' && activeContext?.schoolId && (
+              <SchoolWebsiteBuilderView
+                token={token}
+                schoolId={activeContext.schoolId}
+                schoolName={activeContext.schoolName || 'Sekolah'}
+                role={activeContext.role}
+                website={schoolWebsite}
+                activeStudentsCount={metrics?.activeStudents ?? students.length}
+                announcementsCount={announcements.length}
+                canAccessAnalytics={Boolean(entitled('analytics'))}
+                canAccessAccreditation={Boolean(entitled('accreditation'))}
+                canAccessMedia={Boolean(entitled('media'))}
+                canAccessAnnouncements={Boolean(entitled('announcements'))}
+                canAccessAudit={Boolean(entitled('audit'))}
+                canUseAI={Boolean(entitled('portals') && !consumers.includes(activeContext?.role || '') && planModules?.includes('M29'))}
+                onUpdateWebsite={next => setSchoolWebsite(next)}
+                onReloadSchool={() => {
+                  if (token && activeContext?.schoolId) {
+                    return loadSchoolData(token, activeContext.schoolId);
+                  }
+                }}
+                onNavigate={tab => setCurrentTab(tab)}
+                onOpenAI={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
+                onOpenDomainSettings={() => setSaasOpen(true)}
+                notify={notify}
+              />
             )}
 
             {/* VIEW: BUKU INDUK SISWA */}
@@ -2534,70 +2265,22 @@ export default function App() {
               />
             )}
 
-            {/* VIEW: 50 MODUL MASTER SCOPE REGISTRY */}
+            {/* VIEW: KATALOG MODUL EDUMORA */}
             {entitled(currentTab) && currentTab === 'modules' && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h1 className="text-xl font-bold tracking-tight text-slate-900">
-                      Master Feature Registry (Seluruh 50 Modul)
-                    </h1>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Ruang lingkup penuh arsitektur Edumora sesuai kontrak spesifikasi master PRD.
-                    </p>
-                  </div>
-
-                  <select
-                    value={selectedPhaseFilter}
-                    onChange={e => setSelectedPhaseFilter(e.target.value === 'ALL' ? 'ALL' : Number(e.target.value))}
-                    className="text-xs bg-white border border-slate-200 rounded px-2.5 py-1.5 focus:outline-none"
-                  >
-                    <option value="ALL">Semua Fase (Fase 1 - 8)</option>
-                    <option value="1">Fase 1: SaaS &amp; Identity</option>
-                    <option value="2">Fase 2: Core School ERP</option>
-                    <option value="3">Fase 3: Learning &amp; Engagement</option>
-                    <option value="4">Fase 4: Website CMS &amp; PPDB</option>
-                    <option value="5">Fase 5: Operations &amp; Logistics</option>
-                    <option value="6">Fase 6: Safety &amp; Quality</option>
-                    <option value="7">Fase 7: AI &amp; Integrations</option>
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {modules
-                    .filter(m => selectedPhaseFilter === 'ALL' || m.phase === selectedPhaseFilter)
-                    .map(mod => (
-                      <div key={mod.code} className="bg-white p-4 rounded-lg border border-slate-200 shadow-xs flex flex-col justify-between">
-                        <div>
-                          <div className="flex items-center justify-between">
-                            <span className="font-mono font-bold text-xs text-indigo-600">{mod.code}</span>
-                            <span className="text-[10px] uppercase font-semibold tracking-wider text-slate-400">
-                              Fase {mod.phase}
-                            </span>
-                          </div>
-                          <div className="text-xs font-bold text-slate-900 mt-1">{mod.name}</div>
-                          <div className="text-[11px] text-slate-400 font-medium">{mod.category}</div>
-                          <p className="text-xs text-slate-600 mt-2 line-clamp-2">{mod.description}</p>
-                        </div>
-
-                        <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                          <span className="text-slate-500">
-                            {mod.dependencies.length > 0 ? `Dep: ${mod.dependencies.join(', ')}` : 'Root'}
-                          </span>
-                          <span
-                            className={`font-semibold ${
-                              mod.status === 'VERIFIED' || mod.status === 'ACTIVE'
-                                ? 'text-emerald-700'
-                                : 'text-amber-700'
-                            }`}
-                          >
-                            {mod.status === 'VERIFIED' ? 'Terverifikasi' : mod.status === 'ACTIVE' ? 'Aktif' : mod.status || 'Fondasi'}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                </div>
-              </div>
+              <ModuleCatalogView
+                token={token}
+                schoolName={activeContext?.schoolName || undefined}
+                modules={modules}
+                planModules={planModules || []}
+                canUseAI={Boolean(entitled('portals') && planModules?.includes('M29'))}
+                canAccessTab={t => entitled(t)}
+                onNavigateTab={t => setCurrentTab(t)}
+                onOpenWorkspaceSettings={() => setSaasOpen(true)}
+                onOpenAI={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
+              />
             )}
 
             {/* VIEW: AUDIT & KEAMANAN */}
@@ -2640,18 +2323,26 @@ export default function App() {
               />
             )}
 
-            {/* VIEW: HR & PAYROLL (M16) */}
+            {/* VIEW: HR & PAYROLL */}
             {entitled(currentTab) && currentTab === 'hr_payroll' && (
               <HRPayrollView
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
+                schoolName={activeContext?.schoolName || undefined}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
+                canUseAI={Boolean(entitled('portals') && !consumers.includes(activeContext?.role || '') && planModules?.includes('M29'))}
                 notify={notify}
                 employees={employees}
                 staffAttendances={staffAttendances}
                 leaveRequests={leaveRequests}
                 payrollSlips={payrollSlips}
-                onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
+                onRefresh={() => {
+                  if (token && activeContext?.schoolId) return loadSchoolData(token, activeContext.schoolId);
+                }}
+                onOpenAI={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
               />
             )}
 
@@ -2670,12 +2361,17 @@ export default function App() {
               />
             )}
 
-            {/* VIEW: COUNSELING, SAFETY & HEALTH (M19, M27, M35, M36, M37) */}
+            {/* VIEW: COUNSELING, SAFETY & HEALTH */}
             {entitled(currentTab) && currentTab === 'counseling_safety' && (
-              <CounselingSafetyView planModules={planModules||[]} key={activeContext?.schoolId}
+              <CounselingSafetyView
+                planModules={planModules || []}
+                key={activeContext?.schoolId}
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
+                schoolName={activeContext?.schoolName || undefined}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
+                students={students.map(s => ({ id: s.id, fullName: s.fullName, classroomName: s.classroomName }))}
+                canUseAI={Boolean(entitled('portals') && !consumers.includes(activeContext?.role || '') && planModules?.includes('M29'))}
                 notify={notify}
                 counselingCases={counselingCases}
                 behaviorRecords={behaviorRecords}
@@ -2684,17 +2380,41 @@ export default function App() {
                 inclusivePlans={inclusivePlans}
                 healthProfiles={healthProfiles}
                 clinicVisits={clinicVisits}
-                onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
+                onRefresh={() => {
+                  if (token && activeContext?.schoolId) return loadSchoolData(token, activeContext.schoolId);
+                }}
+                onOpenAI={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
               />
             )}
 
-            {entitled(currentTab)&&currentTab==='media'&&activeContext?.schoolId&&<MediaPanel token={token} schoolId={activeContext.schoolId}/>}
+            {entitled(currentTab) && currentTab === 'media' && activeContext?.schoolId && (
+              <MediaPanel
+                key={token + ':' + activeContext.schoolId}
+                token={token}
+                schoolId={activeContext.schoolId}
+                schoolName={activeContext.schoolName || undefined}
+                canOpenWebsite={Boolean(entitled('website'))}
+                canUseAI={Boolean(entitled('portals') && !consumers.includes(activeContext?.role || '') && planModules?.includes('M29'))}
+                notify={notify}
+                onNavigate={tab => setCurrentTab(tab)}
+                onOpenAI={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
+              />
+            )}
             {entitled(currentTab)&&currentTab==='transport_move'&&activeContext?.schoolId&&<MoveWorkspace key={token+':'+activeContext.schoolId+':'+activeContext.role} token={token} schoolId={activeContext.schoolId} tenantId={activeContext.tenantId} userId={user?.id} role={activeContext.role} onNotify={notify}/>}
-            {/* VIEW: FACILITIES, LOGISTICS & BUDGET */}
-            {entitled(currentTab) && ['facilities','budget'].includes(currentTab) && (
-              <FacilitiesBudgetView key={currentTab} section={currentTab==='budget'?'budget':undefined} planModules={planModules||[]}
+            {/* VIEW: FACILITIES & LOGISTICS */}
+            {entitled(currentTab) && currentTab === 'facilities' && (
+              <FacilitiesBudgetView
+                key={activeContext?.schoolId || currentTab}
+                planModules={planModules||[]}
                 token={token}
                 schoolId={activeContext?.schoolId || ''}
+                schoolName={activeContext?.schoolName || undefined}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
                 notify={notify}
                 facilities={facilities}
@@ -2703,7 +2423,40 @@ export default function App() {
                 documents={documents}
                 budgetPlans={budgetPlans}
                 accreditationStandards={accreditationStandards}
-                onRefresh={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
+                canOpenCanteen={Boolean(entitled('canteen_wallet'))}
+                canOpenLibrary={Boolean(entitled('library'))}
+                canOpenMove={Boolean(entitled('transport_move'))}
+                canUseAI={Boolean(entitled('portals') && planModules?.includes('M29'))}
+                onRefresh={() => {
+                  if (token && activeContext) return loadSchoolData(token, activeContext.schoolId);
+                }}
+                onNavigate={t => setCurrentTab(t)}
+                onOpenAI={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
+              />
+            )}
+            {/* VIEW: ANGGARAN RAPBS */}
+            {entitled(currentTab) && currentTab === 'budget' && activeContext?.schoolId && (
+              <BudgetRapbsView
+                key={activeContext.schoolId}
+                token={token}
+                schoolId={activeContext.schoolId}
+                schoolName={activeContext.schoolName || undefined}
+                userRole={activeContext.role || 'SCHOOL_PRINCIPAL'}
+                budgetPlans={budgetPlans}
+                canOpenFinance={Boolean(entitled('finance'))}
+                canUseAI={Boolean(entitled('portals') && planModules?.includes('M29'))}
+                notify={notify}
+                onRefresh={() => {
+                  if (token && activeContext) return loadSchoolData(token, activeContext.schoolId);
+                }}
+                onNavigate={t => setCurrentTab(t)}
+                onOpenAI={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
               />
             )}
             {entitled(currentTab) && currentTab === 'accreditation' && activeContext?.schoolId && (
@@ -2729,7 +2482,22 @@ export default function App() {
               />
             )}
 
-            {entitled(currentTab)&&currentTab==='knowledge'&&activeContext?.schoolId&&<KnowledgePanel key={token+':'+activeContext.schoolId} token={token} schoolId={activeContext.schoolId}/>}
+            {entitled(currentTab) && currentTab === 'knowledge' && activeContext?.schoolId && (
+              <KnowledgePanel
+                key={token + ':' + activeContext.schoolId}
+                token={token}
+                schoolId={activeContext.schoolId}
+                schoolName={activeContext.schoolName || undefined}
+                canOpenPortals={Boolean(entitled('portals'))}
+                canUseAI={Boolean(entitled('portals') && !consumers.includes(activeContext?.role || '') && planModules?.includes('M29'))}
+                notify={notify}
+                onNavigate={t => setCurrentTab(t)}
+                onOpenAI={ctx => {
+                  sessionStorage.setItem('edumora.ai.context', ctx);
+                  setCurrentTab('portals');
+                }}
+              />
+            )}
             {currentTab==='analytics'&&activeContext?.schoolId&&(
               <AnalyticsPanel
                 key={activeContext.schoolId}
@@ -2773,6 +2541,51 @@ export default function App() {
                 onRefreshParent={() => token && activeContext && loadSchoolData(token, activeContext.schoolId)}
               />
             )}
+            {/* SHARED BOTTOM CONTEXTUAL EDUMORA AI BANNER (FOR PAGES WITHOUT AN EMBEDDED AI CARD) */}
+            {!['portals','overview','students','analytics','accreditation','audit','modules','budget','facilities','ppdb','counseling_safety','hr_payroll','knowledge','website','media','attendance','lms','cbt','grading','timetables'].includes(currentTab) &&
+              entitled('portals') &&
+              !consumers.includes(activeContext?.role || '') &&
+              planModules?.includes('M29') && (() => {
+                const pageLabel = ALL_NAV_ITEMS.find(i => i.id === currentTab)?.label || currentTab;
+                return (
+                  <section
+                    aria-label="Asisten Edumora AI"
+                    className="mt-6 max-w-6xl mx-auto relative overflow-hidden rounded-2xl bg-gradient-to-r from-[#5B3DF5] via-[#6D41F7] to-[#7C3AED] px-4 py-4 sm:px-5 sm:py-4.5 text-white shadow-md shadow-indigo-500/20"
+                  >
+                    <div
+                      className="pointer-events-none absolute -right-8 -bottom-10 h-36 w-36 rounded-full bg-white/10 blur-2xl"
+                      aria-hidden="true"
+                    />
+                    <div className="relative flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-11 h-11 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/25 flex items-center justify-center shrink-0">
+                          <Sparkles className="w-5 h-5 text-amber-200" />
+                        </div>
+                        <div className="min-w-0">
+                          <h2 className="text-sm sm:text-base font-bold text-white leading-tight">
+                            Edumora AI
+                          </h2>
+                          <p className="text-xs text-indigo-100 leading-snug mt-0.5">
+                            Butuh ringkasan, analisis cepat, atau rekomendasi terkait {pageLabel}?
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sessionStorage.setItem('edumora.ai.context', pageLabel);
+                          setCurrentTab('portals');
+                        }}
+                        className="w-full sm:w-auto min-h-[42px] px-4 py-2.5 rounded-full bg-white hover:bg-indigo-50 text-[#5B3DF5] text-xs sm:text-sm font-bold shadow-sm inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[0.99] cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span>Tanya Edumora AI</span>
+                        <ChevronRight className="w-4 h-4 shrink-0" />
+                      </button>
+                    </div>
+                  </section>
+                );
+              })()}
           </>
         )}
       </Suspense></main>

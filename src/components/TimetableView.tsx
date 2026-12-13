@@ -1041,47 +1041,9 @@ export default function TimetableView({
     return (firstDay + 6) % 7;
   }, [monthDates]);
 
-  const showTopSegmentSwitcher = Boolean(onNavigate && (canOpenAttendance || canOpenGrading));
-
   return (
     <div className="mx-auto max-w-6xl space-y-3.5 font-sans">
-      {/* 1. Top 3-Segment Switcher (Jadwal Pelajaran | Presensi Digital | Rapor Digital) */}
-      {showTopSegmentSwitcher && (
-        <div className="flex items-center rounded-2xl border border-indigo-100/90 dark:border-slate-800 bg-white dark:bg-[#141c28] p-1 shadow-[0_6px_20px_-14px_rgba(79,70,229,0.28)]">
-          <button
-            type="button"
-            className="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#5B52EA] to-[#7D66F6] px-2 sm:px-2.5 py-2 text-[11.5px] sm:text-xs font-bold text-white shadow-xs cursor-pointer"
-          >
-            <Calendar className="w-3.5 h-3.5 shrink-0" />
-            <span className="sm:hidden">Jadwal</span>
-            <span className="hidden sm:inline truncate">Jadwal Pelajaran</span>
-          </button>
-          {canOpenAttendance && (
-            <button
-              type="button"
-              onClick={() => onNavigate?.('attendance')}
-              className="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl px-2 sm:px-2.5 py-2 text-[11.5px] sm:text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-indigo-50/70 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
-            >
-              <CalendarCheck2 className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
-              <span className="sm:hidden">Presensi</span>
-              <span className="hidden sm:inline truncate">Presensi Digital</span>
-            </button>
-          )}
-          {canOpenGrading && (
-            <button
-              type="button"
-              onClick={() => onNavigate?.('grading')}
-              className="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl px-2 sm:px-2.5 py-2 text-[11.5px] sm:text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-indigo-50/70 dark:hover:bg-slate-800/70 transition-colors cursor-pointer"
-            >
-              <FileText className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-slate-400" />
-              <span className="sm:hidden">Rapor</span>
-              <span className="hidden sm:inline truncate">Rapor Digital</span>
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* 2. Purple Hero Banner — Unified Compact Header on Mobile */}
+      {/* 1. Purple Hero Banner — Unified Compact Header on Mobile */}
       <section className="relative overflow-hidden rounded-[22px] bg-gradient-to-br from-[#5B21B6] via-[#6D28D9] to-[#7C3AED] px-3.5 py-3.5 sm:px-6 sm:py-5 text-white shadow-[0_14px_30px_-14px_rgba(91,33,182,0.55)]">
         <div className="pointer-events-none absolute -top-10 right-16 h-32 w-32 rounded-full bg-white/10 blur-2xl" />
         <div className="pointer-events-none absolute -bottom-10 left-8 h-24 w-24 rounded-full bg-violet-300/20 blur-xl" />

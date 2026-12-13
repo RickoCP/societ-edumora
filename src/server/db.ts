@@ -363,6 +363,23 @@ export interface BroadcastOutboxItem {
 }
 
 // M24: School Website Builder & CMS
+export interface SchoolWebsitePage {
+  id: string;
+  title: string;
+  slug: string;
+  summary: string;
+  sectionType: 'HOME' | 'PROFILE' | 'INFO' | 'GALLERY' | 'ADMISSIONS' | 'CONTACT' | 'CUSTOM';
+  isVisible: boolean;
+  updatedAt: string;
+}
+
+export interface SchoolWebsiteIntegrations {
+  ppdb: boolean;
+  announcements: boolean;
+  statistics: boolean;
+  events: boolean;
+}
+
 export interface SchoolWebsite {
   id: string;
   tenantId: string;
@@ -375,6 +392,10 @@ export interface SchoolWebsite {
   aboutText: string;
   contactPhone: string;
   contactEmail: string;
+  seoDescription?: string;
+  navItems?: string[];
+  integrations?: SchoolWebsiteIntegrations;
+  pages?: SchoolWebsitePage[];
   publishedVersion: number;
   isPublished: boolean;
   updatedAt: string;

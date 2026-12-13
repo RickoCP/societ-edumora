@@ -532,27 +532,7 @@ export default function CbtWorkspace({
 
   return (
     <div className="max-w-6xl mx-auto space-y-3.5 pb-4 font-sans">
-      {/* 1. TOP SEGMENTED SWITCHER: LMS E-LEARNING | UJIAN ONLINE CBT */}
-      {canOpenLms && onOpenLms && (
-        <div className="rounded-2xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 p-1 shadow-[0_4px_14px_-8px_rgba(79,70,229,0.12)] grid grid-cols-2 gap-1">
-          <button
-            type="button"
-            onClick={onOpenLms}
-            className="min-h-[42px] rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-[#F5F4FD] dark:hover:bg-slate-800 transition-colors cursor-pointer"
-          >
-            LMS E-Learning
-          </button>
-          <button
-            type="button"
-            aria-current="page"
-            className="min-h-[42px] rounded-xl bg-gradient-to-r from-[#5B52EA] to-[#7467F2] text-white text-xs font-bold shadow-xs cursor-default"
-          >
-            Ujian Online CBT
-          </button>
-        </div>
-      )}
-
-      {/* 2. PURPLE HERO BANNER */}
+      {/* 1. PURPLE HERO BANNER */}
       <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#5B52EA] via-[#6E63F0] to-[#8C7FF8] text-white px-4 py-4 sm:px-6 sm:py-5 shadow-[0_12px_28px_-14px_rgba(79,70,229,0.55)]">
         <div className="relative z-10 flex items-center justify-between gap-2">
           <div className="min-w-0 max-w-[62%] sm:max-w-[65%]">

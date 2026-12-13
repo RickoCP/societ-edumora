@@ -2457,6 +2457,64 @@ apiRouter.post('/schools/:schoolId/broadcasts/send', requireAuth, (req: Request,
 // 14. SCHOOL WEBSITE BUILDER & CMS (M24)
 // -------------------------------------------------------------
 
+const defaultWebsitePages = (schoolName: string, updatedAt: string) => ([
+  { id: 'pg_home', title: 'Beranda Utama', slug: 'beranda', summary: `Halaman depan resmi ${schoolName} dengan sorotan keunggulan dan informasi penting.`, sectionType: 'HOME' as const, isVisible: true, updatedAt },
+  { id: 'pg_profile', title: 'Profil & Visi Misi', slug: 'profil-sekolah', summary: 'Sejarah sekolah, visi misi pendidikan, struktur pimpinan, dan akreditasi.', sectionType: 'PROFILE' as const, isVisible: true, updatedAt },
+  { id: 'pg_info', title: 'Informasi & Pengumuman', slug: 'informasi', summary: 'Berita terbaru sekolah, agenda akademik, dan edaran resmi untuk wali murid.', sectionType: 'INFO' as const, isVisible: true, updatedAt },
+  { id: 'pg_ppdb', title: 'Pendaftaran Siswa Baru (PPDB)', slug: 'ppdb', summary: 'Informasi alur pendaftaran, jadwal seleksi, dan formulir PPDB online.', sectionType: 'ADMISSIONS' as const, isVisible: true, updatedAt },
+  { id: 'pg_gallery', title: 'Galeri & Fasilitas', slug: 'galeri', summary: 'Dokumentasi kegiatan siswa, prestasi sekolah, dan ruang belajar modern.', sectionType: 'GALLERY' as const, isVisible: true, updatedAt },
+  { id: 'pg_contact', title: 'Kontak & Lokasi', slug: 'kontak', summary: 'Alamat sekolah, nomor telepon resmi, email layanan, dan jam operasional.', sectionType: 'CONTACT' as const, isVisible: true, updatedAt },
+]);
+
+const buildWebsitePayload = (site: (typeof db.schoolWebsites)[number], tenantId: string, schoolId: string, schoolName: string) => {
+  const tenant = db.tenants.find(t => t.id === tenantId);
+  const publicUrl = '/api/v1/public/sites/' + encodeURIComponent(tenant?.slug || '') + '/' + encodeURIComponent(schoolId);
+  const pages = site.pages && site.pages.length > 0 ? site.pages : defaultWebsitePages(schoolName, site.updatedAt);
+  const navItems = site.navItems && site.navItems.length > 0 ? site.navItems : ['Beranda', 'Profil', 'Informasi', 'Galeri', 'Kontak'];
+  const integrations = site.integrations || { ppdb: true, announcements: true, statistics: true, events: true };
+  const today = new Date().toISOString().slice(0, 10);
+
+  const announcementsCount = db.announcements.filter(a => a.schoolId === schoolId && a.tenantId === tenantId).length;
+  const eventsCount = db.schoolEvents.filter(e => e.schoolId === schoolId && e.tenantId === tenantId).length;
+  const studentsCount = db.students.filter(s => s.schoolId === schoolId && s.tenantId === tenantId && s.status === 'ACTIVE').length;
+  const openAdmissionPeriods = db.admissionPeriods.filter(p => p.schoolId === schoolId && p.tenantId === tenantId && p.isOpen && p.startDate <= today && p.endDate >= today).length;
+
+  const websiteAuditActions = new Set([
+    'WEBSITE_CONFIG_UPDATED',
+    'WEBSITE_PAGE_CREATED',
+    'WEBSITE_PAGE_DELETED',
+    'ANNOUNCEMENT_CREATED',
+    'EVENT_CREATED',
+    'DOMAIN_CLAIM_DELETED',
+  ]);
+  const relevantLogs = db.auditLogs
+    .filter(l => l.tenantId === tenantId && (l.schoolId === schoolId || !l.schoolId) && (websiteAuditActions.has(l.action) || l.resource === 'school_website' || l.resource === 'announcement'))
+    .slice(0, 8)
+    .map(l => ({
+      id: l.id,
+      action: l.action,
+      actor: l.userName,
+      timestamp: l.createdAt,
+      details: l.details || {},
+    }));
+
+  return {
+    ...site,
+    seoDescription: site.seoDescription ?? site.heroSubtitle,
+    navItems,
+    integrations,
+    pages,
+    publicUrl,
+    summary: {
+      announcementsCount,
+      eventsCount,
+      studentsCount,
+      openAdmissionPeriods,
+      recentActivities: relevantLogs,
+    },
+  };
+};
+
 apiRouter.get('/schools/:schoolId/website', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
   const { schoolId } = req.params;
@@ -2483,20 +2541,48 @@ apiRouter.get('/schools/:schoolId/website', requireAuth, (req: Request, res: Res
     };
   }
 
-  return res.json({ data: {...site,publicUrl:'/api/v1/public/sites/'+encodeURIComponent(db.tenants.find(t=>t.id===auth.tenantId)!.slug)+'/'+encodeURIComponent(schoolId)} });
+  return res.json({ data: buildWebsitePayload(site, auth.tenantId, schoolId, school.name) });
+});
+
+const websitePageSchema = z.object({
+  id: z.string().min(1).max(80),
+  title: z.string().trim().min(2).max(120),
+  slug: z.string().trim().min(1).max(80),
+  summary: z.string().trim().max(500),
+  sectionType: z.enum(['HOME', 'PROFILE', 'INFO', 'GALLERY', 'ADMISSIONS', 'CONTACT', 'CUSTOM']),
+  isVisible: z.boolean(),
+  updatedAt: z.string().max(64),
 });
 
 apiRouter.post('/schools/:schoolId/website', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
   const { schoolId } = req.params;
-  const parsed=z.object({theme:z.enum(['MODERN','FORMAL','MINIMALIST']).optional(),siteTitle:z.string().max(120).optional(),heroTitle:z.string().max(200).optional(),heroSubtitle:z.string().max(500).optional(),aboutText:z.string().max(10000).optional(),isPublished:z.boolean().optional(),contactPhone:z.string().max(24).optional(),contactEmail:z.union([z.literal(''),z.string().email()]).optional()}).safeParse(req.body);
-  if(!parsed.success)return deny(res,400,'INVALID_INPUT','Konfigurasi website tidak valid.');
-  const {theme,siteTitle,heroTitle,heroSubtitle,aboutText,isPublished,contactPhone,contactEmail}=parsed.data;
+  const parsed = z.object({
+    theme: z.enum(['MODERN', 'FORMAL', 'MINIMALIST']).optional(),
+    siteTitle: z.string().max(120).optional(),
+    heroTitle: z.string().max(200).optional(),
+    heroSubtitle: z.string().max(500).optional(),
+    aboutText: z.string().max(10000).optional(),
+    isPublished: z.boolean().optional(),
+    contactPhone: z.string().max(24).optional(),
+    contactEmail: z.union([z.literal(''), z.string().email()]).optional(),
+    seoDescription: z.string().max(320).optional(),
+    navItems: z.array(z.string().trim().min(1).max(40)).max(8).optional(),
+    integrations: z.object({
+      ppdb: z.boolean(),
+      announcements: z.boolean(),
+      statistics: z.boolean(),
+      events: z.boolean(),
+    }).optional(),
+    pages: z.array(websitePageSchema).max(30).optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return deny(res, 400, 'INVALID_INPUT', 'Konfigurasi website tidak valid.');
+  const { theme, siteTitle, heroTitle, heroSubtitle, aboutText, isPublished, contactPhone, contactEmail, seoDescription, navItems, integrations, pages } = parsed.data;
 
   const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
   if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
 
-  let site = db.schoolWebsites.find(w => w.schoolId === schoolId);
+  let site = db.schoolWebsites.find(w => w.schoolId === schoolId && w.tenantId === auth.tenantId);
   if (!site) {
     site = {
       id: `web_${crypto.randomUUID()}`,
@@ -2508,8 +2594,12 @@ apiRouter.post('/schools/:schoolId/website', requireAuth, (req: Request, res: Re
       heroTitle: heroTitle || 'Pendidikan Bermutu',
       heroSubtitle: heroSubtitle || '',
       aboutText: aboutText || '',
-      contactPhone: school.phone,
+      contactPhone: contactPhone ?? school.phone,
       contactEmail: contactEmail || '',
+      seoDescription: seoDescription ?? heroSubtitle ?? '',
+      navItems,
+      integrations,
+      pages,
       publishedVersion: 1,
       isPublished: Boolean(isPublished),
       updatedAt: new Date().toISOString(),
@@ -2519,10 +2609,14 @@ apiRouter.post('/schools/:schoolId/website', requireAuth, (req: Request, res: Re
     site.theme = theme || site.theme;
     site.siteTitle = siteTitle || site.siteTitle;
     site.heroTitle = heroTitle || site.heroTitle;
-    site.heroSubtitle = heroSubtitle || site.heroSubtitle;
-    site.aboutText = aboutText || site.aboutText;
-    if(contactEmail!==undefined)site.contactEmail=contactEmail;
-    if(contactPhone!==undefined)site.contactPhone=contactPhone;
+    site.heroSubtitle = heroSubtitle ?? site.heroSubtitle;
+    site.aboutText = aboutText ?? site.aboutText;
+    if (contactEmail !== undefined) site.contactEmail = contactEmail;
+    if (contactPhone !== undefined) site.contactPhone = contactPhone;
+    if (seoDescription !== undefined) site.seoDescription = seoDescription;
+    if (navItems !== undefined) site.navItems = navItems;
+    if (integrations !== undefined) site.integrations = integrations;
+    if (pages !== undefined) site.pages = pages;
     site.isPublished = isPublished !== undefined ? Boolean(isPublished) : site.isPublished;
     site.publishedVersion += 1;
     site.updatedAt = new Date().toISOString();
@@ -2539,7 +2633,107 @@ apiRouter.post('/schools/:schoolId/website', requireAuth, (req: Request, res: Re
     details: { version: site.publishedVersion, theme: site.theme },
   });
 
-  return res.json({ data: {...site,publicUrl:'/api/v1/public/sites/'+encodeURIComponent(db.tenants.find(t=>t.id===auth.tenantId)!.slug)+'/'+encodeURIComponent(schoolId)} });
+  return res.json({ data: buildWebsitePayload(site, auth.tenantId, schoolId, school.name) });
+});
+
+apiRouter.post('/schools/:schoolId/website/pages', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
+  if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
+
+  const parsed = z.object({
+    title: z.string().trim().min(2).max(120),
+    slug: z.string().trim().min(1).max(80).optional(),
+    summary: z.string().trim().max(500).default(''),
+    sectionType: z.enum(['HOME', 'PROFILE', 'INFO', 'GALLERY', 'ADMISSIONS', 'CONTACT', 'CUSTOM']).default('CUSTOM'),
+    isVisible: z.boolean().default(true),
+  }).safeParse(req.body);
+  if (!parsed.success) return deny(res, 400, 'INVALID_INPUT', 'Data halaman website tidak valid.');
+
+  const nowIso = new Date().toISOString();
+  let site = db.schoolWebsites.find(w => w.schoolId === schoolId && w.tenantId === auth.tenantId);
+  if (!site) {
+    site = {
+      id: `web_${crypto.randomUUID()}`,
+      tenantId: auth.tenantId,
+      schoolId,
+      domain: '',
+      theme: 'MODERN',
+      siteTitle: `${school.name} — Website Resmi`,
+      heroTitle: `Membina Karakter & Kecerdasan di ${school.name}`,
+      heroSubtitle: 'Selamat datang di website resmi sekolah kami.',
+      aboutText: `${school.name} menyelenggarakan pendidikan unggul dengan kurikulum holistik.`,
+      contactPhone: school.phone,
+      contactEmail: '',
+      publishedVersion: 1,
+      isPublished: false,
+      updatedAt: nowIso,
+    };
+    db.schoolWebsites.push(site);
+  }
+  const existingPages = site.pages && site.pages.length > 0 ? [...site.pages] : defaultWebsitePages(school.name, site.updatedAt);
+  const normalizedSlug = (parsed.data.slug || parsed.data.title)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || `halaman-${existingPages.length + 1}`;
+
+  const newPage = {
+    id: `pg_${crypto.randomUUID().slice(0, 8)}`,
+    title: parsed.data.title,
+    slug: normalizedSlug,
+    summary: parsed.data.summary,
+    sectionType: parsed.data.sectionType,
+    isVisible: parsed.data.isVisible,
+    updatedAt: nowIso,
+  };
+  site.pages = [...existingPages, newPage];
+  site.publishedVersion += 1;
+  site.updatedAt = nowIso;
+
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'WEBSITE_PAGE_CREATED',
+    resource: 'school_website',
+    resourceId: newPage.id,
+    details: { title: newPage.title, slug: newPage.slug },
+  });
+
+  return res.status(201).json({ data: buildWebsitePayload(site, auth.tenantId, schoolId, school.name) });
+});
+
+apiRouter.delete('/schools/:schoolId/website/pages/:pageId', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, pageId } = req.params;
+  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
+  if (!school) return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
+
+  const site = db.schoolWebsites.find(w => w.schoolId === schoolId && w.tenantId === auth.tenantId);
+  if (!site) return deny(res, 404, 'NOT_FOUND', 'Website tidak ditemukan.');
+
+  const currentPages = site.pages && site.pages.length > 0 ? [...site.pages] : defaultWebsitePages(school.name, site.updatedAt);
+  const removed = currentPages.find(p => p.id === pageId);
+  if (!removed) return deny(res, 404, 'NOT_FOUND', 'Halaman tidak ditemukan.');
+
+  site.pages = currentPages.filter(p => p.id !== pageId);
+  site.publishedVersion += 1;
+  site.updatedAt = new Date().toISOString();
+
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'WEBSITE_PAGE_DELETED',
+    resource: 'school_website',
+    resourceId: pageId,
+    details: { title: removed.title },
+  });
+
+  return res.json({ data: buildWebsitePayload(site, auth.tenantId, schoolId, school.name) });
 });
 
 // -------------------------------------------------------------
@@ -3110,6 +3304,50 @@ apiRouter.get('/schools/:schoolId/hr/attendances',requireAuth,async(req,res,next
  try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'staffAttendances',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
+apiRouter.post('/schools/:schoolId/hr/attendances', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  if (!['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'].includes(auth.role)) {
+    return deny(res, 403, 'FORBIDDEN', 'Pencatatan presensi staf khusus pimpinan atau admin sekolah.');
+  }
+  const timeRegex = /^([01]\d|2[0-3]):[0-5]\d$/;
+  const parsed = z.object({
+    employeeId: z.string().trim().min(1).max(120),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    checkInTime: z.string().regex(timeRegex),
+    checkOutTime: z.string().regex(timeRegex).optional().or(z.literal('')),
+    status: z.enum(['PRESENT', 'LATE', 'EXCUSED', 'ABSENT']).default('PRESENT'),
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    return deny(res, 400, 'INVALID_ATTENDANCE', 'Pegawai, tanggal (YYYY-MM-DD), jam masuk (HH:MM), dan status presensi wajib valid.');
+  }
+  if (!db.employees.some(e => e.id === parsed.data.employeeId && e.schoolId === schoolId && e.tenantId === auth.tenantId)) {
+    return deny(res, 400, 'INVALID_REFERENCE', 'Pegawai tidak ditemukan pada sekolah ini.');
+  }
+  const record = {
+    id: `satt_${crypto.randomUUID()}`,
+    tenantId: auth.tenantId,
+    schoolId,
+    employeeId: parsed.data.employeeId,
+    date: parsed.data.date,
+    checkInTime: parsed.data.checkInTime,
+    ...(parsed.data.checkOutTime ? { checkOutTime: parsed.data.checkOutTime } : {}),
+    status: parsed.data.status,
+  };
+  db.staffAttendances.unshift(record);
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'STAFF_ATTENDANCE_RECORDED',
+    resource: 'staff_attendance',
+    resourceId: record.id,
+    details: { employeeId: record.employeeId, date: record.date, status: record.status },
+  });
+  return res.status(201).json({ data: record });
+});
+
 apiRouter.get('/schools/:schoolId/hr/leave-requests',requireAuth,async(req,res,next)=>{
  try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'leaveRequests',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
@@ -3163,6 +3401,80 @@ apiRouter.post('/schools/:schoolId/hr/leave-requests/:id/approve', requireAuth, 
 
 apiRouter.get('/schools/:schoolId/hr/payroll',requireAuth,async(req,res,next)=>{
  try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'payrollSlips',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
+});
+
+apiRouter.post('/schools/:schoolId/hr/payroll/generate', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  if (!['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'FINANCE_STAFF'].includes(auth.role)) {
+    return deny(res, 403, 'FORBIDDEN', 'Penerbitan slip gaji khusus pimpinan, admin, atau keuangan sekolah.');
+  }
+  const parsed = z.object({
+    periodMonth: z.string().regex(/^\d{4}-\d{2}$/),
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    return deny(res, 400, 'INVALID_PERIOD', 'Periode bulan penggajian harus berformat YYYY-MM.');
+  }
+  const emps = db.employees.filter(e => e.schoolId === schoolId && e.tenantId === auth.tenantId);
+  const created = [];
+  for (const emp of emps) {
+    const exists = db.payrollSlips.some(
+      s => s.schoolId === schoolId && s.tenantId === auth.tenantId && s.employeeId === emp.id && s.periodMonth === parsed.data.periodMonth
+    );
+    if (exists) continue;
+    const baseSalary = emp.baseSalary || 4500000;
+    const allowances = Math.round(baseSalary * 0.18);
+    const deductions = Math.round(baseSalary * 0.04);
+    const slip = {
+      id: `pay_${parsed.data.periodMonth.replace('-', '')}_${crypto.randomUUID().slice(0, 8)}`,
+      tenantId: auth.tenantId,
+      schoolId,
+      employeeId: emp.id,
+      periodMonth: parsed.data.periodMonth,
+      baseSalary,
+      allowances,
+      deductions,
+      netSalary: baseSalary + allowances - deductions,
+      status: 'DRAFT' as const,
+    };
+    db.payrollSlips.unshift(slip);
+    created.push(slip);
+  }
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'PAYROLL_BATCH_GENERATED',
+    resource: 'payroll_slip',
+    resourceId: parsed.data.periodMonth,
+    details: { periodMonth: parsed.data.periodMonth, createdCount: created.length },
+  });
+  return res.status(201).json({ data: { periodMonth: parsed.data.periodMonth, createdCount: created.length, slips: created } });
+});
+
+apiRouter.post('/schools/:schoolId/hr/payroll/:id/pay', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  if (!['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'FINANCE_STAFF'].includes(auth.role)) {
+    return deny(res, 403, 'FORBIDDEN', 'Pembayaran slip gaji khusus pimpinan, admin, atau keuangan sekolah.');
+  }
+  const slip = db.payrollSlips.find(s => s.id === id && s.schoolId === schoolId && s.tenantId === auth.tenantId);
+  if (!slip) return deny(res, 404, 'NOT_FOUND', 'Slip gaji tidak ditemukan.');
+  if (slip.status === 'PAID') return res.json({ data: slip });
+  slip.status = 'PAID';
+  slip.paidAt = new Date().toISOString();
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'PAYROLL_SLIP_PAID',
+    resource: 'payroll_slip',
+    resourceId: slip.id,
+    details: { employeeId: slip.employeeId, netSalary: slip.netSalary, periodMonth: slip.periodMonth },
+  });
+  return res.json({ data: slip });
 });
 
 // M17: Library Management
@@ -3358,6 +3670,88 @@ apiRouter.get('/schools/:schoolId/counseling/cases', requireAuth, (req: Request,
   return res.json({ data: enriched });
 });
 
+apiRouter.post('/schools/:schoolId/counseling/cases', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  const canAccess = checkPermission(auth.role, 'counseling', 'read', { tenantId: auth.tenantId, schoolId: auth.schoolId, targetSchoolId: schoolId });
+  if (!canAccess) {
+    return deny(res, 403, 'CONFIDENTIAL_ACCESS_DENIED', 'Pembuatan kasus BK hanya dapat dilakukan oleh Konselor Sekolah atau Pimpinan Sekolah.');
+  }
+  const parsed = z.object({
+    studentId: z.string().trim().min(1).max(120),
+    caseTitle: z.string().trim().min(3).max(200),
+    confidentialNotes: z.string().trim().min(5).max(3000),
+    confidentialityLevel: z.enum(['STRICT_BK_ONLY', 'MANAGEMENT_SHARED']).default('STRICT_BK_ONLY'),
+    status: z.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).default('OPEN'),
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    return deny(res, 400, 'INVALID_CASE', 'Data siswa, judul kasus (min 3 karakter), dan catatan rahasia (min 5 karakter) wajib valid.');
+  }
+  const student = db.students.find(s => s.id === parsed.data.studentId && s.schoolId === schoolId && s.tenantId === auth.tenantId);
+  if (!student) {
+    return deny(res, 400, 'INVALID_STUDENT', 'Siswa tidak ditemukan pada unit sekolah ini.');
+  }
+  const nowIso = new Date().toISOString();
+  const created = {
+    id: `bk_case_${crypto.randomUUID()}`,
+    tenantId: auth.tenantId,
+    schoolId,
+    studentId: student.id,
+    counselorId: auth.user.id,
+    caseTitle: parsed.data.caseTitle,
+    confidentialNotes: parsed.data.confidentialNotes,
+    confidentialityLevel: parsed.data.confidentialityLevel,
+    status: parsed.data.status,
+    openedAt: nowIso,
+    ...(parsed.data.status === 'RESOLVED' ? { resolvedAt: nowIso } : {}),
+  };
+  db.counselingCases.unshift(created);
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'COUNSELING_CASE_CREATED',
+    resource: 'counseling_case',
+    resourceId: created.id,
+    details: { studentId: student.id, confidentialityLevel: created.confidentialityLevel, status: created.status },
+  });
+  return res.status(201).json({ data: { ...created, studentName: student.fullName } });
+});
+
+apiRouter.patch('/schools/:schoolId/counseling/cases/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  const canAccess = checkPermission(auth.role, 'counseling', 'read', { tenantId: auth.tenantId, schoolId: auth.schoolId, targetSchoolId: schoolId });
+  if (!canAccess) {
+    return deny(res, 403, 'CONFIDENTIAL_ACCESS_DENIED', 'Pembaruan kasus BK hanya dapat dilakukan oleh Konselor Sekolah atau Pimpinan Sekolah.');
+  }
+  const parsed = z.object({
+    status: z.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']),
+  }).safeParse(req.body);
+  if (!parsed.success) return deny(res, 400, 'INVALID_STATUS', 'Status kasus konseling tidak valid.');
+  const found = db.counselingCases.find(c => c.id === id && c.schoolId === schoolId && c.tenantId === auth.tenantId);
+  if (!found) return deny(res, 404, 'NOT_FOUND', 'Kasus konseling tidak ditemukan.');
+  found.status = parsed.data.status;
+  if (parsed.data.status === 'RESOLVED') {
+    found.resolvedAt = new Date().toISOString();
+  } else {
+    delete found.resolvedAt;
+  }
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'COUNSELING_CASE_UPDATED',
+    resource: 'counseling_case',
+    resourceId: found.id,
+    details: { status: found.status },
+  });
+  const student = db.students.find(s => s.id === found.studentId);
+  return res.json({ data: { ...found, studentName: student?.fullName } });
+});
+
 apiRouter.get('/schools/:schoolId/counseling/behavior', requireAuth, (req: Request, res: Response) => {
   const { schoolId } = req.params;
   const records = db.behaviorRecords.filter(b => b.schoolId === schoolId);
@@ -3407,6 +3801,51 @@ apiRouter.get('/schools/:schoolId/health/clinic-visits', requireAuth, (req: Requ
     return { ...v, studentName: student?.fullName };
   });
   return res.json({ data: enriched });
+});
+
+apiRouter.post('/schools/:schoolId/health/clinic-visits', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  if (!['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'TEACHER', 'HOMEROOM_TEACHER'].includes(auth.role)) {
+    return deny(res, 403, 'FORBIDDEN', 'Pencatatan kunjungan UKS khusus petugas sekolah atau guru.');
+  }
+  const parsed = z.object({
+    studentId: z.string().trim().min(1).max(120),
+    complaint: z.string().trim().min(3).max(500),
+    diagnosis: z.string().trim().min(2).max(500).default('Observasi awal UKS'),
+    treatment: z.string().trim().min(3).max(1000),
+    restedInClinic: z.boolean().default(true),
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    return deny(res, 400, 'INVALID_VISIT', 'Siswa, keluhan (min 3 karakter), dan tindakan UKS wajib diisi.');
+  }
+  const student = db.students.find(s => s.id === parsed.data.studentId && s.schoolId === schoolId && s.tenantId === auth.tenantId);
+  if (!student) {
+    return deny(res, 400, 'INVALID_STUDENT', 'Siswa tidak ditemukan pada unit sekolah ini.');
+  }
+  const visit = {
+    id: `cln_${crypto.randomUUID()}`,
+    tenantId: auth.tenantId,
+    schoolId,
+    studentId: student.id,
+    complaint: parsed.data.complaint,
+    diagnosis: parsed.data.diagnosis,
+    treatment: parsed.data.treatment,
+    restedInClinic: parsed.data.restedInClinic,
+    visitedAt: new Date().toISOString(),
+  };
+  db.clinicVisits.unshift(visit);
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'CLINIC_VISIT_CREATED',
+    resource: 'clinic_visit',
+    resourceId: visit.id,
+    details: { studentId: student.id, restedInClinic: visit.restedInClinic },
+  });
+  return res.status(201).json({ data: { ...visit, studentName: student.fullName } });
 });
 
 // M40: Scholarship & Financial Aid
@@ -3506,6 +3945,47 @@ apiRouter.get('/schools/:schoolId/emergency/drills',requireAuth,async(req,res,ne
  try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'emergencyDrills',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
+apiRouter.post('/schools/:schoolId/emergency/drills', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  if (!['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'].includes(auth.role)) {
+    return deny(res, 403, 'FORBIDDEN', 'Pencatatan simulasi darurat khusus pimpinan atau admin sekolah.');
+  }
+  const parsed = z.object({
+    drillType: z.enum(['FIRE', 'EARTHQUAKE', 'LOCKDOWN']),
+    musterPoint: z.string().trim().min(3).max(200),
+    totalPresent: z.number().int().min(1).max(10000),
+    totalAccounted: z.number().int().min(0).max(10000),
+    status: z.enum(['ACTIVE', 'RESOLVED']).default('RESOLVED'),
+  }).safeParse(req.body);
+  if (!parsed.success || parsed.data.totalAccounted > parsed.data.totalPresent) {
+    return deny(res, 400, 'INVALID_DRILL', 'Jenis simulasi, titik kumpul, dan jumlah jiwa hadir/terhitung harus valid.');
+  }
+  const drill = {
+    id: `drill_${crypto.randomUUID()}`,
+    tenantId: auth.tenantId,
+    schoolId,
+    drillType: parsed.data.drillType,
+    musterPoint: parsed.data.musterPoint,
+    totalPresent: parsed.data.totalPresent,
+    totalAccounted: parsed.data.totalAccounted,
+    status: parsed.data.status,
+    initiatedAt: new Date().toISOString(),
+  };
+  db.emergencyDrills.unshift(drill);
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'EMERGENCY_DRILL_CREATED',
+    resource: 'emergency_drill',
+    resourceId: drill.id,
+    details: { drillType: drill.drillType, totalAccounted: drill.totalAccounted, totalPresent: drill.totalPresent },
+  });
+  return res.status(201).json({ data: drill });
+});
+
 // M36: Student Wellbeing & Anti-Bullying
 apiRouter.get('/schools/:schoolId/wellbeing/reports',requireAuth,async(req,res,next)=>{
  try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'bullyingReports',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
@@ -3552,7 +4032,7 @@ apiRouter.patch('/schools/:schoolId/wellbeing/reports/:id', requireAuth, (req: R
   const auth = (req as any).auth;
   const { schoolId, id } = req.params;
   const parsed = z.object({
-    status: z.enum(['REPORTED', 'INVESTIGATING', 'RESOLVED']),
+    status: z.enum(['REPORTED', 'TRIAGED', 'INVESTIGATING', 'RESOLVED']),
   }).safeParse(req.body);
   if (!parsed.success) return deny(res, 400, 'INVALID_STATUS', 'Status tindak lanjut TPPK tidak valid.');
   const report = db.bullyingReports.find(r => r.id === id && r.schoolId === schoolId && r.tenantId === auth.tenantId);
@@ -3571,6 +4051,51 @@ apiRouter.get('/schools/:schoolId/inclusive/iep-plans', requireAuth, (req: Reque
     return { ...p, studentName: student?.fullName };
   });
   return res.json({ data: enriched });
+});
+
+apiRouter.post('/schools/:schoolId/inclusive/iep-plans', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  if (!['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'].includes(auth.role)) {
+    return deny(res, 403, 'FORBIDDEN', 'Penyusunan rencana IEP inklusi khusus koordinator inklusi atau pimpinan sekolah.');
+  }
+  const parsed = z.object({
+    studentId: z.string().trim().min(1).max(120),
+    diagnosis: z.string().trim().min(4).max(500),
+    accommodations: z.array(z.string().trim().min(2).max(240)).min(1).max(12),
+    learningGoals: z.string().trim().min(4).max(1000),
+    reviewDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    return deny(res, 400, 'INVALID_IEP', 'Siswa, diagnosa kebutuhan, minimal satu akomodasi, target belajar, dan tanggal tinjau (YYYY-MM-DD) wajib valid.');
+  }
+  const student = db.students.find(s => s.id === parsed.data.studentId && s.schoolId === schoolId && s.tenantId === auth.tenantId);
+  if (!student) {
+    return deny(res, 400, 'INVALID_STUDENT', 'Siswa tidak ditemukan pada unit sekolah ini.');
+  }
+  const plan = {
+    id: `iep_${crypto.randomUUID()}`,
+    tenantId: auth.tenantId,
+    schoolId,
+    studentId: student.id,
+    diagnosis: parsed.data.diagnosis,
+    accommodations: parsed.data.accommodations,
+    learningGoals: parsed.data.learningGoals,
+    caseManagerTeacherId: auth.user.id,
+    reviewDate: parsed.data.reviewDate,
+  };
+  db.inclusiveIepPlans.unshift(plan);
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'INCLUSIVE_IEP_CREATED',
+    resource: 'inclusive_iep_plan',
+    resourceId: plan.id,
+    details: { studentId: student.id, reviewDate: plan.reviewDate },
+  });
+  return res.status(201).json({ data: { ...plan, studentName: student.fullName } });
 });
 
 // M43: Accreditation Standards
@@ -3612,6 +4137,80 @@ apiRouter.patch('/schools/:schoolId/accreditation/standards/:id', requireAuth, (
 // M44: Strategic Planning & Budgeting (RAPBS)
 apiRouter.get('/schools/:schoolId/budget/plans',requireAuth,async(req,res,next)=>{
  try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'budgetPlans',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
+});
+apiRouter.post('/schools/:schoolId/budget/plans', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId } = req.params;
+  if (!['YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'FINANCE_OFFICER'].includes(auth.role)) {
+    return deny(res, 403, 'FORBIDDEN', 'Pembuatan rencana anggaran khusus pimpinan, admin sekolah, atau bendahara.');
+  }
+  const school = db.schools.find(s => s.id === schoolId && s.tenantId === auth.tenantId);
+  if (!school) return deny(res, 404, 'NOT_FOUND', 'Unit sekolah tidak ditemukan.');
+  const parsed = z.object({
+    fiscalYear: z.string().trim().min(4).max(20).default('2026/2027'),
+    programName: z.string().trim().min(3).max(160),
+    category: z.enum(['SARPRAS', 'KURIKULUM', 'SDM', 'OPERASIONAL']),
+    plannedAmount: z.number().positive().max(100_000_000_000),
+    spentAmount: z.number().min(0).max(100_000_000_000).default(0),
+  }).safeParse(req.body);
+  if (!parsed.success) return deny(res, 400, 'INVALID_INPUT', 'Data program anggaran tidak valid.');
+  const plan = {
+    id: `bdg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+    tenantId: auth.tenantId,
+    schoolId,
+    fiscalYear: parsed.data.fiscalYear,
+    programName: parsed.data.programName,
+    category: parsed.data.category,
+    plannedAmount: Math.round(parsed.data.plannedAmount),
+    spentAmount: Math.round(parsed.data.spentAmount),
+  };
+  db.budgetPlans.unshift(plan);
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'BUDGET_PLAN_CREATED',
+    resource: 'budget_plan',
+    resourceId: plan.id,
+    details: { programName: plan.programName, category: plan.category, plannedAmount: plan.plannedAmount, fiscalYear: plan.fiscalYear },
+  });
+  return res.status(201).json({ data: plan });
+});
+apiRouter.patch('/schools/:schoolId/budget/plans/:id', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
+  const { schoolId, id } = req.params;
+  if (!['YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'FINANCE_OFFICER'].includes(auth.role)) {
+    return deny(res, 403, 'FORBIDDEN', 'Pembaruan realisasi anggaran khusus pimpinan, admin sekolah, atau bendahara.');
+  }
+  const plan = db.budgetPlans.find(
+    b => b.id === id && b.schoolId === schoolId && b.tenantId === auth.tenantId
+  );
+  if (!plan) return deny(res, 404, 'NOT_FOUND', 'Program anggaran tidak ditemukan.');
+  const parsed = z.object({
+    programName: z.string().trim().min(3).max(160).optional(),
+    category: z.enum(['SARPRAS', 'KURIKULUM', 'SDM', 'OPERASIONAL']).optional(),
+    fiscalYear: z.string().trim().min(4).max(20).optional(),
+    plannedAmount: z.number().positive().max(100_000_000_000).optional(),
+    spentAmount: z.number().min(0).max(100_000_000_000).optional(),
+  }).safeParse(req.body);
+  if (!parsed.success) return deny(res, 400, 'INVALID_INPUT', 'Nominal atau rincian anggaran tidak valid.');
+  if (parsed.data.programName !== undefined) plan.programName = parsed.data.programName;
+  if (parsed.data.category !== undefined) plan.category = parsed.data.category;
+  if (parsed.data.fiscalYear !== undefined) plan.fiscalYear = parsed.data.fiscalYear;
+  if (parsed.data.plannedAmount !== undefined) plan.plannedAmount = Math.round(parsed.data.plannedAmount);
+  if (parsed.data.spentAmount !== undefined) plan.spentAmount = Math.round(parsed.data.spentAmount);
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'BUDGET_PLAN_UPDATED',
+    resource: 'budget_plan',
+    resourceId: plan.id,
+    details: { programName: plan.programName, plannedAmount: plan.plannedAmount, spentAmount: plan.spentAmount },
+  });
+  return res.json({ data: plan });
 });
 
 // M28: Executive Analytics

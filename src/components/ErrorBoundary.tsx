@@ -18,18 +18,39 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
     this.state = { hasError: false, message: '' };
   }
 
+  private static isStaleModuleError(error: unknown): boolean {
+    const msg = error instanceof Error ? error.message : String(error || '');
+    return /Invalid hook call|Failed to fetch dynamically imported module|Importing a module script failed|Outdated Optimize Dep/i.test(msg);
+  }
+
   static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+    const isStale = ErrorBoundary.isStaleModuleError(error);
     return {
       hasError: true,
-      message: error instanceof Error ? error.message : 'Terjadi kesalahan saat memuat tampilan.',
+      message: isStale
+        ? 'Pembaruan aplikasi terdeteksi. Memuat ulang halaman agar seluruh modul sinkron…'
+        : error instanceof Error
+          ? error.message
+          : 'Terjadi kesalahan saat memuat tampilan.',
     };
   }
 
-  override componentDidCatch(_error: unknown) {
-    // Error details stay isolated from raw stack rendering in production UI.
+  override componentDidCatch(error: unknown) {
+    if (ErrorBoundary.isStaleModuleError(error) && typeof window !== 'undefined') {
+      const key = 'edumora.chunk.reload.ts';
+      const last = Number(sessionStorage.getItem(key) || '0');
+      if (Date.now() - last > 15_000) {
+        sessionStorage.setItem(key, String(Date.now()));
+        window.location.reload();
+      }
+    }
   }
 
   private handleReset = () => {
+    if (this.state.message.includes('Pembaruan aplikasi terdeteksi') && typeof window !== 'undefined') {
+      window.location.reload();
+      return;
+    }
     this.setState({ hasError: false, message: '' });
     this.props.onReset?.();
   };
