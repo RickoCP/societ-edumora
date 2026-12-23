@@ -50,6 +50,7 @@ interface FinanceSppViewProps {
   payingInvoiceId: string | null;
   formatIDR: (val: number) => string;
   notify: (msg: string, type?: 'success' | 'error') => void;
+  demo?: boolean;
 }
 
 type FinanceSubTab = 'tagihan' | 'riwayat' | 'rekap';
@@ -88,6 +89,7 @@ export default function FinanceSppView({
   payingInvoiceId,
   formatIDR,
   notify,
+  demo = false,
 }: FinanceSppViewProps) {
   const isParentOrStudent = role === 'PARENT_GUARDIAN' || role === 'STUDENT';
 
@@ -214,7 +216,12 @@ export default function FinanceSppView({
       notify('Belum ada tagihan lunas untuk diunduh kwitansinya.', 'error');
       return;
     }
-    const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"/><title>Kwitansi SPP - ${inv.invoiceNumber}</title></head><body style="font-family:system-ui,-apple-system,sans-serif;max-width:640px;margin:28px auto;color:#0f172a;line-height:1.55"><div style="border-bottom:3px solid #4f46e5;padding-bottom:12px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center"><div><h1 style="margin:0;font-size:19px;color:#312e81">KWITANSI PEMBAYARAN RESMI</h1><p style="margin:4px 0 0;font-size:13px;color:#475569">${schoolName}</p></div><span style="background:#dcfce7;color:#15803d;padding:5px 12px;border-radius:999px;font-weight:700;font-size:12px">LUNAS</span></div><table style="width:100%;font-size:13px;border-collapse:collapse"><tr><td style="padding:7px 0;color:#64748b">No. Tagihan</td><td style="padding:7px 0;font-weight:700">${inv.invoiceNumber}</td></tr><tr><td style="padding:7px 0;color:#64748b">Nama Siswa</td><td style="padding:7px 0;font-weight:700">${inv.studentName || 'Siswa'} (${inv.studentNis || '—'})</td></tr><tr><td style="padding:7px 0;color:#64748b">Keterangan</td><td style="padding:7px 0">${inv.title}</td></tr><tr><td style="padding:7px 0;color:#64748b">Tanggal Jatuh Tempo</td><td style="padding:7px 0">${formatDateId(inv.dueDate)}</td></tr><tr><td style="padding:7px 0;color:#64748b">Tanggal Lunas</td><td style="padding:7px 0">${formatDateId(inv.paidAt || inv.dueDate)}</td></tr><tr style="border-top:2px solid #e2e8f0"><td style="padding:12px 0;font-weight:700">Nominal Dibayar</td><td style="padding:12px 0;font-size:18px;font-weight:800;color:#15803d">${formatIDR(inv.amountPaid || inv.amountDue)}</td></tr></table><p style="margin-top:24px;font-size:11px;color:#64748b">Dokumen ini diterbitkan secara elektronik oleh sistem keuangan Edumora dan sah sebagai bukti pembayaran resmi sekolah.</p></body></html>`;
+    const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));
+    const heading = demo ? 'KWITANSI SIMULASI DEMO' : 'KWITANSI PEMBAYARAN RESMI';
+    const footerNote = demo
+      ? 'SIMULASI DEMO: Dokumen ini hanya contoh tampilan pada mode demo dan bukan bukti pembayaran uang riil.'
+      : 'Dokumen ini diterbitkan secara elektronik oleh sistem keuangan Edumora dan sah sebagai bukti pembayaran resmi sekolah.';
+    const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"/><title>${esc(heading)} - ${esc(inv.invoiceNumber)}</title></head><body style="font-family:system-ui,-apple-system,sans-serif;max-width:640px;margin:28px auto;color:#0f172a;line-height:1.55"><div style="border-bottom:3px solid #4f46e5;padding-bottom:12px;margin-bottom:20px;display:flex;justify-content:space-between;align-items:center"><div><h1 style="margin:0;font-size:19px;color:#312e81">${esc(heading)}</h1><p style="margin:4px 0 0;font-size:13px;color:#475569">${esc(schoolName)}</p></div><span style="background:${demo ? '#fef3c7' : '#dcfce7'};color:${demo ? '#92400e' : '#15803d'};padding:5px 12px;border-radius:999px;font-weight:700;font-size:12px">${demo ? 'DEMO' : 'LUNAS'}</span></div><table style="width:100%;font-size:13px;border-collapse:collapse"><tr><td style="padding:7px 0;color:#64748b">No. Tagihan</td><td style="padding:7px 0;font-weight:700">${esc(inv.invoiceNumber)}</td></tr><tr><td style="padding:7px 0;color:#64748b">Nama Siswa</td><td style="padding:7px 0;font-weight:700">${esc(inv.studentName || 'Siswa')} (${esc(inv.studentNis || '—')})</td></tr><tr><td style="padding:7px 0;color:#64748b">Keterangan</td><td style="padding:7px 0">${esc(inv.title)}</td></tr><tr><td style="padding:7px 0;color:#64748b">Tanggal Jatuh Tempo</td><td style="padding:7px 0">${esc(formatDateId(inv.dueDate))}</td></tr><tr><td style="padding:7px 0;color:#64748b">Tanggal Lunas</td><td style="padding:7px 0">${esc(formatDateId(inv.paidAt || inv.dueDate))}</td></tr><tr style="border-top:2px solid #e2e8f0"><td style="padding:12px 0;font-weight:700">Nominal Dibayar</td><td style="padding:12px 0;font-size:18px;font-weight:800;color:#15803d">${esc(formatIDR(inv.amountPaid || inv.amountDue))}</td></tr></table><p style="margin-top:24px;font-size:11px;color:#64748b">${esc(footerNote)}</p></body></html>`;
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -601,17 +608,21 @@ export default function FinanceSppView({
               <div className="flex items-start gap-2 min-w-0 flex-1">
                 <Info className="w-4 h-4 text-[#5B52EA] dark:text-indigo-400 shrink-0 mt-0.5" />
                 <p className="text-[10.5px] sm:text-xs text-slate-600 dark:text-slate-300 leading-snug">
-                  Pembayaran dapat dilakukan melalui transfer bank, e-wallet, atau virtual account yang disediakan sekolah.
+                  {demo
+                    ? 'Mode Demo: Pembayaran SPP merupakan simulasi tampilan tanpa transaksi uang riil.'
+                    : 'Pembayaran SPP online produksi belum dikonfigurasi. Hubungi bendahara sekolah untuk pencatatan manual.'}
                 </p>
               </div>
               {unpaidInvoices.length > 0 ? (
                 <button
                   type="button"
+                  disabled={!demo}
                   onClick={handleOpenQuickPay}
-                  className="shrink-0 px-3 py-2 rounded-full bg-gradient-to-r from-[#5B52EA] to-[#746CF5] hover:from-[#4B42D8] hover:to-[#635AE8] text-white text-[11px] sm:text-xs font-bold flex items-center gap-1 shadow-sm cursor-pointer whitespace-nowrap transition-all"
+                  title={!demo ? 'Integrasi pembayaran SPP produksi belum aktif' : 'Buka simulasi pembayaran demo'}
+                  className="shrink-0 px-3 py-2 rounded-full bg-gradient-to-r from-[#5B52EA] to-[#746CF5] hover:from-[#4B42D8] hover:to-[#635AE8] disabled:opacity-50 disabled:cursor-not-allowed text-white text-[11px] sm:text-xs font-bold flex items-center gap-1 shadow-sm cursor-pointer whitespace-nowrap transition-all"
                 >
                   <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                  <span>Bayar Sekarang</span>
+                  <span>{demo ? 'Simulasi Bayar' : 'Belum Aktif'}</span>
                   <ChevronRight className="w-3.5 h-3.5 -mr-0.5 shrink-0" />
                 </button>
               ) : (
@@ -835,14 +846,21 @@ export default function FinanceSppView({
                   </button>
                   <button
                     type="button"
-                    disabled={payingInvoiceId === syncedModalInvoice.id}
+                    disabled={payingInvoiceId === syncedModalInvoice.id || !demo}
                     onClick={async () => {
                       await onPayInvoice(syncedModalInvoice.id);
                     }}
-                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#5B52EA] to-[#746CF5] hover:from-[#4B42D8] hover:to-[#635AE8] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60"
+                    title={!demo ? 'Integrasi pembayaran SPP produksi belum aktif' : 'Simulasi pembayaran SPP (mode demo)'}
+                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#5B52EA] to-[#746CF5] hover:from-[#4B42D8] hover:to-[#635AE8] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                   >
                     <CreditCard className="w-3.5 h-3.5" />
-                    <span>{payingInvoiceId === syncedModalInvoice.id ? 'Memproses...' : 'Bayar Sekarang'}</span>
+                    <span>
+                      {payingInvoiceId === syncedModalInvoice.id
+                        ? 'Memproses...'
+                        : demo
+                          ? 'Simulasi Bayar (Demo)'
+                          : 'Pembayaran Belum Aktif'}
+                    </span>
                   </button>
                 </div>
               </div>

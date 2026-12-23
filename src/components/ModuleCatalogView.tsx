@@ -1099,7 +1099,7 @@ export default function ModuleCatalogView({
                         <p className="mt-0.5 line-clamp-1 text-xs text-slate-600 dark:text-slate-400">
                           {mod.meta.desc}
                         </p>
-                        <div className="mt-1.5 flex items-center gap-2">
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           {mod.isActive ? (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
                               <CheckCircle2 className="h-3 w-3" />
@@ -1111,8 +1111,18 @@ export default function ModuleCatalogView({
                               <span>Belum Aktif</span>
                             </span>
                           )}
+                          {['M11', 'M12', 'M13', 'M25', 'M29', 'M47', 'M50'].includes(mod.code) && (
+                            <span className="inline-flex items-center rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800 ring-1 ring-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:ring-amber-800">
+                              Provider / Demo
+                            </span>
+                          )}
+                          {['M04', 'M14', 'M19', 'M27', 'M30', 'M31', 'M32', 'M33', 'M34', 'M35', 'M36', 'M37', 'M38', 'M39', 'M40', 'M41', 'M42', 'M43', 'M44', 'M45', 'M48', 'M49'].includes(mod.code) && (
+                            <span className="inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-300">
+                              Operasional
+                            </span>
+                          )}
                           {viewMode === 'list' && (
-                            <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                            <span className="text-[10px] font-medium text-slate-600 dark:text-slate-400">
                               {mod.meta.groupLabel}
                             </span>
                           )}

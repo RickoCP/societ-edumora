@@ -1,4 +1,4 @@
-const SHELL_CACHE = 'edumora-pwa-v1';
+const SHELL_CACHE = '__EDUMORA_SHELL_CACHE__';
 const FONTS_CACHE = 'edumora-fonts-v1';
 const CORE_ASSETS = [
   '/',
@@ -9,11 +9,20 @@ const CORE_ASSETS = [
   '/pwa-512x512.png',
   '/pwa-maskable-512x512.png',
 ];
+const BUILD_ASSETS = /* __EDUMORA_BUILD_ASSETS__ */ [];
+const PRECACHE_ASSETS = Array.from(new Set([...CORE_ASSETS, ...BUILD_ASSETS])).filter(
+  (p) => typeof p === 'string' && p.startsWith('/') && !p.startsWith('/api/') && !p.startsWith('/school/'),
+);
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) => cache.addAll(CORE_ASSETS)).catch(() => {}),
+    caches
+      .open(SHELL_CACHE)
+      .then((cache) =>
+        Promise.allSettled(PRECACHE_ASSETS.map((asset) => cache.add(new Request(asset, { cache: 'reload' })))),
+      )
+      .catch(() => {}),
   );
 });
 
@@ -24,7 +33,7 @@ self.addEventListener('activate', (event) => {
       .then((keys) =>
         Promise.all(
           keys
-            .filter((k) => k !== SHELL_CACHE && k !== FONTS_CACHE)
+            .filter((k) => k.startsWith('edumora-') && k !== SHELL_CACHE && k !== FONTS_CACHE)
             .map((k) => caches.delete(k)),
         ),
       )

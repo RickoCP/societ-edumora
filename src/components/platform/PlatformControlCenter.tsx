@@ -769,7 +769,7 @@ export default function PlatformControlCenter({
                       </p>
                       {overview.systemHealth && (
                         <p className="mt-2.5 text-[11px] font-medium text-indigo-800/80 dark:text-indigo-300">
-                          {overview.systemHealth.maintenanceMode ? 'Maintenance Aktif' : 'Semua Layanan Aktif'} · Profil {overview.systemHealth.profile} · Skema v{overview.systemHealth.schemaVersion}
+                          {overview.systemHealth.maintenanceMode ? 'Maintenance Aktif' : demo ? 'Mode Demo · Layanan Simulasi Aktif' : 'Operasional · Cek Koneksi Per Layanan'} · Profil {overview.systemHealth.profile} · Skema v{overview.systemHealth.schemaVersion}
                         </p>
                       )}
                     </div>

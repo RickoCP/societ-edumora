@@ -667,6 +667,10 @@ export default function App() {
   },[token,activeContext?.tenantId,activeContext?.role]);
 
   const completeLogin=async(session:any)=>{
+        if(!session.impersonation){
+          try{sessionStorage.removeItem('edumora_platform_return_token');}catch{}
+        }
+        try{sessionStorage.removeItem('edumora.ai.context');}catch{}
         vault.current=null;setVaultReady(false);setOfflineAttendance([]);
         setPlanModules(null);setSaasOpen(isPlatformRole(session.activeContext.role)||session.activeContext.role==='YAYASAN_ADMIN');schoolRequest.current?.abort();dataCache.current.clear();
         setImpersonation(session.impersonation||null);
@@ -684,8 +688,18 @@ export default function App() {
         setRoleDropdownOpen(false);
 
   };
+  const clearSupportSessionArtifacts = () => {
+    try {
+      sessionStorage.removeItem('edumora_platform_return_token');
+      sessionStorage.removeItem('edumora.ai.context');
+    } catch { /* ignore storage errors */ }
+    dataCache.current.clear();
+  };
   const handleStartImpersonation=async(payload:{token:string;tenantId:string;tenantName:string;schoolId:string|null;schoolName:string|null;role:string;reason:string})=>{
-    sessionStorage.setItem('edumora_platform_return_token',token);
+    try {
+      sessionStorage.setItem('edumora_platform_return_token',token);
+      sessionStorage.removeItem('edumora.ai.context');
+    } catch { /* ignore storage errors */ }
     schoolRequest.current?.abort();dataCache.current.clear();setPlanModules(null);setSaasOpen(false);
     setImpersonation({impersonatedBy:user?.id||'platform',reason:payload.reason,readOnly:true});
     const schoolRes=await fetch('/api/v1/schools',{headers:{Authorization:'Bearer '+payload.token}});
@@ -696,22 +710,26 @@ export default function App() {
     notify(`Mode dukungan aktif (baca-saja) untuk ${payload.tenantName}.`);
   };
   const handleEndImpersonation=async()=>{
-    const returnToken=sessionStorage.getItem('edumora_platform_return_token');
+    let returnToken:string|null=null;
+    try{returnToken=sessionStorage.getItem('edumora_platform_return_token');}catch{returnToken=null;}
+    schoolRequest.current?.abort();
     try{await fetch('/api/v1/saas/platform/impersonate/end',{method:'POST',headers:{Authorization:'Bearer '+token}});}catch{/* best effort */}
-    sessionStorage.removeItem('edumora_platform_return_token');
+    clearSupportSessionArtifacts();
     setImpersonation(null);
     if(returnToken){
-      const me=await fetch('/api/v1/auth/me',{headers:{Authorization:'Bearer '+returnToken}});
-      if(me.ok){
-        const j=await me.json();
-        setUser(j.data.user);
-        setActiveContext(j.data.activeContext);
-        setAvailableMemberships(j.data.memberships||[]);
-        setToken(returnToken);
-        setSaasOpen(true);
-        notify('Sesi dukungan berakhir. Kembali ke Platform Control Center.');
-        return;
-      }
+      try{
+        const me=await fetch('/api/v1/auth/me',{headers:{Authorization:'Bearer '+returnToken}});
+        if(me.ok){
+          const j=await me.json();
+          setUser(j.data.user);
+          setActiveContext(j.data.activeContext);
+          setAvailableMemberships(j.data.memberships||[]);
+          setToken(returnToken);
+          setSaasOpen(true);
+          notify('Sesi dukungan berakhir. Kembali ke Platform Control Center.');
+          return;
+        }
+      }catch{/* fall through to full logout */}
     }
     void logout(true);
   };
@@ -1315,7 +1333,39 @@ export default function App() {
       if(activeContext?.tenantId===tenantId&&activeContext?.role===role)setPlanModules(planModules);
     }catch(err){notify(err instanceof Error?err.message:'Gagal berpindah','error');}finally{setLoading(false);}
   };
-  const logout=async(skipOfflinePrompt=false)=>{if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}if(offlineAttendance.length&&!skipOfflinePrompt){setPendingOfflineAction({message:vaultReady?'Keluar dari sesi? Arsip presensi terenkripsi tetap tersimpan aman.':'Presensi belum tersinkron. Keluar dan buang antrean sementara?',run:async()=>{await logout(true);}});return;}await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum keluar.','error');return;}vault.current=null;setVaultReady(false);setOfflineAttendance([]);schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setIsBottomSheetOpen(false);setRoleDropdownOpen(false);setSchoolDropdownOpen(false);setThemeModalOpen(false);document.body.style.overflow='';setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);setPlanModules(null);history.replaceState(null,'',window.location.pathname);updateCurrentTab('overview');loadSchoolData('',null);window.scrollTo(0,0);}};
+  const logout=async(skipOfflinePrompt=false)=>{
+    if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}
+    if(offlineAttendance.length&&!skipOfflinePrompt){setPendingOfflineAction({message:vaultReady?'Keluar dari sesi? Arsip presensi terenkripsi tetap tersimpan aman.':'Presensi belum tersinkron. Keluar dan buang antrean sementara?',run:async()=>{await logout(true);}});return;}
+    await vaultWork.current;
+    if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum keluar.','error');return;}
+    vault.current=null;setVaultReady(false);setOfflineAttendance([]);schoolRequest.current?.abort();
+    let returnToken:string|null=null;
+    try{returnToken=sessionStorage.getItem('edumora_platform_return_token');}catch{returnToken=null;}
+    try{
+      const calls:Promise<unknown>[]=[];
+      if(token)calls.push(fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}}));
+      if(returnToken&&returnToken!==token)calls.push(fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+returnToken}}));
+      await Promise.allSettled(calls);
+    }finally{
+      clearSupportSessionArtifacts();
+      setImpersonation(null);
+      setDismissedBanners([]);
+      setIsBottomSheetOpen(false);
+      setRoleDropdownOpen(false);
+      setSchoolDropdownOpen(false);
+      setThemeModalOpen(false);
+      document.body.style.overflow='';
+      setToken('');
+      setUser(null);
+      setActiveContext(null);
+      setSaasOpen(false);
+      setPlanModules(null);
+      history.replaceState(null,'',window.location.pathname);
+      updateCurrentTab('overview');
+      loadSchoolData('',null);
+      window.scrollTo(0,0);
+    }
+  };
   if(!token)return <ErrorBoundary title="Halaman masuk Edumora"><Suspense fallback={<p className="p-4">Memuat Edumora…</p>}><TenantLogin onLogin={loginDefaultUser} onSso={completeLogin} demo={demo}/></Suspense></ErrorBoundary>;
   const visibleBanners=platformBanners.items.filter(b=>!dismissedBanners.includes(b.id));
   const topBanners=(
@@ -1815,7 +1865,7 @@ export default function App() {
                   onClick={toggleDarkMode}
                   className={`${isModernPurpleRole ? 'hidden lg:flex' : 'flex'} p-1.5 sm:px-2.5 sm:py-1.5 text-xs font-semibold text-stone-700 dark:text-slate-300 bg-white dark:bg-slate-800 hover:bg-stone-100 dark:hover:bg-slate-700 rounded-lg transition-colors border border-[#e8e3d8] dark:border-slate-700 cursor-pointer items-center gap-1.5`}
                   title={isDarkMode ? 'Beralih ke Kertas Akademik (Light)' : 'Beralih ke Night Slate (Dark)'}
-                  aria-label="Toggle Light and Dark Mode"
+                  aria-label={isDarkMode ? 'Light · Beralih ke Mode Terang' : 'Dark · Beralih ke Mode Gelap'}
                 >
                   {isDarkMode ? (
                     <Sun className="w-3.5 h-3.5 text-amber-400" />
@@ -2068,7 +2118,7 @@ export default function App() {
                       void switchSchool(activeContext.tenantId, e.target.value, activeContext.role);
                     }
                   }}
-                  className="max-w-[175px] sm:max-w-[230px] truncate rounded-xl border border-indigo-100 bg-[#FAF9FE] px-2.5 py-1.5 text-xs font-bold text-[#1E164B] focus:border-[#5224CC] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white cursor-pointer"
+                  className="max-w-[220px] sm:max-w-[360px] md:max-w-[440px] rounded-xl border border-indigo-100 bg-[#FAF9FE] px-2.5 py-1.5 text-xs font-bold text-[#1E164B] focus:border-[#5224CC] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white cursor-pointer"
                 >
                   {!activeContext.schoolId && <option value="">Pilih unit sekolah…</option>}
                   {schoolOptions.map(s => (
@@ -2488,6 +2538,7 @@ export default function App() {
                 payingInvoiceId={payingInvoiceId}
                 formatIDR={formatIDR}
                 notify={notify}
+                demo={demo}
               />
             )}
 
@@ -2556,6 +2607,7 @@ export default function App() {
                 schoolId={activeContext?.schoolId || ''}
                 schoolName={activeContext?.schoolName || undefined}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
+                demo={demo}
                 canUseAI={Boolean(entitled('portals') && !consumers.includes(activeContext?.role || '') && planModules?.includes('M29'))}
                 notify={notify}
                 employees={employees}

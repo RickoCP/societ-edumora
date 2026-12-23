@@ -46,7 +46,9 @@ export function attachDataTools(router:Router,auth:RequestHandler){
  });
  router.get('/schools/:schoolId/data-tools/export/:key',auth,(req,res)=>{const a=(req as any).auth as AuthContext;const {schoolId,key}=req.params;if(!allowed(a,key))return deny(res,403,'FORBIDDEN','Ekspor tidak tersedia.');
  const p=z.coerce.number().int().min(0).max(1000000).default(0).safeParse(req.query.offset);if(!p.success)return deny(res,400,'INVALID_OFFSET','Offset tidak valid.');
- const all=rows(a,schoolId,key),fields=registry[key][1].split(' ');const data=all.slice(p.data,p.data+500).map(row=>fields.map(f=>typeof row[f]==='string'||typeof row[f]==='number'||typeof row[f]==='boolean'?String(row[f]):''));
+ const all=rows(a,schoolId,key),fields=registry[key][1].split(' ');
+ const csvSafe=(v:unknown)=>typeof v==='string'?(/^[=+\-@\t\r]/.test(v)?"'"+v:v):typeof v==='number'||typeof v==='boolean'?String(v):'';
+ const data=all.slice(p.data,p.data+500).map(row=>fields.map(f=>csvSafe(row[f])));
  db.addAuditLog({tenantId:a.tenantId,schoolId,userId:a.user.id,userName:a.user.name,action:'WORKSPACE_EXPORT',resource:key,resourceId:schoolId,details:{count:data.length,offset:p.data}});return res.json({data:{fields,rows:data,next:p.data+data.length<all.length?p.data+data.length:null}});});
  router.post('/schools/:schoolId/data-tools/bulk/:key',auth,(req,res)=>{const a=(req as any).auth as AuthContext;const {schoolId,key}=req.params;
  const p=z.object({ids:z.array(z.string()).min(1).max(200),action:z.string(),confirm:z.boolean().default(false)}).safeParse(req.body);

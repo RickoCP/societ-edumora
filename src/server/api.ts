@@ -24,6 +24,7 @@ import { resolveAuthContext, sessionStore, checkPermission, membershipMatches } 
 import { authorize, demoMode, ownsStudent, classAccess, planFor, deny } from './scope.ts';
 import {attachKnowledgeRoutes,retrieveKnowledge} from './knowledge.ts';
 import {attachEventRoutes} from './events.ts';
+import {attachDomainActionRoutes} from './domain-actions.ts';
 import {attachGovernanceRoutes} from './governance.ts';
 import {attachMediaRoutes} from './media.ts';
 import {attachPublicSite} from './public-site.ts';
@@ -228,6 +229,35 @@ apiRouter.post('/auth/switch-context', requireAuth, (req: Request, res: Response
 
 apiRouter.post('/auth/logout', requireAuth, (req: Request, res: Response) => {
   const token = req.headers.authorization!.substring(7);
+  const auth = (req as any).auth;
+  if (auth?.impersonatedBy) {
+    const details = {
+      tenantId: auth.tenantId,
+      impersonatedBy: auth.impersonatedBy,
+      reason: auth.impersonationReason || '',
+      endedVia: 'logout',
+    };
+    db.addAuditLog({
+      tenantId: 'platform',
+      schoolId: 'platform',
+      userId: auth.impersonatedBy,
+      userName: auth.user?.name || 'Platform Support',
+      action: 'PLATFORM_IMPERSONATION_ENDED',
+      resource: 'impersonation',
+      resourceId: auth.tenantId,
+      details,
+    });
+    db.addAuditLog({
+      tenantId: auth.tenantId,
+      schoolId: auth.schoolId || auth.tenantId,
+      userId: auth.impersonatedBy,
+      userName: auth.user?.name || 'Platform Support',
+      action: 'PLATFORM_IMPERSONATION_ENDED',
+      resource: 'impersonation',
+      resourceId: auth.tenantId,
+      details,
+    });
+  }
   sessionStore.removeSession(token);
   return res.json({ data: { message: 'Berhasil keluar.' } });
 });
@@ -588,7 +618,7 @@ apiRouter.post('/schools/:schoolId/students', requireAuth, (req: Request, res: R
   }
 
   // Invariant: Unique NIS per school
-  const duplicateNIS = db.students.find(s => s.schoolId === schoolId && s.nis === nis);
+  const duplicateNIS = db.students.find(s => s.tenantId === auth.tenantId && s.schoolId === schoolId && s.nis === nis);
   if (duplicateNIS) {
     return res.status(409).json({
       error: { code: 'DUPLICATE_NIS', message: `NIS '${nis}' sudah terdaftar pada sekolah ini.` },
@@ -904,6 +934,10 @@ apiRouter.post('/schools/:schoolId/invoices/:invoiceId/pay', requireAuth, (req: 
     return res.status(403).json({ error: { code: 'CROSS_TENANT_VIOLATION', message: 'Akses ditolak.' } });
   }
 
+  if (!demoMode()) {
+    return deny(res, 503, 'PAYMENT_NOT_CONFIGURED', 'Pembayaran SPP produksi belum dikonfigurasi; tidak ada transaksi simulasi.');
+  }
+
   const invoice = db.invoices.find(i => i.id === invoiceId && i.schoolId === schoolId && i.tenantId === auth.tenantId);
   if (!invoice) {
     return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Tagihan tidak ditemukan.' } });
@@ -911,7 +945,7 @@ apiRouter.post('/schools/:schoolId/invoices/:invoiceId/pay', requireAuth, (req: 
 
   if(invoice.id.startsWith('evtinv_')||invoice.status==='VOID')return deny(res,409,'INVALID_INVOICE','Tagihan ini tidak dapat dibayar melalui endpoint umum.');
   if (invoice.status === 'PAID') {
-    return res.json({ data: invoice, alreadyPaid: true });
+    return res.json({ data: invoice, alreadyPaid: true, simulated: true });
   }
 
   invoice.amountPaid = invoice.amountDue;
@@ -926,10 +960,10 @@ apiRouter.post('/schools/:schoolId/invoices/:invoiceId/pay', requireAuth, (req: 
     action: 'INVOICE_PAID',
     resource: 'invoice',
     resourceId: invoice.id,
-    details: { amount: invoice.amountPaid, invoiceNumber: invoice.invoiceNumber },
+    details: { amount: invoice.amountPaid, invoiceNumber: invoice.invoiceNumber, demo: true },
   });
 
-  return res.json({ data: invoice });
+  return res.json({ data: invoice, simulated: true, message: '[DEMO] Simulasi pelunasan tagihan berhasil (bukan transaksi uang riil).' });
 });
 
 // -------------------------------------------------------------
@@ -1665,6 +1699,12 @@ apiRouter.post('/schools/:schoolId/report-cards/:id/publish', requireAuth, (req:
     return deny(res, 409, 'INVALID_REPORT_STATE', 'Rapor harus disetujui Kepala Sekolah terlebih dahulu sebelum diterbitkan.');
   }
 
+  const wasPublished = card.status === 'PUBLISHED';
+  const revisionReason = typeof req.body?.revisionReason === 'string' ? req.body.revisionReason.trim() : '';
+  if (wasPublished && revisionReason.length < 5) {
+    return deny(res, 409, 'REVISION_REASON_REQUIRED', 'Rapor sudah diterbitkan. Sertakan alasan revisi minimal 5 karakter untuk menerbitkan ulang.');
+  }
+  const previousPublishedAt = card.publishedAt;
   card.status = 'PUBLISHED';
   card.publishedAt = new Date().toISOString();
 
@@ -1673,10 +1713,10 @@ apiRouter.post('/schools/:schoolId/report-cards/:id/publish', requireAuth, (req:
     schoolId,
     userId: auth.user.id,
     userName: auth.user.name,
-    action: 'REPORT_CARD_PUBLISHED',
+    action: wasPublished ? 'REPORT_CARD_REVISED_PUBLISHED' : 'REPORT_CARD_PUBLISHED',
     resource: 'report_card',
     resourceId: card.id,
-    details: { studentId: card.studentId },
+    details: { studentId: card.studentId, ...(wasPublished ? { revisionReason, previousPublishedAt } : {}) },
   });
 
   return res.json({ data: card });
@@ -3037,15 +3077,35 @@ apiRouter.get('/schools/:schoolId/wallets/:studentId/transactions', requireAuth,
 apiRouter.post('/schools/:schoolId/wallets/:studentId/topup', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
   const { schoolId, studentId } = req.params;
+  if (!demoMode()) {
+    return deny(res, 503, 'INTEGRATION_NOT_CONFIGURED', 'Top-up dompet produksi belum dikonfigurasi; tidak ada transaksi simulasi.');
+  }
+  const student = db.students.find(s => s.id === studentId && s.schoolId === schoolId && s.tenantId === auth.tenantId);
+  if (!student) {
+    return deny(res, 404, 'NOT_FOUND', 'Siswa tidak ditemukan pada unit sekolah ini.');
+  }
   const parsed = z.object({
     amount: z.coerce.number().int().min(1000).max(50_000_000),
+    reference: z.string().trim().min(3).max(80).optional(),
   }).safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: { code: 'INVALID_AMOUNT', message: 'Nominal top-up harus berupa angka rupiah bulat minimal Rp 1.000 dan maksimal Rp 50.000.000.' } });
   }
   const { amount } = parsed.data;
+  const idemHeader = typeof req.headers['idempotency-key'] === 'string' ? req.headers['idempotency-key'].trim().slice(0, 80) : '';
+  const ref = idemHeader || parsed.data.reference || `DEMO-TOPUP-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const wallet = db.walletAccounts.find(w => w.studentId === studentId && w.schoolId === schoolId && w.tenantId === auth.tenantId);
+  if (wallet) {
+    const existingTx = db.walletTransactions.find(tx => tx.walletId === wallet.id && tx.referenceId === ref);
+    if (existingTx) {
+      if (existingTx.amount !== amount) {
+        return deny(res, 409, 'IDEMPOTENCY_CONFLICT', 'Idempotency-Key sudah dipakai dengan nominal berbeda.');
+      }
+      return res.json({ data: { success: true, newBalance: wallet.balance, transaction: existingTx, idempotentReplay: true, simulated: true } });
+    }
+  }
 
-  const result = db.topupStudentWallet(schoolId, studentId, amount, `TOPUP-${Date.now()}`);
+  const result = db.topupStudentWallet(schoolId, studentId, amount, ref);
   if (!result.success) {
     return res.status(400).json({ error: { code: 'TOPUP_FAILED', message: result.error } });
   }
@@ -3058,10 +3118,10 @@ apiRouter.post('/schools/:schoolId/wallets/:studentId/topup', requireAuth, (req:
     action: 'WALLET_TOPUP',
     resource: 'wallet',
     resourceId: studentId,
-    details: { amount, newBalance: result.newBalance },
+    details: { amount, newBalance: result.newBalance, reference: ref, demo: true },
   });
 
-  return res.json({ data: result });
+  return res.json({ data: { ...result, simulated: true, message: '[DEMO] Simulasi top-up dompet tercatat (bukan dana riil).' } });
 });
 
 // M13: Smart Canteen POS
@@ -3416,7 +3476,7 @@ apiRouter.get('/schools/:schoolId/hr/payroll',requireAuth,async(req,res,next)=>{
 apiRouter.post('/schools/:schoolId/hr/payroll/generate', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
   const { schoolId } = req.params;
-  if (!['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'FINANCE_STAFF'].includes(auth.role)) {
+  if (!['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'FINANCE_OFFICER'].includes(auth.role)) {
     return deny(res, 403, 'FORBIDDEN', 'Penerbitan slip gaji khusus pimpinan, admin, atau keuangan sekolah.');
   }
   const parsed = z.object({
@@ -3466,12 +3526,15 @@ apiRouter.post('/schools/:schoolId/hr/payroll/generate', requireAuth, (req: Requ
 apiRouter.post('/schools/:schoolId/hr/payroll/:id/pay', requireAuth, (req: Request, res: Response) => {
   const auth = (req as any).auth;
   const { schoolId, id } = req.params;
-  if (!['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'FINANCE_STAFF'].includes(auth.role)) {
+  if (!['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'FINANCE_OFFICER'].includes(auth.role)) {
     return deny(res, 403, 'FORBIDDEN', 'Pembayaran slip gaji khusus pimpinan, admin, atau keuangan sekolah.');
+  }
+  if (!demoMode()) {
+    return deny(res, 503, 'INTEGRATION_NOT_CONFIGURED', 'Pencairan payroll bank belum dikonfigurasi pada mode produksi; tidak ada mutasi.');
   }
   const slip = db.payrollSlips.find(s => s.id === id && s.schoolId === schoolId && s.tenantId === auth.tenantId);
   if (!slip) return deny(res, 404, 'NOT_FOUND', 'Slip gaji tidak ditemukan.');
-  if (slip.status === 'PAID') return res.json({ data: slip });
+  if (slip.status === 'PAID') return res.json({ data: slip, simulated: true });
   slip.status = 'PAID';
   slip.paidAt = new Date().toISOString();
   db.addAuditLog({
@@ -3482,9 +3545,9 @@ apiRouter.post('/schools/:schoolId/hr/payroll/:id/pay', requireAuth, (req: Reque
     action: 'PAYROLL_SLIP_PAID',
     resource: 'payroll_slip',
     resourceId: slip.id,
-    details: { employeeId: slip.employeeId, netSalary: slip.netSalary, periodMonth: slip.periodMonth },
+    details: { employeeId: slip.employeeId, netSalary: slip.netSalary, periodMonth: slip.periodMonth, demo: true },
   });
-  return res.json({ data: slip });
+  return res.json({ data: slip, simulated: true, message: '[DEMO] Simulasi pencairan slip gaji tercatat (bukan transfer bank nyata).' });
 });
 
 // M17: Library Management
@@ -3672,10 +3735,26 @@ apiRouter.get('/schools/:schoolId/counseling/cases', requireAuth, (req: Request,
     });
   }
 
-  const cases = db.counselingCases.filter(c => c.schoolId === schoolId);
+  const cases = db.counselingCases.filter(c => c.schoolId === schoolId && c.tenantId === auth.tenantId);
   const enriched = cases.map(c => {
-    const student = db.students.find(s => s.id === c.studentId);
-    return { ...c, studentName: student?.fullName };
+    const student = db.students.find(s => s.id === c.studentId && s.tenantId === auth.tenantId);
+    const redactNotes = c.confidentialityLevel === 'STRICT_BK_ONLY' && auth.role === 'YAYASAN_ADMIN';
+    return {
+      ...c,
+      confidentialNotes: redactNotes ? '[Dibatasi: Catatan privat unit BK]' : c.confidentialNotes,
+      notesRedacted: redactNotes || undefined,
+      studentName: student?.fullName,
+    };
+  });
+  db.addAuditLog({
+    tenantId: auth.tenantId,
+    schoolId,
+    userId: auth.user.id,
+    userName: auth.user.name,
+    action: 'COUNSELING_CASES_ACCESSED',
+    resource: 'counseling_case',
+    resourceId: schoolId,
+    details: { count: enriched.length },
   });
   return res.json({ data: enriched });
 });
@@ -3763,10 +3842,11 @@ apiRouter.patch('/schools/:schoolId/counseling/cases/:id', requireAuth, (req: Re
 });
 
 apiRouter.get('/schools/:schoolId/counseling/behavior', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
   const { schoolId } = req.params;
-  const records = db.behaviorRecords.filter(b => b.schoolId === schoolId);
+  const records = db.behaviorRecords.filter(b => b.schoolId === schoolId && b.tenantId === auth.tenantId);
   const enriched = records.map(b => {
-    const student = db.students.find(s => s.id === b.studentId);
+    const student = db.students.find(s => s.id === b.studentId && s.tenantId === auth.tenantId);
     return { ...b, studentName: student?.fullName };
   });
   return res.json({ data: enriched });
@@ -3783,10 +3863,11 @@ apiRouter.get('/schools/:schoolId/transport/routes',requireAuth,async(req,res,ne
 });
 
 apiRouter.get('/schools/:schoolId/transport/manifest', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
   const { schoolId } = req.params;
-  const pax = db.busPassengers.filter(p => p.schoolId === schoolId);
+  const pax = db.busPassengers.filter(p => p.schoolId === schoolId && p.tenantId === auth.tenantId);
   const enriched = pax.map(p => {
-    const student = db.students.find(s => s.id === p.studentId);
+    const student = db.students.find(s => s.id === p.studentId && s.tenantId === auth.tenantId);
     return { ...p, studentName: student?.fullName };
   });
   return res.json({ data: enriched });
@@ -3794,22 +3875,26 @@ apiRouter.get('/schools/:schoolId/transport/manifest', requireAuth, (req: Reques
 
 // M27: School Health & UKS
 apiRouter.get('/schools/:schoolId/health/profiles', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
   const { schoolId } = req.params;
-  const profiles = db.healthProfiles.filter(h => h.schoolId === schoolId);
+  const profiles = db.healthProfiles.filter(h => h.schoolId === schoolId && h.tenantId === auth.tenantId);
   const enriched = profiles.map(h => {
-    const student = db.students.find(s => s.id === h.studentId);
+    const student = db.students.find(s => s.id === h.studentId && s.tenantId === auth.tenantId);
     return { ...h, studentName: student?.fullName };
   });
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'HEALTH_PROFILES_ACCESSED', resource: 'health_profile', resourceId: schoolId, details: { count: enriched.length } });
   return res.json({ data: enriched });
 });
 
 apiRouter.get('/schools/:schoolId/health/clinic-visits', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
   const { schoolId } = req.params;
-  const visits = db.clinicVisits.filter(v => v.schoolId === schoolId);
+  const visits = db.clinicVisits.filter(v => v.schoolId === schoolId && v.tenantId === auth.tenantId);
   const enriched = visits.map(v => {
-    const student = db.students.find(s => s.id === v.studentId);
+    const student = db.students.find(s => s.id === v.studentId && s.tenantId === auth.tenantId);
     return { ...v, studentName: student?.fullName };
   });
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'CLINIC_VISITS_ACCESSED', resource: 'clinic_visit', resourceId: schoolId, details: { count: enriched.length } });
   return res.json({ data: enriched });
 });
 
@@ -3860,9 +3945,10 @@ apiRouter.post('/schools/:schoolId/health/clinic-visits', requireAuth, (req: Req
 
 // M40: Scholarship & Financial Aid
 apiRouter.get('/schools/:schoolId/scholarships', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
   const { schoolId } = req.params;
-  const programs = db.scholarshipPrograms.filter(p => p.schoolId === schoolId);
-  const applications = db.scholarshipApplications.filter(a => a.schoolId === schoolId);
+  const programs = db.scholarshipPrograms.filter(p => p.schoolId === schoolId && p.tenantId === auth.tenantId);
+  const applications = db.scholarshipApplications.filter(a => a.schoolId === schoolId && a.tenantId === auth.tenantId);
   return res.json({ data: { programs, applications } });
 });
 
@@ -3998,7 +4084,14 @@ apiRouter.post('/schools/:schoolId/emergency/drills', requireAuth, (req: Request
 
 // M36: Student Wellbeing & Anti-Bullying
 apiRouter.get('/schools/:schoolId/wellbeing/reports',requireAuth,async(req,res,next)=>{
- try{const page=parseListPage(req.query);res.json({data:await listSchoolCollection((req as any).auth,req.params.schoolId,'bullyingReports',page),...(page?{page}: {})});}catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
+ try{
+  const auth=(req as any).auth;
+  const page=parseListPage(req.query);
+  const rows=await listSchoolCollection(auth,req.params.schoolId,'bullyingReports',page);
+  const safeRows=rows.map((r:any)=>r.isAnonymous?{...r,complainantName:undefined}:r);
+  db.addAuditLog({tenantId:auth.tenantId,schoolId:req.params.schoolId,userId:auth.user.id,userName:auth.user.name,action:'WELLBEING_REPORTS_ACCESSED',resource:'bullying_report',resourceId:req.params.schoolId,details:{count:safeRows.length}});
+  res.json({data:safeRows,...(page?{page}: {})});
+ }catch(e){if(e instanceof Error&&e.message==='INVALID_PAGE')return deny(res,400,'INVALID_PAGE','Parameter halaman tidak valid.');next(e);}
 });
 
 apiRouter.post('/schools/:schoolId/wellbeing/report', requireAuth, (req: Request, res: Response) => {
@@ -4049,17 +4142,19 @@ apiRouter.patch('/schools/:schoolId/wellbeing/reports/:id', requireAuth, (req: R
   if (!report) return deny(res, 404, 'NOT_FOUND', 'Laporan tidak ditemukan.');
   report.status = parsed.data.status;
   db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'WELLBEING_REPORT_UPDATED', resource: 'bullying_report', resourceId: report.id, details: { status: report.status } });
-  return res.json({ data: report });
+  return res.json({ data: report.isAnonymous ? { ...report, complainantName: undefined } : report });
 });
 
 // M37: Inclusive Education & IEP
 apiRouter.get('/schools/:schoolId/inclusive/iep-plans', requireAuth, (req: Request, res: Response) => {
+  const auth = (req as any).auth;
   const { schoolId } = req.params;
-  const plans = db.inclusiveIepPlans.filter(p => p.schoolId === schoolId);
+  const plans = db.inclusiveIepPlans.filter(p => p.schoolId === schoolId && p.tenantId === auth.tenantId);
   const enriched = plans.map(p => {
-    const student = db.students.find(s => s.id === p.studentId);
+    const student = db.students.find(s => s.id === p.studentId && s.tenantId === auth.tenantId);
     return { ...p, studentName: student?.fullName };
   });
+  db.addAuditLog({ tenantId: auth.tenantId, schoolId, userId: auth.user.id, userName: auth.user.name, action: 'INCLUSIVE_IEP_ACCESSED', resource: 'inclusive_iep_plan', resourceId: schoolId, details: { count: enriched.length } });
   return res.json({ data: enriched });
 });
 
@@ -4996,8 +5091,9 @@ apiRouter.post('/parent-portal/invoices/:id/pay', requireAuth, (req: Request, re
   return res.json({
     data: {
       invoice,
-      receiptNumber: `RCP-PAY-${Date.now()}`,
-      message: 'Simulasi pembayaran SPP berhasil. Tidak ada transaksi uang riil.',
+      receiptNumber: `DEMO-RCP-PAY-${Date.now()}`,
+      simulated: true,
+      message: '[DEMO] Simulasi pembayaran SPP berhasil. Tidak ada transaksi uang riil.',
     },
   });
 });
@@ -5735,4 +5831,5 @@ attachMediaRoutes(apiRouter,requireAuth);
 attachGovernanceRoutes(apiRouter,requireAuth);
 
 attachEventRoutes(apiRouter,requireAuth);
+attachDomainActionRoutes(apiRouter,requireAuth);
 attachOfflineAttendance(apiRouter,requireAuth);

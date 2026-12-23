@@ -41,6 +41,7 @@ export interface HRPayrollViewProps {
   payrollSlips: any[];
   onRefresh: () => void | Promise<void>;
   onOpenAI?: (context: string) => void;
+  demo?: boolean;
 }
 
 type HrTab = 'beranda' | 'employees' | 'attendance' | 'leave' | 'payroll' | 'performance' | 'reports';
@@ -247,6 +248,7 @@ export default function HRPayrollView({
   payrollSlips,
   onRefresh,
   onOpenAI,
+  demo = false,
 }: HRPayrollViewProps) {
   const [activeTab, setActiveTab] = useState<HrTab>('beranda');
   const [academicYear, setAcademicYear] = useState('2026/2027');
@@ -289,7 +291,7 @@ export default function HRPayrollView({
   });
 
   const canManageHr = ['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'].includes(userRole);
-  const canManagePayroll = canManageHr || userRole === 'FINANCE_STAFF';
+  const canManagePayroll = canManageHr || userRole === 'FINANCE_OFFICER';
 
   const empMap = useMemo(() => {
     const m = new Map<string, any>();
@@ -1655,14 +1657,22 @@ export default function HRPayrollView({
                     </div>
 
                     {!isPaid && canManagePayroll && (
-                      <button
-                        type="button"
-                        disabled={isProcessing}
-                        onClick={() => void handlePaySlip(slip.id)}
-                        className="w-full rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
-                      >
-                        Tandai Sudah Dibayarkan
-                      </button>
+                      <div className="space-y-1.5">
+                        {!demo && (
+                          <p className="text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                            Pencairan payroll bank belum dikonfigurasi pada mode produksi.
+                          </p>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isProcessing || !demo}
+                          onClick={() => void handlePaySlip(slip.id)}
+                          title={!demo ? 'Integrasi pencairan bank produksi belum aktif' : 'Simulasi pencairan slip gaji (mode demo)'}
+                          className="w-full rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                        >
+                          {demo ? 'Simulasi Tandai Dibayarkan (Demo)' : 'Pencairan Belum Aktif'}
+                        </button>
+                      </div>
                     )}
                   </div>
                 );
