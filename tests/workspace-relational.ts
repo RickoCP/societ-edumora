@@ -9,11 +9,11 @@ const client=await pool.connect();
 try{
  assert.equal((await client.query("SELECT to_regclass('edumora.schema_version') AS name")).rows[0].name,null,'Requires empty database');
  await client.query('BEGIN');await createRelationalSchema(client);await client.query('COMMIT');
- assert.equal((await client.query('SELECT version FROM edumora.schema_version')).rows[0].version,13);
- // Simulate an installed v8 schema, then exercise the non-destructive v8→v13 migration.
- await client.query('BEGIN');await client.query('DROP TABLE edumora."workspacePreferences", edumora."canteenPayments", edumora."calendarExceptions", edumora."moveSettings", edumora."pickupZones", edumora."pickupSlots", edumora."pickupRequests", edumora."shuttleTrips", edumora."moveDevices", edumora."moveDeviceEvents", edumora."moveFares", edumora."movePayments", edumora."moveOfflineReceipts", edumora."moveTrafficEstimates"');await client.query('UPDATE edumora.schema_version SET version=8');
+ assert.equal((await client.query('SELECT version FROM edumora.schema_version')).rows[0].version,14);
+ // Simulate an installed v8 schema, then exercise the non-destructive v8→v14 migration.
+ await client.query('BEGIN');await client.query('DROP TABLE edumora."workspacePreferences", edumora."canteenPayments", edumora."calendarExceptions", edumora."moveSettings", edumora."pickupZones", edumora."pickupSlots", edumora."pickupRequests", edumora."shuttleTrips", edumora."moveDevices", edumora."moveDeviceEvents", edumora."moveFares", edumora."movePayments", edumora."moveOfflineReceipts", edumora."moveTrafficEstimates", edumora."platformFeatureFlags", edumora."platformAnnouncements", edumora."platformCoupons", edumora."tenantSsoConfigs", edumora."platformSettings"');await client.query('UPDATE edumora.schema_version SET version=8');
  await createRelationalSchema(client);await client.query('COMMIT');
- assert.equal((await client.query('SELECT version FROM edumora.schema_version')).rows[0].version,13);
+ assert.equal((await client.query('SELECT version FROM edumora.schema_version')).rows[0].version,14);
  await client.query('BEGIN');
  const now=new Date().toISOString();
  for(const id of ['alpha','beta']){

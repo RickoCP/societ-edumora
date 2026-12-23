@@ -23,3 +23,15 @@ export const prometheusMetrics:RequestHandler=(req,res)=>{
  output+='process_resident_memory_bytes '+process.memoryUsage().rss+'\nprocess_uptime_seconds '+process.uptime()+'\n';
  res.setHeader('Cache-Control','no-store');return res.type('text/plain').send(output);
 };
+export function getHttpMetricsSummary(){
+ let total=0,errors5xx=0,errors4xx=0,durationSum=0;
+ const byStatus:Record<string,number>={};
+ for(const [key,v] of counts){
+  const status=key.split('|')[1];
+  total+=v.total;durationSum+=v.duration;
+  byStatus[status]=(byStatus[status]||0)+v.total;
+  if(status==='5xx')errors5xx+=v.total;
+  if(status==='4xx')errors4xx+=v.total;
+ }
+ return {inFlight,totalRequests:total,errors4xx,errors5xx,avgDurationMs:total?Math.round((durationSum/total)*10000)/10:0,byStatus};
+}

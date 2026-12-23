@@ -253,7 +253,7 @@ interface AuditLogItem {
   details: Record<string, unknown>;
 }
 
-import {canAccess, defaultTab, groupFor, mobileTabs, parseTab, roleLabels, schoolGroups, shortLabels, shouldRead, admins, teachers, consumers, type TabId} from './app/navigation.ts';
+import {canAccess, defaultTab, groupFor, isPlatformRole, mobileTabs, parseTab, roleLabels, schoolGroups, shortLabels, shouldRead, admins, teachers, consumers, type TabId} from './app/navigation.ts';
 export type { TabId } from './app/navigation.ts';
 
 export interface NavItemDef {
@@ -426,6 +426,9 @@ export default function App() {
   const [syncingAttendance,setSyncingAttendance]=useState(false);
   const [demo, setDemo] = useState(false);
   const [saasOpen,setSaasOpen]=useState(false);
+  const [impersonation,setImpersonation]=useState<{impersonatedBy:string;reason:string;readOnly:boolean}|null>(null);
+  const [platformBanners,setPlatformBanners]=useState<{items:Array<{id:string;title:string;message:string;severity:'INFO'|'WARNING'|'MAINTENANCE'}>;maintenanceMode:boolean;maintenanceMessage:string}>({items:[],maintenanceMode:false,maintenanceMessage:''});
+  const [dismissedBanners,setDismissedBanners]=useState<string[]>([]);
   const [schoolOptions,setSchoolOptions]=useState<Array<{id:string;name:string;npsn?:string;level?:string}>>([]);
   const schoolRequest=useRef<AbortController|null>(null);
   const [planModules,setPlanModules]=useState<string[]|null>(null);
@@ -653,9 +656,20 @@ export default function App() {
     if(activeContext?.schoolId)void loadSchoolData(token,activeContext.schoolId,currentTab,false);
   },[planModules,currentTab,activeContext?.schoolId,activeContext?.role,activeContext?.tenantId,token,saasOpen]);
 
+  useEffect(()=>{
+    if(!token){setPlatformBanners({items:[],maintenanceMode:false,maintenanceMessage:''});setImpersonation(null);return;}
+    const controller=new AbortController();
+    fetch('/api/v1/saas/announcements/active',{headers:{Authorization:'Bearer '+token},signal:controller.signal})
+      .then(r=>r.ok?r.json():null)
+      .then(j=>{if(j?.data&&!controller.signal.aborted)setPlatformBanners(j.data);})
+      .catch(()=>{});
+    return ()=>controller.abort();
+  },[token,activeContext?.tenantId,activeContext?.role]);
+
   const completeLogin=async(session:any)=>{
         vault.current=null;setVaultReady(false);setOfflineAttendance([]);
-        setPlanModules(null);setSaasOpen(['PLATFORM_SUPER_ADMIN','YAYASAN_ADMIN'].includes(session.activeContext.role));schoolRequest.current?.abort();dataCache.current.clear();
+        setPlanModules(null);setSaasOpen(isPlatformRole(session.activeContext.role)||session.activeContext.role==='YAYASAN_ADMIN');schoolRequest.current?.abort();dataCache.current.clear();
+        setImpersonation(session.impersonation||null);
         setSchoolOptions([]);
         const schoolResponse=await fetch('/api/v1/schools',{headers:{Authorization:'Bearer '+session.token}});
         if(schoolResponse.ok)setSchoolOptions((await schoolResponse.json()).data);
@@ -669,6 +683,37 @@ export default function App() {
         setIsBottomSheetOpen(false);
         setRoleDropdownOpen(false);
 
+  };
+  const handleStartImpersonation=async(payload:{token:string;tenantId:string;tenantName:string;schoolId:string|null;schoolName:string|null;role:string;reason:string})=>{
+    sessionStorage.setItem('edumora_platform_return_token',token);
+    schoolRequest.current?.abort();dataCache.current.clear();setPlanModules(null);setSaasOpen(false);
+    setImpersonation({impersonatedBy:user?.id||'platform',reason:payload.reason,readOnly:true});
+    const schoolRes=await fetch('/api/v1/schools',{headers:{Authorization:'Bearer '+payload.token}});
+    if(schoolRes.ok)setSchoolOptions((await schoolRes.json()).data);
+    setActiveContext({tenantId:payload.tenantId,tenantName:payload.tenantName,schoolId:payload.schoolId,schoolName:payload.schoolName,role:payload.role});
+    setToken(payload.token);
+    navigate('overview',true);
+    notify(`Mode dukungan aktif (baca-saja) untuk ${payload.tenantName}.`);
+  };
+  const handleEndImpersonation=async()=>{
+    const returnToken=sessionStorage.getItem('edumora_platform_return_token');
+    try{await fetch('/api/v1/saas/platform/impersonate/end',{method:'POST',headers:{Authorization:'Bearer '+token}});}catch{/* best effort */}
+    sessionStorage.removeItem('edumora_platform_return_token');
+    setImpersonation(null);
+    if(returnToken){
+      const me=await fetch('/api/v1/auth/me',{headers:{Authorization:'Bearer '+returnToken}});
+      if(me.ok){
+        const j=await me.json();
+        setUser(j.data.user);
+        setActiveContext(j.data.activeContext);
+        setAvailableMemberships(j.data.memberships||[]);
+        setToken(returnToken);
+        setSaasOpen(true);
+        notify('Sesi dukungan berakhir. Kembali ke Platform Control Center.');
+        return;
+      }
+    }
+    void logout(true);
   };
   const loginDefaultUser = async (email: string, password?:string, mfaCode?:string, skipOfflinePrompt=false) => {
     if(!password&&!demo)return;
@@ -1272,9 +1317,43 @@ export default function App() {
   };
   const logout=async(skipOfflinePrompt=false)=>{if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}if(offlineAttendance.length&&!skipOfflinePrompt){setPendingOfflineAction({message:vaultReady?'Keluar dari sesi? Arsip presensi terenkripsi tetap tersimpan aman.':'Presensi belum tersinkron. Keluar dan buang antrean sementara?',run:async()=>{await logout(true);}});return;}await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum keluar.','error');return;}vault.current=null;setVaultReady(false);setOfflineAttendance([]);schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setIsBottomSheetOpen(false);setRoleDropdownOpen(false);setSchoolDropdownOpen(false);setThemeModalOpen(false);document.body.style.overflow='';setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);setPlanModules(null);history.replaceState(null,'',window.location.pathname);updateCurrentTab('overview');loadSchoolData('',null);window.scrollTo(0,0);}};
   if(!token)return <ErrorBoundary title="Halaman masuk Edumora"><Suspense fallback={<p className="p-4">Memuat Edumora…</p>}><TenantLogin onLogin={loginDefaultUser} onSso={completeLogin} demo={demo}/></Suspense></ErrorBoundary>;
-  if(saasOpen&&activeContext)return <ErrorBoundary title="Workspace & Langganan"><Suspense fallback={<p className="p-4">Memuat workspace…</p>}><SaaSPanel key={activeContext.tenantId+':'+activeContext.role} token={token} role={activeContext?.role||''} onClose={()=>setSaasOpen(false)} onLogout={()=>void logout()}/></Suspense></ErrorBoundary>;
+  if(saasOpen&&activeContext)return <ErrorBoundary title="Workspace & Langganan"><Suspense fallback={<p className="p-4">Memuat workspace…</p>}><SaaSPanel key={activeContext.tenantId+':'+activeContext.role} token={token} role={activeContext?.role||''} demo={demo} onImpersonate={handleStartImpersonation} onClose={()=>setSaasOpen(false)} onLogout={()=>void logout()}/></Suspense></ErrorBoundary>;
+  const visibleBanners=platformBanners.items.filter(b=>!dismissedBanners.includes(b.id));
   return (
     <div className="min-h-screen bg-[#fdfbf7] dark:bg-[#0b0f17] text-stone-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
+      {impersonation && (
+        <div role="status" className="sticky top-0 z-[60] flex flex-wrap items-center justify-between gap-2 bg-amber-600 px-4 py-2 text-xs font-semibold text-white shadow-sm">
+          <span>
+            Mode Dukungan (Baca-Saja) · Tenant: <strong>{activeContext?.tenantName}</strong> · Alasan: {impersonation.reason}
+          </span>
+          <button type="button" onClick={() => void handleEndImpersonation()} className="rounded-lg bg-white px-3 py-1 text-xs font-bold text-amber-800 hover:bg-amber-50">
+            Akhiri Sesi Dukungan
+          </button>
+        </div>
+      )}
+      {platformBanners.maintenanceMode && !isPlatformRole(activeContext?.role) && (
+        <div role="alert" className="bg-rose-700 px-4 py-2 text-center text-xs font-semibold text-white">
+          Pemeliharaan Terjadwal: {platformBanners.maintenanceMessage || 'Perubahan data dinonaktifkan sementara.'}
+        </div>
+      )}
+      {visibleBanners.map(banner => (
+        <div
+          key={banner.id}
+          role="status"
+          className={`flex items-center justify-between gap-3 px-4 py-2 text-xs font-medium ${
+            banner.severity === 'MAINTENANCE'
+              ? 'bg-rose-100 text-rose-900 border-b border-rose-200 dark:bg-rose-950/60 dark:text-rose-200'
+              : banner.severity === 'WARNING'
+                ? 'bg-amber-100 text-amber-900 border-b border-amber-200 dark:bg-amber-950/60 dark:text-amber-200'
+                : 'bg-indigo-100 text-indigo-900 border-b border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-200'
+          }`}
+        >
+          <span><strong>{banner.title}:</strong> {banner.message}</span>
+          <button type="button" onClick={() => setDismissedBanners(prev => [...prev, banner.id])} className="shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold hover:bg-black/10">
+            Tutup
+          </button>
+        </div>
+      ))}
       {/* PWA Offline / Installation Banner */}
       <PWAInstallPrompt variant="banner" />
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, lazy, Suspense } from 'react';
 import {
   Building2,
   CheckCircle2,
@@ -17,7 +17,10 @@ import {
   Users,
 } from 'lucide-react';
 import IntegrationManagementPanel, { type IntegrationsSnapshot } from './IntegrationManagementPanel.tsx';
+import { isPlatformRole } from '../app/navigation.ts';
 export { TenantLogin } from './TenantLoginView.tsx';
+
+const PlatformControlCenter = lazy(() => import('./platform/PlatformControlCenter.tsx'));
 
 type Plan = {
   code: string;
@@ -28,17 +31,6 @@ type Plan = {
   maxUsers: number;
   aiMonthly: number;
   modules: string[];
-};
-
-type IntegrationAdapter = {
-  id: string;
-  name: string;
-  category: string;
-  state: 'CONFIGURED_SANDBOX' | 'CONFIGURED_UNVERIFIED' | 'DEMO_ONLY' | 'NOT_CONFIGURED';
-  mode: string;
-  notes: string;
-  requiredEnv: string[];
-  missingEnv: string[];
 };
 
 const money = (n: number) =>
@@ -57,29 +49,40 @@ const secondaryBtn =
 const card =
   'rounded-2xl border border-[#e8e3d8] bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#141c28]';
 
-const ADAPTER_STATUS_STYLE: Record<
-  IntegrationAdapter['state'],
-  { label: string; cls: string }
-> = {
-  CONFIGURED_SANDBOX: {
-    label: 'Sandbox',
-    cls: 'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-200',
-  },
-  CONFIGURED_UNVERIFIED: {
-    label: 'Terkonfigurasi · Belum Diverifikasi',
-    cls: 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200',
-  },
-  DEMO_ONLY: {
-    label: 'Demo Sintetis',
-    cls: 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-200',
-  },
-  NOT_CONFIGURED: {
-    label: 'Belum Dikonfigurasi',
-    cls: 'border-stone-200 bg-stone-100 text-stone-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
-  },
-};
+export default function SaaSPanel(props: {
+  token: string;
+  role: string;
+  demo?: boolean;
+  onImpersonate?: (payload: {
+    token: string;
+    tenantId: string;
+    tenantName: string;
+    schoolId: string | null;
+    schoolName: string | null;
+    role: string;
+    reason: string;
+  }) => Promise<void> | void;
+  onClose: () => void;
+  onLogout: () => void;
+}) {
+  if (isPlatformRole(props.role)) {
+    return (
+      <Suspense fallback={<p className="p-6 text-sm text-slate-500">Memuat Platform Control Center…</p>}>
+        <PlatformControlCenter
+          token={props.token}
+          role={props.role}
+          demo={props.demo}
+          onClose={props.onClose}
+          onLogout={props.onLogout}
+          onImpersonate={props.onImpersonate}
+        />
+      </Suspense>
+    );
+  }
+  return <TenantSaaSPanel token={props.token} role={props.role} onClose={props.onClose} onLogout={props.onLogout} />;
+}
 
-export default function SaaSPanel({
+function TenantSaaSPanel({
   token,
   role,
   onClose,
@@ -90,9 +93,12 @@ export default function SaaSPanel({
   onClose: () => void;
   onLogout: () => void;
 }) {
-  const admin = role === 'PLATFORM_SUPER_ADMIN';
+  const admin = isPlatformRole(role);
   const owner = role === 'YAYASAN_ADMIN';
   const [section,setSection]=useState('overview');
+  const [couponCode,setCouponCode]=useState('');
+  const [replyTicketId,setReplyTicketId]=useState<string|null>(null);
+  const [replyDraft,setReplyDraft]=useState('');
   const canSeeIntegrations = [
     'PLATFORM_SUPER_ADMIN',
     'YAYASAN_ADMIN',
@@ -1678,9 +1684,40 @@ export default function SaaSPanel({
             </h2>
             <p className="text-sm tabular-nums">Harga paket: {money(quote.baseAmount)}</p>
             <p className="text-sm tabular-nums">Kredit sisa periode: {money(quote.creditAmount)}</p>
+            {quote.discountAmount > 0 && (
+              <p className="text-sm font-medium text-emerald-700 tabular-nums dark:text-emerald-400">
+                Diskon promo ({quote.couponCode}): -{money(quote.discountAmount)}
+              </p>
+            )}
             <p className="font-mono text-base font-bold tabular-nums">
               Estimasi dibayar: {money(quote.amount)}
             </p>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <input
+                className="w-44 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs uppercase dark:border-slate-700 dark:bg-slate-800"
+                placeholder="Kode promo (opsional)"
+                value={couponCode}
+                onChange={e => setCouponCode(e.target.value.toUpperCase())}
+              />
+              <button
+                type="button"
+                disabled={busy}
+                className={secondaryBtn}
+                onClick={() =>
+                  run(async () => {
+                    setQuote(
+                      await api('/billing/quote', 'POST', {
+                        plan: quote.plan,
+                        billingCycle: quote.billingCycle,
+                        couponCode: couponCode.trim() || undefined,
+                      })
+                    );
+                  })
+                }
+              >
+                Terapkan kupon
+              </button>
+            </div>
             <p className="text-xs text-stone-500">
               Nilai dihitung kembali saat tagihan dibuat; periksa nominal sebelum pembayaran.
             </p>
@@ -1694,8 +1731,10 @@ export default function SaaSPanel({
                     await api('/invoices', 'POST', {
                       plan: quote.plan,
                       billingCycle: quote.billingCycle,
+                      couponCode: quote.couponCode || undefined,
                     });
                     setQuote(null);
+                    setCouponCode('');
                   })
                 }
               >
@@ -1782,23 +1821,66 @@ export default function SaaSPanel({
             (admin ? data?.tickets || [] : tickets).map((t: any) => (
               <div
                 key={t.id}
-                className="flex flex-wrap items-start justify-between gap-2 border-t border-stone-200 py-2.5 dark:border-slate-800"
+                className="space-y-2 border-t border-stone-200 py-2.5 dark:border-slate-800"
               >
-                <div>
-                  <p className="text-sm font-medium">
-                    {t.subject} · <span className="font-mono text-xs">{t.status}</span>
-                  </p>
-                  <p className="text-xs text-stone-600 dark:text-slate-300">{t.message}</p>
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium">
+                      {t.subject} · <span className="font-mono text-xs">{t.status}</span>
+                    </p>
+                    <p className="text-xs text-stone-600 dark:text-slate-300">{t.message}</p>
+                  </div>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      className={secondaryBtn}
+                      onClick={() => setReplyTicketId(replyTicketId === t.id ? null : t.id)}
+                    >
+                      {replyTicketId === t.id ? 'Tutup' : `Balasan (${t.replies?.length || 0})`}
+                    </button>
+                    {admin && t.status === 'OPEN' && (
+                      <button
+                        type="button"
+                        className={secondaryBtn}
+                        disabled={busy}
+                        onClick={() => run(() => api('/platform/support/' + t.id, 'PATCH'))}
+                      >
+                        Selesaikan
+                      </button>
+                    )}
+                  </div>
                 </div>
-                {admin && t.status === 'OPEN' && (
-                  <button
-                    type="button"
-                    className={secondaryBtn}
-                    disabled={busy}
-                    onClick={() => run(() => api('/platform/support/' + t.id, 'PATCH'))}
-                  >
-                    Selesaikan
-                  </button>
+                {replyTicketId === t.id && (
+                  <div className="space-y-2 rounded-xl bg-stone-50 p-3 text-xs dark:bg-slate-900">
+                    {(t.replies || []).map((r: any) => (
+                      <div key={r.id} className="rounded-lg border border-stone-200 bg-white p-2 dark:border-slate-800 dark:bg-slate-950">
+                        <span className="font-semibold">{r.authorName}</span>{' '}
+                        <span className="text-[10px] text-stone-500">({r.authorRole})</span>
+                        <p className="mt-0.5">{r.message}</p>
+                      </div>
+                    ))}
+                    <div className="flex gap-2">
+                      <input
+                        className="flex-1 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
+                        placeholder="Tulis balasan untuk tiket ini..."
+                        value={replyDraft}
+                        onChange={e => setReplyDraft(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        disabled={busy || !replyDraft.trim()}
+                        className={secondaryBtn}
+                        onClick={() =>
+                          run(async () => {
+                            await api('/support/' + t.id + '/replies', 'POST', { message: replyDraft.trim() });
+                            setReplyDraft('');
+                          })
+                        }
+                      >
+                        Kirim
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
             ))

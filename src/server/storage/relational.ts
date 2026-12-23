@@ -1,6 +1,7 @@
 import type {PoolClient} from 'pg';
 import {schema} from './schema.ts';
 import {createHash} from 'node:crypto';
+import {isPlatformRole} from '../platform-roles.ts';
 export type Snapshot=Record<string,any[]>;
 const ident=(value:string)=>'"'+value.replaceAll('"','""')+'"';
 const table=(name:string)=>'edumora.'+ident(name);
@@ -116,6 +117,16 @@ const condition=(name:string)=>name==='tenants'?'"id" = current_setting(\'edumor
 async function createListIndexes(client:PoolClient){
  for(const [name,spec] of Object.entries(schema))if(spec.fields.tenantId&&spec.fields.schoolId)await client.query('CREATE INDEX IF NOT EXISTS '+ident('list_'+name.toLowerCase())+' ON '+table(name)+' ("tenantId","schoolId","_position",'+spec.key.map(ident).join(',')+')');
 }
+async function applySchemaV14ControlCenter(client:PoolClient){
+ await client.query('ALTER TABLE edumora.tenants ADD COLUMN IF NOT EXISTS notes text, ADD COLUMN IF NOT EXISTS "customLimits" jsonb, ADD COLUMN IF NOT EXISTS "archivedAt" text, ADD COLUMN IF NOT EXISTS "retentionPurgeAfter" text, ADD COLUMN IF NOT EXISTS "aiThrottled" boolean');
+ await client.query('ALTER TABLE edumora."saasInvoices" ADD COLUMN IF NOT EXISTS "settlementMethod" text, ADD COLUMN IF NOT EXISTS "manualReference" text, ADD COLUMN IF NOT EXISTS "settledBy" text, ADD COLUMN IF NOT EXISTS "resolvedNote" text, ADD COLUMN IF NOT EXISTS "couponCode" text, ADD COLUMN IF NOT EXISTS "discountAmount" double precision, ADD COLUMN IF NOT EXISTS "taxAmount" double precision, ADD COLUMN IF NOT EXISTS "invoiceNumber" text');
+ await client.query('ALTER TABLE edumora."supportTickets" ADD COLUMN IF NOT EXISTS priority text, ADD COLUMN IF NOT EXISTS category text, ADD COLUMN IF NOT EXISTS "assigneeId" text, ADD COLUMN IF NOT EXISTS "slaDueAt" text, ADD COLUMN IF NOT EXISTS "firstResponseAt" text, ADD COLUMN IF NOT EXISTS "resolvedAt" text, ADD COLUMN IF NOT EXISTS replies jsonb');
+ await client.query('ALTER TABLE edumora."persistedSessions" ADD COLUMN IF NOT EXISTS "impersonatedBy" text, ADD COLUMN IF NOT EXISTS "impersonationReason" text, ADD COLUMN IF NOT EXISTS "impersonationReadOnly" boolean, ADD COLUMN IF NOT EXISTS "createdAt" text');
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS platform_feature_flag_key_uq ON edumora."platformFeatureFlags" (key)');
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS platform_coupon_code_uq ON edumora."platformCoupons" (upper(code))');
+ await client.query('CREATE UNIQUE INDEX IF NOT EXISTS tenant_sso_config_uq ON edumora."tenantSsoConfigs" ("tenantId",issuer)');
+ await client.query('REVOKE INSERT, UPDATE, DELETE ON edumora."tenantSsoConfigs" FROM '+role);
+}
 export async function createRelationalSchema(client:PoolClient){
  await client.query('CREATE SCHEMA IF NOT EXISTS edumora');
  await client.query("DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='edumora_tenant_runtime') THEN CREATE ROLE edumora_tenant_runtime NOLOGIN NOSUPERUSER NOBYPASSRLS; END IF; END $$");
@@ -127,7 +138,7 @@ export async function createRelationalSchema(client:PoolClient){
  const version=await client.query('SELECT version FROM edumora.schema_version WHERE id=1');
  if(version.rowCount){
   let v=version.rows[0].version;
-  if(v<1||v>13)throw Error('Unsupported relational schema version');
+  if(v<1||v>14)throw Error('Unsupported relational schema version');
   const add=async(name:string)=>{
    const spec=schema[name];const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
    const constraints=['PRIMARY KEY (id)','FOREIGN KEY ("tenantId") REFERENCES edumora.tenants(id) DEFERRABLE INITIALLY DEFERRED'];
@@ -139,6 +150,12 @@ export async function createRelationalSchema(client:PoolClient){
    await client.query('DROP POLICY IF EXISTS tenant_isolation ON '+table(name));
    await client.query('CREATE POLICY tenant_isolation ON '+table(name)+' TO '+role+' USING ('+condition(name)+') WITH CHECK ('+condition(name)+')');
    await client.query('GRANT SELECT, INSERT, UPDATE, DELETE ON '+table(name)+' TO '+role);
+  };
+  const addGlobal=async(name:string)=>{
+   const spec=schema[name];const defs=Object.entries(spec.fields).map(([column,[type,nullable]])=>ident(column)+' '+type+(nullable?'':' NOT NULL'));
+   const pk='PRIMARY KEY ('+spec.key.map(ident).join(',')+')';
+   await client.query('CREATE TABLE IF NOT EXISTS '+table(name)+' ('+[...defs,'"_position" integer NOT NULL',pk].join(',')+')');
+   await client.query('GRANT SELECT ON '+table(name)+' TO '+role);
   };
   if(v===1){await add('mediaAssets');v=2;}
   if(v===2){await add('privacyRequests');await add('domainClaims');await client.query('CREATE UNIQUE INDEX IF NOT EXISTS domain_claims_domain_uq ON edumora."domainClaims"(domain)');v=3;}
@@ -163,6 +180,12 @@ export async function createRelationalSchema(client:PoolClient){
   if(v===10){await applySchemaV11Hardening(client);v=11;}
   if(v===11){for(const name of ['moveSettings','pickupZones','pickupSlots','pickupRequests','shuttleTrips'])await add(name);await client.query('ALTER TABLE edumora."busPassengers" ADD COLUMN IF NOT EXISTS "stopLocation" jsonb');v=12;}
   if(v===12){for(const name of ['moveDevices','moveDeviceEvents','moveFares','movePayments','moveOfflineReceipts','moveTrafficEstimates'])await add(name);await client.query('ALTER TABLE edumora."moveSettings" ADD COLUMN IF NOT EXISTS "trafficEnabled" boolean');await client.query('ALTER TABLE edumora."pickupRequests" ADD COLUMN IF NOT EXISTS "calledAt" text');v=13;}
+  if(v===13){
+   for(const name of ['platformFeatureFlags','platformAnnouncements','platformCoupons','platformSettings'])await addGlobal(name);
+   await add('tenantSsoConfigs');
+   await applySchemaV14ControlCenter(client);
+   v=14;
+  }
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');
   await client.query('CREATE UNIQUE INDEX IF NOT EXISTS workspace_pref_unique ON edumora."workspacePreferences" ("tenantId","schoolId","userId")');
@@ -211,7 +234,8 @@ export async function createRelationalSchema(client:PoolClient){
  await client.query('CREATE UNIQUE INDEX ON edumora."domainClaims"(domain)');
  await addEventConstraints(client);
  await applySchemaV11Hardening(client);
- await client.query('INSERT INTO edumora.schema_version VALUES (1,13)');
+ await applySchemaV14ControlCenter(client);
+ await client.query('INSERT INTO edumora.schema_version VALUES (1,14)');
  await client.query('REVOKE INSERT, UPDATE, DELETE ON edumora."tenantAddons" FROM '+role);
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_subject ON edumora."ssoBindings" ("tenantId",issuer,subject)');
  await client.query('CREATE UNIQUE INDEX IF NOT EXISTS sso_binding_user ON edumora."ssoBindings" ("tenantId","userId")');
@@ -232,7 +256,7 @@ export async function lookupTenantScope(client:PoolClient,authorization:string|u
  const hash=createHash('sha256').update(authorization.slice(7)).digest('hex');
  const result=await client.query('SELECT "tenantId",role FROM edumora."persistedSessions" WHERE "tokenHash"=$1 AND "expiresAt">$2',[hash,Date.now()]);
  const session=result.rows[0];
- if(!session||session.role==='PLATFORM_SUPER_ADMIN')return null;
+ if(!session||isPlatformRole(session.role))return null;
  return session.tenantId;
 }
 export async function enterTenantScope(client:PoolClient,tenantId:string){

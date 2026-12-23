@@ -76,6 +76,7 @@ export function attachMoveDevices(router:Router,auth:RequestHandler){
 
  router.post(root+'/devices',auth,(req,res)=>{
   const {a,schoolId}=ctx(req),same=scope(a,schoolId);
+  if(!admin(a)&&a.role!=='SHUTTLE_DRIVER')return deny(res,403,'FORBIDDEN','Akses pendaftaran perangkat ditolak.');
   const p=z.object({name:z.string().trim().min(1).max(100),kind,routeId:id.optional(),zoneId:id.optional(),viewerUrl:viewerUrl.optional()}).safeParse(req.body);
   if(!p.success)return deny(res,400,'INVALID_DEVICE','Perangkat tidak valid.');
   const v=p.data;

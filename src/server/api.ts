@@ -144,9 +144,19 @@ apiRouter.get('/auth/me', requireAuth, (req: Request, res: Response) => {
   const ssoTenant=sessionStore.getSession(req.headers.authorization!.substring(7))?.ssoTenantId;
   const memberships = db.memberships.filter(m => m.userId === auth.user.id && m.status === 'ACTIVE'&&(!ssoTenant||m.tenantId===ssoTenant));
 
+  const impersonation = auth.impersonatedBy ? {
+    impersonatedBy: auth.impersonatedBy,
+    reason: auth.impersonationReason || '',
+    readOnly: auth.impersonationReadOnly !== false,
+  } : null;
+  const mfaProfile = db.mfaProfiles.find(m => m.id === auth.user.id && m.enabled);
+  const mfaSetupRecommended = Boolean(db.platformSettings[0]?.requireMfaForAdmins && !mfaProfile && (auth.role === 'YAYASAN_ADMIN' || auth.role.startsWith('PLATFORM_')));
+
   return res.json({
     data: {
       user: { id: auth.user.id, name: auth.user.name, email: auth.user.email },
+      impersonation,
+      mfaSetupRecommended,
       activeContext: {
         tenantId: auth.tenantId,
         tenantName: tenant?.name,
@@ -5612,6 +5622,7 @@ apiRouter.post('/ai/generate-pedagogical-advice', requireAuth, async (req: Reque
   let sources=planFor(auth.tenantId).modules.includes('M47')?retrieveKnowledge(auth,[prompt,subject,studentNeeds].filter(Boolean).join(' '),schoolId||auth.schoolId||undefined):[];
 
   const month=new Date().toISOString().slice(0,7);
+  if(db.tenants.find(t=>t.id===auth.tenantId)?.aiThrottled) return deny(res,429,'AI_THROTTLED','Akses AI tenant ini sedang dibatasi sementara oleh administrator platform.');
   let retrievalMode='LEXICAL';
   let usage=db.saasUsage.find(x=>x.tenantId===auth.tenantId&&x.month===month);
   if(!usage){usage={tenantId:auth.tenantId,month,ai:0};db.saasUsage.push(usage);}

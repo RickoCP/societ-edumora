@@ -23,11 +23,32 @@ export const tabModules: Partial<Record<TabId,string[]>> = {
 export const admins = ['YAYASAN_ADMIN','SCHOOL_PRINCIPAL','SCHOOL_ADMIN'];
 export const teachers = ['TEACHER','HOMEROOM_TEACHER'];
 export const consumers = ['STUDENT','PARENT_GUARDIAN'];
-export const roleLabels:Record<string,string> = {PLATFORM_SUPER_ADMIN:'Super Admin',YAYASAN_ADMIN:'Admin Yayasan',SCHOOL_PRINCIPAL:'Kepala Sekolah',SCHOOL_ADMIN:'Admin Sekolah',HOMEROOM_TEACHER:'Wali Kelas',TEACHER:'Guru',STUDENT:'Siswa',PARENT_GUARDIAN:'Orang Tua',LIBRARIAN:'Petugas Perpustakaan',CANTEEN_OPERATOR:'Petugas Kantin',FINANCE_OFFICER:'Bendahara',PICKUP_OFFICER:'Petugas Penjemputan',SHUTTLE_DRIVER:'Pengemudi Shuttle',SHUTTLE_ASSISTANT:'Pendamping Shuttle'};
+export const platformRoles = ['PLATFORM_SUPER_ADMIN','PLATFORM_FINANCE','PLATFORM_SUPPORT','PLATFORM_OPS','PLATFORM_SECURITY'] as const;
+export const isPlatformRole = (role?: string | null): boolean => !!role && (platformRoles as readonly string[]).includes(role);
+export const roleLabels:Record<string,string> = {
+  PLATFORM_SUPER_ADMIN:'Super Admin Platform',
+  PLATFORM_FINANCE:'Keuangan & Billing',
+  PLATFORM_SUPPORT:'Dukungan Tenant',
+  PLATFORM_OPS:'Operasional & SRE',
+  PLATFORM_SECURITY:'Keamanan & Kepatuhan',
+  YAYASAN_ADMIN:'Admin Yayasan',
+  SCHOOL_PRINCIPAL:'Kepala Sekolah',
+  SCHOOL_ADMIN:'Admin Sekolah',
+  HOMEROOM_TEACHER:'Wali Kelas',
+  TEACHER:'Guru',
+  STUDENT:'Siswa',
+  PARENT_GUARDIAN:'Orang Tua',
+  LIBRARIAN:'Petugas Perpustakaan',
+  CANTEEN_OPERATOR:'Petugas Kantin',
+  FINANCE_OFFICER:'Bendahara',
+  PICKUP_OFFICER:'Petugas Penjemputan',
+  SHUTTLE_DRIVER:'Pengemudi Shuttle',
+  SHUTTLE_ASSISTANT:'Pendamping Shuttle'
+};
 export const shortLabels:Partial<Record<TabId,string>> = {overview:'Beranda',portals:'Beranda',timetables:'Jadwal',attendance:'Presensi',grading:'Nilai',lms:'Belajar',cbt:'Ujian',finance:'Tagihan',students:'Siswa',canteen_wallet:'Kantin',events:'Kegiatan',analytics:'Laporan',announcements:'Info',transport_move:'Jemputan'};
 export function canAccess(tab:TabId, role:string, modules:string[]|null, demo=false, school=true):boolean {
   if(!school && tab!=='modules')return false;
-  if(role==='PLATFORM_SUPER_ADMIN'&&!demo)return false;
+  if(isPlatformRole(role)&&!(role==='PLATFORM_SUPER_ADMIN'&&demo))return false;
   const admin=admins.includes(role)||(demo&&role==='PLATFORM_SUPER_ADMIN');
   const teacher=teachers.includes(role);
   const student=role==='STUDENT', parent=role==='PARENT_GUARDIAN';

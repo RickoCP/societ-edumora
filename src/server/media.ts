@@ -10,8 +10,13 @@ export interface MediaAsset {id:string;tenantId:string;schoolId:string;objectKey
 const max=5*1024*1024;
 const quota:Record<string,number>={BASIC:100*1024**2,PRO:1024**3,FOUNDATION:5*1024**3,ENTERPRISE:20*1024**3};
 // Strictly isolated in-memory blob store used ONLY in Preview/Demo when S3 is not configured.
-const demoBlobStore=new Map<string,Buffer>();
-export function seedDemoMediaBlob(objectKey:string,buffer:Buffer){demoBlobStore.set(objectKey,buffer);}
+// Stored lazily via globalThis to avoid TDZ errors under circular imports (db.ts -> demo-seed-enrichment.ts -> media.ts).
+function getDemoBlobStore(): Map<string, Buffer> {
+  const g = globalThis as { __edumoraDemoBlobStore?: Map<string, Buffer> };
+  if (!g.__edumoraDemoBlobStore) g.__edumoraDemoBlobStore = new Map<string, Buffer>();
+  return g.__edumoraDemoBlobStore;
+}
+export function seedDemoMediaBlob(objectKey:string,buffer:Buffer){getDemoBlobStore().set(objectKey,buffer);}
 const EICAR_SIGNATURE='X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
 export function validMedia(buffer:Buffer,type:string){
  return type==='application/pdf'?buffer.subarray(0,5).toString()==='%PDF-':type==='image/png'?buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])):type==='image/jpeg'?buffer.subarray(0,3).equals(Buffer.from([255,216,255])):false;
@@ -118,7 +123,7 @@ export function attachMediaRoutes(router:Router,requireAuth:RequestHandler){
    const objectKey='tenant/'+a.tenantId+'/school/'+req.params.schoolId+'/'+sha256;
    if(useDemoAdapter){
     if(!scanMediaDemo(buffer))return deny(res,422,'MALWARE_DETECTED','File ditolak oleh scanner demo.');
-    demoBlobStore.set(objectKey,buffer);
+    getDemoBlobStore().set(objectKey,buffer);
    }else{
     if(!await scanMedia(buffer,host!,port))return deny(res,422,'MALWARE_DETECTED','File ditolak oleh scanner.');
     const client=s3();
@@ -154,7 +159,7 @@ export function attachMediaRoutes(router:Router,requireAuth:RequestHandler){
   const a=(req as any).auth as AuthContext;const row=db.mediaAssets.find(f=>f.id===req.params.id&&f.schoolId===req.params.schoolId&&f.tenantId===a.tenantId);if(!row||row.deletedAt)return deny(res,404,'NOT_FOUND','File tidak ditemukan.');
   const {bucket}=config();
   if(!bucket&&demoMode()){
-   const demoBuf=demoBlobStore.get(row.objectKey);
+   const demoBuf=getDemoBlobStore().get(row.objectKey);
    if(!demoBuf)return deny(res,404,'NOT_FOUND','File demo tidak tersedia.');
    res.setHeader('Content-Disposition','attachment; filename*=UTF-8\'\''+encodeURIComponent(row.name));res.setHeader('Content-Type',row.contentType);res.setHeader('X-Content-Type-Options','nosniff');return res.send(demoBuf);
   }

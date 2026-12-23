@@ -1,7 +1,7 @@
 // Read-only routes must include every collection used by handler AND authorize/classAccess.
 // Unknown routes deliberately retain compatibility hydration. Writes never use this map.
 import {isDirectSchoolList} from './repositories.ts';
-const base=['tenants','plans','subscriptions','tenantAddons','users','memberships','persistedSessions','schools','auditLogs'];
+const base=['tenants','plans','subscriptions','tenantAddons','users','memberships','persistedSessions','schools','auditLogs','platformSettings'];
 const classes=['classrooms','timetableSlots','students','guardians','studentGuardians'];
 const reads:Record<string,string[]>={
  overview:[...classes,'invoices','attendanceSessions','attendanceRecords','employees','subjects','assignments','examPapers','gradeEntries','assessments','reportCards','announcements','schoolEvents'],
@@ -27,7 +27,32 @@ const reads:Record<string,string[]>={
  'inclusive/iep-plans':['inclusiveIepPlans','students'],'analytics/snapshot':['classrooms','subjects','students','attendanceSessions','attendanceRecords','invoices','gradeEntries','assessments'],
  'knowledge/documents':[],
 };
+const pAuth=['persistedSessions','users','memberships','tenants','schools','platformSettings'];
+export function platformReadAggregate(path:string):ReadonlySet<string>|undefined{
+ if(path==='/saas/platform/overview')return new Set([...pAuth,'subscriptions','plans','saasInvoices','supportTickets','tenantAddons','students','emailJobs','broadcastOutbox','canteenPayments','movePayments','shuttleTrips','aiUsageEntries','saasUsage','mediaAssets','privacyRequests','domainClaims','platformAnnouncements','platformFeatureFlags','platformCoupons','tenantSsoConfigs','moveOfflineReceipts']);
+ if(path==='/saas/platform/tenants'||/^\/saas\/platform\/tenants\/[^/]+$/.test(path))return new Set([...pAuth,'subscriptions','plans','students','classrooms','academicYears','subjects','domainClaims','saasInvoices','tenantAddons','supportTickets','aiUsageEntries','saasUsage','mediaAssets','privacyRequests','saasSettings','tenantSsoConfigs','auditLogs']);
+ if(path==='/saas/platform/invoices'||/^\/saas\/platform\/invoices\/[^/]+\/receipt$/.test(path))return new Set([...pAuth,'saasInvoices','subscriptions','plans','platformCoupons']);
+ if(path==='/saas/platform/audit-logs')return new Set([...pAuth,'auditLogs']);
+ if(path==='/saas/platform/tickets')return new Set([...pAuth,'supportTickets']);
+ if(path==='/saas/platform/queues')return new Set([...pAuth,'emailJobs','broadcastOutbox','saasInvoices','canteenPayments','movePayments']);
+ if(path==='/saas/platform/users'||path==='/saas/platform/sessions'||path==='/saas/platform/team')return new Set([...pAuth,'mfaProfiles']);
+ if(path==='/saas/platform/ai-usage')return new Set([...pAuth,'aiUsageEntries','saasUsage','subscriptions','plans','tenantAddons']);
+ if(path==='/saas/platform/storage')return new Set([...pAuth,'mediaAssets']);
+ if(path==='/saas/platform/domains')return new Set([...pAuth,'domainClaims']);
+ if(path==='/saas/platform/privacy')return new Set([...pAuth,'privacyRequests']);
+ if(path==='/saas/platform/announcements')return new Set([...pAuth,'platformAnnouncements']);
+ if(path==='/saas/platform/feature-flags')return new Set([...pAuth,'platformFeatureFlags']);
+ if(path==='/saas/platform/coupons')return new Set([...pAuth,'platformCoupons']);
+ if(path==='/saas/platform/settings'||path==='/saas/platform/operations/readiness')return new Set([...pAuth,'shuttleTrips','movePayments','moveOfflineReceipts','privacyRequests','emailJobs','broadcastOutbox','saasInvoices','canteenPayments']);
+ if(/^\/saas\/platform\/sso(?:\/[^/]+)?$/.test(path))return new Set([...pAuth,'tenantSsoConfigs']);
+ if(path==='/saas/platform/addons')return new Set([...pAuth,'tenantAddons']);
+ if(path==='/platform/tenants')return new Set([...pAuth,'subscriptions','plans']);
+ if(path==='/saas/announcements/active')return new Set([...pAuth,'platformAnnouncements']);
+ if(path==='/saas/integrations/status')return new Set([...pAuth,'integrationConnectors']);
+ return undefined;
+}
 export function readAggregate(path:string):ReadonlySet<string>|undefined{
+ if(path==='/saas/announcements/active')return new Set([...base,'platformAnnouncements']);
  if(path==='/saas/integrations/status')return new Set([...base,'integrationConnectors']);
  if(path==='/schools'||isDirectSchoolList(path))return new Set(base);
  if(path==='/teacher-portal/me')return new Set([...base,...classes,'subjects','attendanceSessions','attendanceRecords','assessments','courseModules','assignments','examPapers','announcements','schoolEvents']);

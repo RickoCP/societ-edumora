@@ -1,6 +1,6 @@
 import {assertDedicatedCell,dedicatedTenant} from './storage/dedicated-cell.ts';
 import {withRepositoryClient} from './storage/repositories.ts';
-import {readAggregate} from './storage/read-aggregates.ts';
+import {readAggregate,platformReadAggregate} from './storage/read-aggregates.ts';
 import { Pool } from 'pg';
 import type { RequestHandler } from 'express';
 import { db,createRequestDatabase,withRequestDatabase } from './db.ts';
@@ -74,7 +74,7 @@ export async function initializeStorage():Promise<RequestHandler>{
  if(relational){
   const runtime=await pool.connect();try{await assertRuntimeLogin(runtime);
     if(dedicatedTenant()){await runtime.query('BEGIN');try{await enterControlScope(runtime);await assertDedicatedCell(runtime);}finally{await runtime.query('ROLLBACK');}}
-    if(managed){await runtime.query('BEGIN');try{await enterControlScope(runtime);const v=await runtime.query('SELECT version FROM edumora.schema_version WHERE id=1');if(v.rows[0]?.version!==13)throw Error('Database migration required');}finally{await runtime.query('ROLLBACK');}}
+    if(managed){await runtime.query('BEGIN');try{await enterControlScope(runtime);const v=await runtime.query('SELECT version FROM edumora.schema_version WHERE id=1');if(v.rows[0]?.version!==14)throw Error('Database migration required');}finally{await runtime.query('ROLLBACK');}}
   }finally{runtime.release();}
  }
  probe=async()=>{const c=await pool.connect();try{await c.query('BEGIN');if(relational){await enterControlScope(c);await assertDedicatedCell(c);await c.query('SELECT version FROM edumora.schema_version WHERE id=1');}else await c.query('SELECT id FROM edumora_state WHERE id=1');}finally{await c.query('ROLLBACK').catch(()=>{});c.release();}};
@@ -84,8 +84,9 @@ export async function initializeStorage():Promise<RequestHandler>{
   let connection;let before:Snapshot={};let selected:ReadonlySet<string>|undefined;
   try{
    connection=await pool.connect();
-   const publicRead=req.method==='GET'&&/^\/(public\/(sites|domain)\/|saas\/plans$|modules$|auth\/config$|auth\/sso\/config$)/.test(req.path);
-   const tenantData=!/^\/saas\/invoices\/[^/]+\/reconcile$/.test(req.path)&&/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|teacher-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices|privacy|addons|addon-catalog|ai-usage|billing|entitlements|onboarding|integrations)(?:\/|$))/.test(req.path);
+   const publicRead=(req.method==='GET'||req.method==='HEAD')&&/^\/(public\/(sites|domain)\/|saas\/plans$|modules$|auth\/config$|auth\/sso\/config$)/.test(req.path);
+   const platformRead=(req.method==='GET'||req.method==='HEAD')&&/^\/(saas\/platform|platform\/tenants|saas\/integrations\/status|saas\/plans|saas\/announcements\/active)/.test(req.path);
+   const tenantData=!/^\/saas\/invoices\/[^/]+\/reconcile$/.test(req.path)&&/^\/(schools(?:\/|$)|student-portal\/|parent-portal\/|teacher-portal\/|ai\/|saas\/(me|setup|schools|settings|export|support|invoices|privacy|addons|addon-catalog|ai-usage|billing|entitlements|onboarding|integrations|announcements)(?:\/|$))/.test(req.path);
    await connection.query('BEGIN');
    if(relational)await enterControlScope(connection);
    const moveTelemetry=relational&&req.method==='POST'&&/^\/move-devices\/[^/]+\/telemetry$/.test(req.path);
@@ -99,16 +100,17 @@ export async function initializeStorage():Promise<RequestHandler>{
     if(confirmed!==candidate){await connection.query('ROLLBACK');connection.release();return res.status(401).json({error:{code:'INVALID_SESSION'}});}
     await connection.query('SELECT pg_advisory_xact_lock(hashtextextended($1,81372))',[candidate]);
     await enterTenantScope(connection,candidate);
-   }else if(relational&&publicRead){
+   }else if(relational&&(publicRead||platformRead)){
     await connection.query('SELECT pg_advisory_xact_lock_shared(82733001)');
    }else await connection.query('SELECT pg_advisory_xact_lock(82733001)');
    if(relational){
     // Dedicated routes declare their required aggregate collections. Other legacy
     // handlers still use compatibility hydration until migrated individually.
-    if(publicRead)selected=new Set(['tenants','plans','subscriptions','schools','schoolWebsites','domainClaims','admissionPeriods','modules']);
+    if(publicRead)selected=new Set(['tenants','plans','subscriptions','schools','schoolWebsites','domainClaims','admissionPeriods','modules','tenantSsoConfigs','platformSettings']);
+    else if(!candidate&&platformRead)selected=platformReadAggregate(req.path);
     else if(candidate&&req.method==='GET')selected=readAggregate(req.path);
-    if(candidate&&moveTelemetry)selected=new Set(['tenants','plans','subscriptions','tenantAddons','schools','users','memberships','students','smartCards','pickupRequests','pickupZones','shuttleTrips','moveDevices','moveDeviceEvents']);
-    if(candidate&&/^\/schools\/[^/]+\/events(?:\/|$)/.test(req.path))selected=new Set(['tenants','plans','subscriptions','tenantAddons','users','memberships','persistedSessions','schools','students','guardians','studentGuardians','schoolEvents','eventRegistrations','invoices','auditLogs']);
+    if(candidate&&moveTelemetry)selected=new Set(['tenants','plans','subscriptions','tenantAddons','schools','users','memberships','students','smartCards','pickupRequests','pickupZones','shuttleTrips','moveDevices','moveDeviceEvents','platformSettings']);
+    if(candidate&&/^\/schools\/[^/]+\/events(?:\/|$)/.test(req.path))selected=new Set(['tenants','plans','subscriptions','tenantAddons','users','memberships','persistedSessions','schools','students','guardians','studentGuardians','schoolEvents','eventRegistrations','invoices','auditLogs','platformSettings']);
     before=await readRelational(connection,!!candidate,selected);
    }
    else{

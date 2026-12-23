@@ -5,13 +5,25 @@ import {db} from './db.ts';
 import {sessionStore,type AuthContext} from './auth.ts';
 import {checkMfa} from './identity.ts';
 import {deny,tenantActive} from './scope.ts';
+import {isPlatformRole} from './platform-roles.ts';
 
 export interface SsoBinding {id:string;tenantId:string;userId:string;issuer:string;subject:string;createdAt:string}
 const hash=(value:string)=>createHash('sha256').update(value).digest('hex');
-export function ssoConfig(){
+function parseRsaKey(pem:string){
+ const key=createPublicKey(pem.replaceAll('\\n','\n'));
+ if(key.asymmetricKeyType!=='rsa'||(key.asymmetricKeyDetails?.modulusLength||0)<2048)return null;
+ return key;
+}
+export function ssoConfig(tenantId?:string){
+ if(tenantId){
+  const tc=db.tenantSsoConfigs.find(c=>c.tenantId===tenantId&&c.isEnabled);
+  if(tc&&tc.issuer.startsWith('https://')&&tc.clientId&&tc.publicKeyPem){
+   try{const key=parseRsaKey(tc.publicKeyPem);if(key)return {issuer:tc.issuer,clientId:tc.clientId,key,tenantConfig:tc};}catch{return null;}
+  }
+ }
  const issuer=process.env.EDUMORA_SSO_ISSUER,clientId=process.env.EDUMORA_SSO_CLIENT_ID,publicKey=process.env.EDUMORA_SSO_PUBLIC_KEY;
  if(!issuer||!issuer.startsWith('https://')||!clientId||!publicKey)return null;
- try{const key=createPublicKey(publicKey.replaceAll('\\n','\n'));if(key.asymmetricKeyType!=='rsa'||(key.asymmetricKeyDetails?.modulusLength||0)<2048)return null;return {issuer,clientId,key};}catch{return null;}
+ try{const key=parseRsaKey(publicKey);if(!key)return null;return {issuer,clientId,key};}catch{return null;}
 }
 export function verifySsoToken(token:string,nonce:string,config:NonNullable<ReturnType<typeof ssoConfig>>,now=Date.now()){
  if(token.length>16000)return null;
@@ -30,15 +42,20 @@ const tokenInput=z.object({tenantId:z.string().max(150),nonce:nonceInput,idToken
 const browserInput=z.object({slug:z.string().regex(/^[a-z0-9][a-z0-9-]{2,49}$/),state:nonceInput,codeChallenge:z.string().regex(/^[A-Za-z0-9_-]{43}$/),mode:z.enum(['login','link'])});
 const browserFinish=z.object({tenantId:z.string().max(150),nonce:nonceInput,state:nonceInput,verifier:z.string().regex(/^[A-Za-z0-9_-]{43,128}$/),code:z.string().min(1).max(2048),password:z.string().max(256).optional(),mfaCode:z.string().max(64).optional()});
 const pkce=(v:string)=>createHash('sha256').update(v).digest('base64url');
-export function browserSsoConfig(){
- const config=ssoConfig();if(!config)return null;
- try{const authorization=new URL(process.env.EDUMORA_SSO_AUTHORIZATION_URL||''),token=new URL(process.env.EDUMORA_SSO_TOKEN_URL||''),redirect=new URL(process.env.EDUMORA_SSO_REDIRECT_URI||'');
+export function browserSsoConfig(tenantId?:string){
+ const config=ssoConfig(tenantId);if(!config)return null;
+ const tc=(config as {tenantConfig?:typeof db.tenantSsoConfigs[number]}).tenantConfig;
+ const authUrlRaw=tc?.authorizationUrl||process.env.EDUMORA_SSO_AUTHORIZATION_URL||'';
+ const tokenUrlRaw=tc?.tokenUrl||process.env.EDUMORA_SSO_TOKEN_URL||'';
+ const redirectRaw=tc?.redirectUri||process.env.EDUMORA_SSO_REDIRECT_URI||'';
+ try{const authorization=new URL(authUrlUrlOrEmpty(authUrlRaw)),token=new URL(authUrlUrlOrEmpty(tokenUrlRaw)),redirect=new URL(authUrlUrlOrEmpty(redirectRaw));
   if([authorization,token,redirect].some(u=>u.username||u.password||u.hash||u.protocol!=='https:')||redirect.search||redirect.pathname!=='/'||authorization.search||token.search)return null;
   return {...config,authorization,token,redirect};
  }catch{return null;}
 }
+const authUrlUrlOrEmpty=(v:string)=>v;
 function ssoSession(user:typeof db.users[number],tenantId:string){
- const memberships=db.memberships.filter(m=>m.userId===user.id&&m.tenantId===tenantId&&m.status==='ACTIVE'&&m.role!=='PLATFORM_SUPER_ADMIN');
+ const memberships=db.memberships.filter(m=>m.userId===user.id&&m.tenantId===tenantId&&m.status==='ACTIVE'&&!isPlatformRole(m.role));
  const m=memberships[0];if(!m)return null;
  const token=sessionStore.createSession(user.id,m.tenantId,m.schoolId,m.role,m.tenantId);
  const tenant=db.tenants.find(t=>t.id===m.tenantId),school=db.schools.find(s=>s.id===m.schoolId);
@@ -46,12 +63,17 @@ function ssoSession(user:typeof db.users[number],tenantId:string){
  return {token,user:{id:user.id,name:user.name,email:user.email},activeContext:{tenantId:m.tenantId,tenantName:tenant?.name,schoolId:m.schoolId,schoolName:school?.name||null,role:m.role},availableMemberships:memberships.map(x=>({id:x.id,tenantId:x.tenantId,tenantName:tenant?.name,schoolId:x.schoolId,schoolName:db.schools.find(s=>s.id===x.schoolId)?.name||null,role:x.role}))};
 }
 export function attachEnterpriseSso(router:Router,auth:RequestHandler){
- router.get('/auth/sso/config',(_req,res)=>res.json({data:{browserEnabled:!!browserSsoConfig()}}));
+ router.get('/auth/sso/config',(req,res)=>{
+  const slug=typeof req.query.slug==='string'?req.query.slug:undefined;
+  const tenant=slug?db.tenants.find(t=>t.slug===slug):undefined;
+  return res.json({data:{browserEnabled:!!browserSsoConfig(tenant?.id),perTenantConfigured:!!(tenant&&db.tenantSsoConfigs.some(c=>c.tenantId===tenant.id&&c.isEnabled))}});
+ });
  router.post('/auth/sso/authorize',(req,res)=>{
-  const config=browserSsoConfig(),p=browserInput.safeParse(req.body);
-  if(!config)return deny(res,503,'SSO_NOT_CONFIGURED','OIDC browser belum dikonfigurasi.');
+  const p=browserInput.safeParse(req.body);
   if(!p.success)return deny(res,400,'INVALID_SSO','Permintaan tidak valid.');
   const tenant=db.tenants.find(t=>t.slug===p.data.slug&&eligible(t.id));if(!tenant)return deny(res,404,'SSO_UNAVAILABLE','SSO tidak tersedia.');
+  const config=browserSsoConfig(tenant.id);
+  if(!config)return deny(res,503,'SSO_NOT_CONFIGURED','OIDC browser belum dikonfigurasi.');
   const now=Date.now();db.identityChallenges=db.identityChallenges.filter(c=>c.expiresAt>now&&!c.usedAt);
   if(db.identityChallenges.filter(c=>c.kind==='SSO'&&c.tenantId===tenant.id).length>=100)return deny(res,429,'CHALLENGE_LIMIT','Terlalu banyak permintaan SSO.');
   const nonce=randomBytes(32).toString('hex');db.identityChallenges.push({id:randomUUID(),kind:'SSO',tenantId:tenant.id,email:hash(p.data.state+':'+p.data.codeChallenge),role:'OIDC_'+p.data.mode,tokenHash:hash(nonce),expiresAt:now+300000});
@@ -59,8 +81,9 @@ export function attachEnterpriseSso(router:Router,auth:RequestHandler){
   return res.json({data:{url:url.href,tenantId:tenant.id,nonce,expiresIn:300}});
  });
  router.post('/auth/sso/exchange',async(req,res)=>{
-  const config=browserSsoConfig(),p=browserFinish.safeParse(req.body);if(!config||!p.success)return deny(res,400,'INVALID_SSO','Permintaan tidak valid.');
+  const p=browserFinish.safeParse(req.body);if(!p.success)return deny(res,400,'INVALID_SSO','Permintaan tidak valid.');
   const v=p.data;if(!eligible(v.tenantId))return deny(res,403,'SSO_UNAVAILABLE','SSO tidak tersedia.');
+  const config=browserSsoConfig(v.tenantId);if(!config)return deny(res,400,'INVALID_SSO','Permintaan tidak valid.');
   const challenge=db.identityChallenges.find(c=>c.kind==='SSO'&&c.tenantId===v.tenantId&&c.tokenHash===hash(v.nonce)&&['OIDC_login','OIDC_link'].includes(c.role||'')&&c.email===hash(v.state+':'+pkce(v.verifier))&&!c.usedAt&&c.expiresAt>Date.now());
   if(!challenge)return deny(res,401,'SSO_INVALID','State atau PKCE tidak valid.');
   challenge.usedAt=Date.now();
@@ -72,7 +95,7 @@ export function attachEnterpriseSso(router:Router,auth:RequestHandler){
   if(!claims)return deny(res,401,'SSO_INVALID','Identitas tidak valid.');
   const binding=db.ssoBindings.find(b=>b.tenantId===v.tenantId&&b.issuer===config.issuer&&b.subject===claims!.subject);
   const user=db.users.find(u=>u.isActive&&u.emailVerifiedAt&&u.email.toLowerCase()===claims!.email&&(challenge.role==='OIDC_link'||u.id===binding?.userId));
-  if(!user||!db.memberships.some(m=>m.userId===user.id&&m.tenantId===v.tenantId&&m.status==='ACTIVE'&&m.role!=='PLATFORM_SUPER_ADMIN')||challenge.role==='OIDC_link'&&(!v.password||!db.verifyPassword(v.password,user.passwordHash))||!checkMfa(user.id,v.mfaCode))return deny(res,401,'SSO_INVALID','Akun, password atau MFA tidak valid.');
+  if(!user||!db.memberships.some(m=>m.userId===user.id&&m.tenantId===v.tenantId&&m.status==='ACTIVE'&&!isPlatformRole(m.role))||challenge.role==='OIDC_link'&&(!v.password||!db.verifyPassword(v.password,user.passwordHash))||!checkMfa(user.id,v.mfaCode))return deny(res,401,'SSO_INVALID','Akun, password atau MFA tidak valid.');
   if(challenge.role==='OIDC_link'){
    if(db.ssoBindings.some(b=>b.tenantId===v.tenantId&&(b.userId===user.id||b.issuer===config.issuer&&b.subject===claims!.subject)))return deny(res,409,'SSO_ALREADY_LINKED','Identitas sudah terhubung.');
    db.ssoBindings.push({id:randomUUID(),tenantId:v.tenantId,userId:user.id,issuer:config.issuer,subject:claims.subject,createdAt:new Date().toISOString()});
@@ -87,16 +110,17 @@ export function attachEnterpriseSso(router:Router,auth:RequestHandler){
   return res.json({data:{unlinked:true}});
  });
  router.post('/auth/sso/challenge',(req,res)=>{
-  const config=ssoConfig(),tenantId=req.body?.tenantId;
-  if(!config)return deny(res,503,'SSO_NOT_CONFIGURED','SSO belum dikonfigurasi.');
+  const tenantId=req.body?.tenantId;
   if(typeof tenantId!=='string'||!eligible(tenantId))return deny(res,404,'SSO_UNAVAILABLE','SSO tidak tersedia.');
+  const config=ssoConfig(tenantId);
+  if(!config)return deny(res,503,'SSO_NOT_CONFIGURED','SSO belum dikonfigurasi.');
   const t=Date.now();db.identityChallenges=db.identityChallenges.filter(c=>c.expiresAt>t&&!c.usedAt);
   if(db.identityChallenges.filter(c=>c.kind==='SSO'&&c.tenantId===tenantId).length>=100)return deny(res,429,'CHALLENGE_LIMIT','Terlalu banyak permintaan SSO.');
   const nonce=randomBytes(32).toString('hex');db.identityChallenges.push({id:randomUUID(),kind:'SSO',tenantId,email:'',tokenHash:hash(nonce),expiresAt:t+300000});
   return res.json({data:{nonce,issuer:config.issuer,clientId:config.clientId,expiresIn:300}});
  });
  const consume=(v:z.infer<typeof tokenInput>)=>{
-  const config=ssoConfig();if(!config||!eligible(v.tenantId))return null;
+  const config=ssoConfig(v.tenantId);if(!config||!eligible(v.tenantId))return null;
   const challenge=db.identityChallenges.find(c=>c.kind==='SSO'&&!c.role&&c.tenantId===v.tenantId&&c.tokenHash===hash(v.nonce)&&!c.usedAt&&c.expiresAt>Date.now());
   if(!challenge)return null;
   const claims=verifySsoToken(v.idToken,v.nonce,config);if(!claims)return null;
@@ -104,7 +128,7 @@ export function attachEnterpriseSso(router:Router,auth:RequestHandler){
  };
  router.post('/auth/sso/link',auth,(req,res)=>{
   const a=(req as any).auth as AuthContext,p=tokenInput.extend({password:z.string().min(1).max(256)}).safeParse(req.body);
-  if(!p.success||a.tenantId!==p.data.tenantId||a.role==='PLATFORM_SUPER_ADMIN'||!db.verifyPassword(p.data.password,a.user.passwordHash)||!checkMfa(a.user.id,p.data.mfaCode))return deny(res,401,'INVALID_CREDENTIALS','Verifikasi akun diperlukan.');
+  if(!p.success||a.tenantId!==p.data.tenantId||isPlatformRole(a.role)||!db.verifyPassword(p.data.password,a.user.passwordHash)||!checkMfa(a.user.id,p.data.mfaCode))return deny(res,401,'INVALID_CREDENTIALS','Verifikasi akun diperlukan.');
   const claims=consume(p.data);if(!claims||claims.email!==a.user.email.toLowerCase()||!a.user.emailVerifiedAt)return deny(res,401,'SSO_INVALID','Identitas SSO tidak cocok.');
   if(db.ssoBindings.some(b=>b.tenantId===a.tenantId&&(b.userId===a.user.id||b.issuer===claims.issuer&&b.subject===claims.subject)))return deny(res,409,'SSO_ALREADY_LINKED','Identitas sudah terhubung.');
   db.ssoBindings.push({id:randomUUID(),tenantId:a.tenantId,userId:a.user.id,issuer:claims.issuer,subject:claims.subject,createdAt:new Date().toISOString()});return res.status(201).json({data:{linked:true}});

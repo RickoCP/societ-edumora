@@ -1,6 +1,7 @@
 import { db } from './db.ts';
 import type { AuthContext } from './auth.ts';
 import { defaultPlans } from './saas-model.ts';
+import { isPlatformRole } from './platform-roles.ts';
 import { dapodikConfig } from './integrations-status.ts';
 import type { Request, Response } from 'express';
 
@@ -18,7 +19,14 @@ export function planFor(tenantId:string) {
  const plan=db.plans.find(p=>p.code===tenant?.tier) ?? defaultPlans[0];
  const active=db.tenantAddons.filter(a=>a.tenantId===tenantId&&!a.revokedAt&&Date.parse(a.expiresAt)>Date.now());
  const extra=(kind:string)=>active.filter(a=>a.kind===kind).reduce((n,a)=>n+a.quantity,0);
- return {...plan,maxSchools:plan.maxSchools+extra('SCHOOLS'),maxStudents:plan.maxStudents+extra('STUDENTS'),maxUsers:plan.maxUsers+extra('USERS'),aiMonthly:plan.aiMonthly+extra('AI_REQUESTS')};
+ const custom=tenant?.customLimits;
+ return {
+  ...plan,
+  maxSchools:(custom?.maxSchools??plan.maxSchools)+extra('SCHOOLS'),
+  maxStudents:(custom?.maxStudents??plan.maxStudents)+extra('STUDENTS'),
+  maxUsers:(custom?.maxUsers??plan.maxUsers)+extra('USERS'),
+  aiMonthly:(custom?.aiMonthly??plan.aiMonthly)+extra('AI_REQUESTS'),
+ };
 }
 export function tenantActive(tenantId:string) {
  const tenant=db.tenants.find(t=>t.id===tenantId);
@@ -37,9 +45,20 @@ const collectionNames:Record<string,keyof typeof db>={classroomId:'classrooms',s
 const objectCollections:Record<string,keyof typeof db>={'invoices':'invoices','report-cards':'reportCards','cbt':'examPapers','admissions':'admissionApplications','smart-cards':'smartCards','hr':'leaveRequests','parent-conferences':'parentConferences'};
 export function authorize(req:Request,res:Response,auth:AuthContext):boolean {
  const path=req.path;
+ const isMutation=!['GET','HEAD','OPTIONS'].includes(req.method);
+ if(auth.impersonationReadOnly&&isMutation&&path!=='/auth/logout'&&path!=='/saas/platform/impersonate/end'){
+  deny(res,403,'IMPERSONATION_READ_ONLY','Sesi dukungan bersifat baca-saja (read-only). Akhiri sesi dukungan untuk melakukan perubahan.');
+  return false;
+ }
+ const pSettings=db.platformSettings[0];
+ if(pSettings?.maintenanceMode&&isMutation&&!isPlatformRole(auth.role)&&!path.startsWith('/auth/')&&!path.startsWith('/saas/platform/')){
+  deny(res,503,'MAINTENANCE_MODE',pSettings.maintenanceMessage||'Sistem sedang dalam pemeliharaan terjadwal. Silakan coba lagi nanti.');
+  return false;
+ }
  if(path.startsWith('/auth/'))return true;
  if(path.startsWith('/platform/')||path.startsWith('/test/')){
-  if(auth.role!=='PLATFORM_SUPER_ADMIN' || (path.startsWith('/test/')&&!demoMode())) {deny(res,403,'FORBIDDEN','Platform administrator only.');return false;}
+  if(path.startsWith('/test/')&&(auth.role!=='PLATFORM_SUPER_ADMIN'||!demoMode())){deny(res,403,'FORBIDDEN','Platform administrator only.');return false;}
+  if(path.startsWith('/platform/')&&!isPlatformRole(auth.role)){deny(res,403,'FORBIDDEN','Platform administrator only.');return false;}
   return true;
  }
  if(path.startsWith('/saas/'))return true; // dedicated route-level policies

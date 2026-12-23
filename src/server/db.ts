@@ -8,7 +8,7 @@ import type {SchoolEvent,EventRegistration} from './events.ts';
 import type {PrivacyRequest,DomainClaim} from './governance.ts';
 import type {MediaAsset} from './media.ts';
 import type {IdentityChallenge,MfaProfile,EmailJob} from './identity.ts';
-import { defaultPlans, type Plan, type Subscription, type SaaSInvoice, type SaaSUsage, type TenantAddon, type AIUsageEntry, type SaaSSettings, type PersistedSession, type SupportTicket, type PlanCode } from './saas-model.ts';
+import { defaultPlans, defaultPlatformFeatureFlags, type Plan, type Subscription, type SaaSInvoice, type SaaSUsage, type TenantAddon, type AIUsageEntry, type SaaSSettings, type PersistedSession, type SupportTicket, type PlanCode, type PlatformFeatureFlag, type PlatformAnnouncement, type PlatformCoupon, type TenantSsoConfig, type PlatformSettings } from './saas-model.ts';
 import { enrichDemoDatabase } from './demo-seed-enrichment.ts';
 
 export interface Tenant {
@@ -19,6 +19,11 @@ export interface Tenant {
   status: 'ACTIVE' | 'TRIAL' | 'SUSPENDED' | 'CANCELLED';
   createdAt: string;
   updatedAt: string;
+  notes?: string;
+  customLimits?: { maxSchools?: number; maxStudents?: number; maxUsers?: number; aiMonthly?: number };
+  archivedAt?: string;
+  retentionPurgeAfter?: string;
+  aiThrottled?: boolean;
 }
 
 export interface School {
@@ -999,6 +1004,11 @@ export class RelationalDatabase {
   public saasSettings: SaaSSettings[] = [];
   public persistedSessions: PersistedSession[] = [];
   public supportTickets: SupportTicket[] = [];
+  public platformFeatureFlags: PlatformFeatureFlag[] = [];
+  public platformAnnouncements: PlatformAnnouncement[] = [];
+  public platformCoupons: PlatformCoupon[] = [];
+  public tenantSsoConfigs: TenantSsoConfig[] = [];
+  public platformSettings: PlatformSettings[] = [];
   public tenants: Tenant[] = [];
   public schools: School[] = [];
   public users: User[] = [];
@@ -3053,6 +3063,20 @@ export class RelationalDatabase {
 
     // 52. Comprehensive Demo Enrichment (all 50 modules, SaaS, Events, Media, Calendar, Canteen Payments, Multi-school)
     enrichDemoDatabase(this);
+
+    // 53. Platform Control Center defaults
+    this.platformFeatureFlags = defaultPlatformFeatureFlags(now);
+    this.platformSettings = [
+      {
+        id: 'singleton',
+        maintenanceMode: false,
+        maintenanceMessage: '',
+        requireMfaForAdmins: false,
+        sessionTtlHours: 12,
+        addonPrices: {},
+        updatedAt: now,
+      },
+    ];
   }
 }
 
