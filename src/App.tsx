@@ -1317,16 +1317,15 @@ export default function App() {
   };
   const logout=async(skipOfflinePrompt=false)=>{if(syncingAttendance||vaultBusy){notify("Tunggu proses presensi selesai.","error");return;}if(offlineAttendance.length&&!skipOfflinePrompt){setPendingOfflineAction({message:vaultReady?'Keluar dari sesi? Arsip presensi terenkripsi tetap tersimpan aman.':'Presensi belum tersinkron. Keluar dan buang antrean sementara?',run:async()=>{await logout(true);}});return;}await vaultWork.current;if(vaultError&&offlineAttendance.length){notify('Arsip belum aman; sinkronkan sebelum keluar.','error');return;}vault.current=null;setVaultReady(false);setOfflineAttendance([]);schoolRequest.current?.abort();try{await fetch('/api/v1/auth/logout',{method:'POST',headers:{Authorization:'Bearer '+token}});}finally{setIsBottomSheetOpen(false);setRoleDropdownOpen(false);setSchoolDropdownOpen(false);setThemeModalOpen(false);document.body.style.overflow='';setToken('');setUser(null);setActiveContext(null);setSaasOpen(false);setPlanModules(null);history.replaceState(null,'',window.location.pathname);updateCurrentTab('overview');loadSchoolData('',null);window.scrollTo(0,0);}};
   if(!token)return <ErrorBoundary title="Halaman masuk Edumora"><Suspense fallback={<p className="p-4">Memuat Edumora…</p>}><TenantLogin onLogin={loginDefaultUser} onSso={completeLogin} demo={demo}/></Suspense></ErrorBoundary>;
-  if(saasOpen&&activeContext)return <ErrorBoundary title="Workspace & Langganan"><Suspense fallback={<p className="p-4">Memuat workspace…</p>}><SaaSPanel key={activeContext.tenantId+':'+activeContext.role} token={token} role={activeContext?.role||''} demo={demo} onImpersonate={handleStartImpersonation} onClose={()=>setSaasOpen(false)} onLogout={()=>void logout()}/></Suspense></ErrorBoundary>;
   const visibleBanners=platformBanners.items.filter(b=>!dismissedBanners.includes(b.id));
-  return (
-    <div className="min-h-screen bg-[#fdfbf7] dark:bg-[#0b0f17] text-stone-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
+  const topBanners=(
+    <>
       {impersonation && (
         <div role="status" className="sticky top-0 z-[60] flex flex-wrap items-center justify-between gap-2 bg-amber-600 px-4 py-2 text-xs font-semibold text-white shadow-sm">
-          <span>
+          <span className="min-w-0 break-words">
             Mode Dukungan (Baca-Saja) · Tenant: <strong>{activeContext?.tenantName}</strong> · Alasan: {impersonation.reason}
           </span>
-          <button type="button" onClick={() => void handleEndImpersonation()} className="rounded-lg bg-white px-3 py-1 text-xs font-bold text-amber-800 hover:bg-amber-50">
+          <button type="button" onClick={() => void handleEndImpersonation()} className="shrink-0 rounded-lg bg-white px-3 py-1 text-xs font-bold text-amber-800 hover:bg-amber-50">
             Akhiri Sesi Dukungan
           </button>
         </div>
@@ -1336,7 +1335,7 @@ export default function App() {
           Pemeliharaan Terjadwal: {platformBanners.maintenanceMessage || 'Perubahan data dinonaktifkan sementara.'}
         </div>
       )}
-      {visibleBanners.map(banner => (
+      {!isPlatformRole(activeContext?.role) && visibleBanners.map(banner => (
         <div
           key={banner.id}
           role="status"
@@ -1348,12 +1347,46 @@ export default function App() {
                 : 'bg-indigo-100 text-indigo-900 border-b border-indigo-200 dark:bg-indigo-950/60 dark:text-indigo-200'
           }`}
         >
-          <span><strong>{banner.title}:</strong> {banner.message}</span>
+          <span className="min-w-0 break-words"><strong>{banner.title}:</strong> {banner.message}</span>
           <button type="button" onClick={() => setDismissedBanners(prev => [...prev, banner.id])} className="shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold hover:bg-black/10">
             Tutup
           </button>
         </div>
       ))}
+    </>
+  );
+  if(saasOpen&&activeContext)return (
+    <ErrorBoundary title="Workspace & Langganan">
+      {topBanners}
+      <Suspense fallback={<p className="p-4">Memuat workspace…</p>}>
+        <SaaSPanel
+          key={activeContext.tenantId+':'+activeContext.role}
+          token={token}
+          role={activeContext?.role||''}
+          demo={demo}
+          userName={user?.name}
+          userEmail={user?.email}
+          onImpersonate={handleStartImpersonation}
+          onOpenSchool={schoolId => {
+            if (schoolId && schoolId !== activeContext.schoolId) {
+              void switchSchool(activeContext.tenantId, schoolId, activeContext.role);
+            }
+            setSaasOpen(false);
+          }}
+          onOpenAI={ctx => {
+            sessionStorage.setItem('edumora.ai.context', ctx);
+            setSaasOpen(false);
+            setCurrentTab('portals');
+          }}
+          onClose={()=>setSaasOpen(false)}
+          onLogout={()=>void logout()}
+        />
+      </Suspense>
+    </ErrorBoundary>
+  );
+  return (
+    <div className="min-h-screen bg-[#fdfbf7] dark:bg-[#0b0f17] text-stone-900 dark:text-slate-100 flex flex-col font-sans transition-colors duration-200">
+      {topBanners}
       {/* PWA Offline / Installation Banner */}
       <PWAInstallPrompt variant="banner" />
 
@@ -1458,9 +1491,19 @@ export default function App() {
                 </button>
               </div>
 
-              {/* School / Tenant Unit Switcher */}
+              {/* School / Tenant Unit Switcher + Foundation Return CTA */}
               {!isSidebarCollapsed && (
-                <div className="p-3 border-b border-[#e8e3d8] dark:border-slate-800 bg-[#fdfbf7]/70 dark:bg-[#141c28]/60">
+                <div className="p-3 border-b border-[#e8e3d8] dark:border-slate-800 bg-[#fdfbf7]/70 dark:bg-[#141c28]/60 space-y-2">
+                  {(activeContext?.role === 'YAYASAN_ADMIN' || isPlatformRole(activeContext?.role)) && (
+                    <button
+                      type="button"
+                      onClick={() => setSaasOpen(true)}
+                      className="w-full flex items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#5224CC] to-[#7240F0] px-3 py-2 text-xs font-bold text-white shadow-xs hover:brightness-105 transition cursor-pointer"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">Workspace &amp; Langganan</span>
+                    </button>
+                  )}
                   <div className="relative">
                     <button
                       onClick={() => setSchoolDropdownOpen(!schoolDropdownOpen)}
@@ -1471,27 +1514,48 @@ export default function App() {
                           {activeContext?.tenantName || 'Workspace'}
                         </div>
                         <div className="text-xs font-serif font-bold text-stone-900 dark:text-slate-100 truncate">
-                          {activeContext?.schoolName || 'Semua unit'}
+                          {activeContext?.schoolName || 'Pilih Unit Sekolah'}
                         </div>
                       </div>
                       <ChevronDown className="w-3.5 h-3.5 text-stone-400 shrink-0" />
                     </button>
 
                     {schoolDropdownOpen && (
-                      <div className="absolute top-full left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 border border-[#e8e3d8] dark:border-slate-800 rounded-xl shadow-xl p-1.5 z-50 text-xs">
+                      <div className="absolute top-full left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 border border-[#e8e3d8] dark:border-slate-800 rounded-xl shadow-xl p-1.5 z-50 text-xs max-h-72 overflow-y-auto">
                         <div className="text-[10px] font-bold text-stone-400 dark:text-slate-400 uppercase px-2 py-1 font-mono">
                           Pilih Unit Sekolah
                         </div>
-                        {availableMemberships.map(m => (
-                          <button
-                            key={m.id}
-                            onClick={()=>switchSchool(m.tenantId,m.schoolId,m.role)}
-                            className="w-full text-left px-2 py-2 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-indigo-900 dark:hover:text-indigo-300 transition-colors flex items-center justify-between cursor-pointer"
-                          >
-                            <span className="truncate font-medium">{m.schoolName || 'Semua Unit'}</span>
-                            <span className="text-[10px] text-stone-500 dark:text-slate-400 font-mono">{roleLabels[m.role]||m.role}</span>
-                          </button>
-                        ))}
+                        {activeContext?.role === 'YAYASAN_ADMIN' && schoolOptions.length > 0 ? (
+                          schoolOptions.map(s => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onClick={() => {
+                                setSchoolDropdownOpen(false);
+                                void switchSchool(activeContext.tenantId, s.id, activeContext.role);
+                              }}
+                              className={`w-full text-left px-2.5 py-2 rounded-lg transition-colors flex items-center justify-between cursor-pointer ${
+                                activeContext.schoolId === s.id
+                                  ? 'bg-indigo-50 text-[#5224CC] font-bold dark:bg-indigo-950/70 dark:text-indigo-300'
+                                  : 'hover:bg-indigo-50/60 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              <span className="truncate">{s.name}</span>
+                              {s.level && <span className="text-[10px] text-slate-400 font-mono">{s.level}</span>}
+                            </button>
+                          ))
+                        ) : (
+                          availableMemberships.map(m => (
+                            <button
+                              key={m.id}
+                              onClick={()=>switchSchool(m.tenantId,m.schoolId,m.role)}
+                              className="w-full text-left px-2 py-2 rounded-lg hover:bg-indigo-50 dark:hover:bg-slate-800 hover:text-indigo-900 dark:hover:text-indigo-300 transition-colors flex items-center justify-between cursor-pointer"
+                            >
+                              <span className="truncate font-medium">{m.schoolName || 'Semua Unit'}</span>
+                              <span className="text-[10px] text-stone-500 dark:text-slate-400 font-mono">{roleLabels[m.role]||m.role}</span>
+                            </button>
+                          ))
+                        )}
                       </div>
                     )}
                   </div>
@@ -1981,6 +2045,43 @@ export default function App() {
             : ''
         } ${isSidebarCollapsed ? 'lg:pl-24' : 'lg:pl-72'}`}
       >
+        {/* Persistent Foundation/Platform Return Strip inside Portal Sekolah (Mobile + Desktop) */}
+        {(activeContext?.role === 'YAYASAN_ADMIN' || isPlatformRole(activeContext?.role)) && (
+          <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-indigo-200/80 bg-white px-3 py-2 shadow-2xs dark:border-indigo-900/60 dark:bg-[#141c28]">
+            <button
+              type="button"
+              onClick={() => setSaasOpen(true)}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#5224CC] to-[#7240F0] px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:brightness-105 active:scale-[0.99] transition cursor-pointer"
+            >
+              <ChevronLeft className="h-3.5 w-3.5 shrink-0" />
+              <span>Workspace &amp; Langganan</span>
+            </button>
+
+            {activeContext?.role === 'YAYASAN_ADMIN' && schoolOptions.length > 0 && (
+              <label className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <Building2 className="h-3.5 w-3.5 shrink-0 text-[#5224CC] dark:text-indigo-400" />
+                <select
+                  aria-label="Ganti unit sekolah"
+                  value={activeContext.schoolId || ''}
+                  onChange={e => {
+                    if (e.target.value) {
+                      void switchSchool(activeContext.tenantId, e.target.value, activeContext.role);
+                    }
+                  }}
+                  className="max-w-[175px] sm:max-w-[230px] truncate rounded-xl border border-indigo-100 bg-[#FAF9FE] px-2.5 py-1.5 text-xs font-bold text-[#1E164B] focus:border-[#5224CC] focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white cursor-pointer"
+                >
+                  {!activeContext.schoolId && <option value="">Pilih unit sekolah…</option>}
+                  {schoolOptions.map(s => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        )}
+
         {dataErrors.length>0&&<div role="alert" className="mb-3 rounded-lg border border-amber-300 p-3 text-sm">Sebagian data tidak dapat dimuat: {dataErrors.join(", ")}. <button className="underline" onClick={()=>loadSchoolData(token,activeContext?.schoolId||null)}>Coba lagi</button></div>}
         <Suspense fallback={<p role="status" className="p-4 text-sm">Memuat halaman…</p>}>{planModules===null||loading ? (
           <div className="py-20 text-center">
@@ -1988,7 +2089,53 @@ export default function App() {
             <p className="text-xs font-medium text-slate-500">Memuat data operasional...</p>
           </div>
         ) : !entitled(currentTab) ? (
-          <section className="rounded-lg border p-4"><h2 className="text-lg font-bold">Workspace belum tersedia</h2><p className="text-sm">Pilih unit sekolah atau hubungi administrator untuk mengaktifkan akses.</p><button className="mt-3 border rounded-lg p-2" onClick={()=>setSaasOpen(true)}>Pengaturan akun</button></section>
+          <section className="mx-auto max-w-xl rounded-3xl border border-indigo-100 bg-white p-5 sm:p-6 shadow-xs space-y-4 dark:border-slate-800 dark:bg-[#141c28]">
+            <div className="flex items-start gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-indigo-50 text-[#5224CC] dark:bg-indigo-950/70 dark:text-indigo-300">
+                <Building2 className="h-5 w-5" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="text-base sm:text-lg font-extrabold text-[#1E164B] dark:text-white">
+                  {activeContext?.role === 'YAYASAN_ADMIN' && !activeContext.schoolId
+                    ? 'Pilih Unit Sekolah untuk Dibuka'
+                    : 'Workspace belum tersedia'}
+                </h2>
+                <p className="mt-0.5 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                  {activeContext?.role === 'YAYASAN_ADMIN' && !activeContext.schoolId
+                    ? 'Pilih salah satu sekolah di bawah yayasan Anda untuk masuk ke Portal Sekolah, atau kembali ke Workspace & Langganan.'
+                    : 'Pilih unit sekolah atau kembali ke Workspace & Langganan untuk mengelola akses.'}
+                </p>
+              </div>
+            </div>
+
+            {activeContext?.role === 'YAYASAN_ADMIN' && schoolOptions.length > 0 && (
+              <div className="space-y-2">
+                {schoolOptions.map(s => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => void switchSchool(activeContext.tenantId, s.id, activeContext.role)}
+                    className="flex w-full items-center justify-between gap-3 rounded-2xl border border-indigo-100/90 bg-[#FAF9FE] px-3.5 py-3 text-left transition hover:border-indigo-300 hover:bg-indigo-50/60 dark:border-slate-800 dark:bg-slate-900/70 cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-[#1E164B] dark:text-white">{s.name}</p>
+                      <p className="text-xs text-slate-500">{s.level || 'Unit Sekolah'}{s.npsn ? ` · NPSN ${s.npsn}` : ''}</p>
+                    </div>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-[#5224CC]" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setSaasOpen(true)}
+              className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#5224CC] to-[#7240F0] px-4 py-2.5 text-xs sm:text-sm font-bold text-white shadow-xs hover:brightness-105 cursor-pointer"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              <span>Kembali ke Workspace &amp; Langganan</span>
+            </button>
+          </section>
         ) : (
           <>
             {/* VIEW 1: OVERVIEW & DASHBOARD (MODERN ACADEMIC INSTITUTIONAL COCKPIT) */}

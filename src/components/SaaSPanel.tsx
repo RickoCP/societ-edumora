@@ -1,23 +1,65 @@
-import React, { useEffect, useState, lazy, Suspense } from 'react';
+import React, { useEffect, useMemo, useState, lazy, Suspense } from 'react';
 import {
+  Activity,
+  ArrowLeft,
+  ArrowRight,
+  Bell,
   Building2,
   CheckCircle2,
+  ChevronRight,
+  Clock,
   CreditCard,
+  Crown,
+  Download,
   Globe,
+  GraduationCap,
+  Home,
   KeyRound,
   Layers,
   LifeBuoy,
   LogOut,
+  Menu,
+  Palette,
   Plug,
+  Plus,
+  Receipt,
   RefreshCw,
-  Shield,
+  Search,
+  Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
+  Upload,
+  UserCircle2,
   UserPlus,
   Users,
+  X,
+  Zap,
 } from 'lucide-react';
-import IntegrationManagementPanel, { type IntegrationsSnapshot } from './IntegrationManagementPanel.tsx';
+import { type IntegrationsSnapshot } from './IntegrationManagementPanel.tsx';
 import { isPlatformRole } from '../app/navigation.ts';
+import YayasanSchoolViews, { YayasanSettingsSection, type SchoolRowItem } from './yayasan/YayasanSchoolViews.tsx';
+import {
+  YayasanBillingSection,
+  YayasanIntegrationsSection,
+  YayasanSecuritySection,
+  YayasanSupportSection,
+} from './yayasan/YayasanBillingSecurityViews.tsx';
+import {
+  AVATAR_TONES,
+  EdumoraMark,
+  FoundationAiMascot,
+  FoundationHeroIllustration,
+  ROLE_LABEL_ID,
+  cardCls,
+  fieldCls,
+  formatShortDate,
+  initialsOf,
+  money,
+  primaryBtnCls,
+  secondaryBtnCls,
+} from './yayasan/YayasanVisuals.tsx';
+
 export { TenantLogin } from './TenantLoginView.tsx';
 
 const PlatformControlCenter = lazy(() => import('./platform/PlatformControlCenter.tsx'));
@@ -33,26 +75,27 @@ type Plan = {
   modules: string[];
 };
 
-const money = (n: number) =>
-  new Intl.NumberFormat('id-ID', {
-    style: 'currency',
-    currency: 'IDR',
-    maximumFractionDigits: 0,
-  }).format(n);
-
-const field =
-  'mt-1 w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm text-stone-900 placeholder:text-stone-400 focus:border-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100';
-const primaryBtn =
-  'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-indigo-950 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-900 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-indigo-600 dark:hover:bg-indigo-500';
-const secondaryBtn =
-  'inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm font-medium text-stone-800 transition hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800';
-const card =
-  'rounded-2xl border border-[#e8e3d8] bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#141c28]';
+const ASSIGNABLE_ROLES = [
+  'SCHOOL_PRINCIPAL',
+  'SCHOOL_ADMIN',
+  'HOMEROOM_TEACHER',
+  'TEACHER',
+  'PARENT_GUARDIAN',
+  'STUDENT',
+  'LIBRARIAN',
+  'CANTEEN_OPERATOR',
+  'FINANCE_OFFICER',
+  'PICKUP_OFFICER',
+  'SHUTTLE_DRIVER',
+  'SHUTTLE_ASSISTANT',
+];
 
 export default function SaaSPanel(props: {
   token: string;
   role: string;
   demo?: boolean;
+  userName?: string;
+  userEmail?: string;
   onImpersonate?: (payload: {
     token: string;
     tenantId: string;
@@ -62,6 +105,8 @@ export default function SaaSPanel(props: {
     role: string;
     reason: string;
   }) => Promise<void> | void;
+  onOpenSchool?: (schoolId: string) => void;
+  onOpenAI?: (contextPrompt: string) => void;
   onClose: () => void;
   onLogout: () => void;
 }) {
@@ -72,6 +117,8 @@ export default function SaaSPanel(props: {
           token={props.token}
           role={props.role}
           demo={props.demo}
+          userName={props.userName}
+          userEmail={props.userEmail}
           onClose={props.onClose}
           onLogout={props.onLogout}
           onImpersonate={props.onImpersonate}
@@ -79,34 +126,94 @@ export default function SaaSPanel(props: {
       </Suspense>
     );
   }
-  return <TenantSaaSPanel token={props.token} role={props.role} onClose={props.onClose} onLogout={props.onLogout} />;
+  return (
+    <TenantSaaSPanel
+      token={props.token}
+      role={props.role}
+      demo={props.demo}
+      userName={props.userName}
+      userEmail={props.userEmail}
+      onOpenSchool={props.onOpenSchool}
+      onOpenAI={props.onOpenAI}
+      onClose={props.onClose}
+      onLogout={props.onLogout}
+    />
+  );
 }
 
 function TenantSaaSPanel({
   token,
   role,
+  demo,
+  userName,
+  userEmail,
+  onOpenSchool,
+  onOpenAI,
   onClose,
   onLogout,
 }: {
   token: string;
   role: string;
+  demo?: boolean;
+  userName?: string;
+  userEmail?: string;
+  onOpenSchool?: (schoolId: string) => void;
+  onOpenAI?: (contextPrompt: string) => void;
   onClose: () => void;
   onLogout: () => void;
 }) {
-  const admin = isPlatformRole(role);
   const owner = role === 'YAYASAN_ADMIN';
-  const [section,setSection]=useState('overview');
-  const [couponCode,setCouponCode]=useState('');
-  const [replyTicketId,setReplyTicketId]=useState<string|null>(null);
-  const [replyDraft,setReplyDraft]=useState('');
+  const [section, setSection] = useState('overview');
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [seenNotifKey, setSeenNotifKey] = useState('');
+  const [selectedSchoolId, setSelectedSchoolId] = useState<string | null>(null);
+
+  const [couponCode, setCouponCode] = useState('');
+  const [replyTicketId, setReplyTicketId] = useState<string | null>(null);
+  const [replyDraft, setReplyDraft] = useState('');
+
+  const [showAddSchool, setShowAddSchool] = useState(false);
+  const [showBrandingForm, setShowBrandingForm] = useState(false);
+  const [showDomainForm, setShowDomainForm] = useState(false);
+
+  const [userTool, setUserTool] = useState<'list' | 'invite' | 'create' | 'academic' | 'import'>('list');
+  const [userScope, setUserScope] = useState<'all' | 'foundation' | 'school'>('all');
+  const [userSearch, setUserSearch] = useState('');
+  const [showUserToolsBar, setShowUserToolsBar] = useState(false);
+
   const canSeeIntegrations = [
     'PLATFORM_SUPER_ADMIN',
     'YAYASAN_ADMIN',
     'SCHOOL_PRINCIPAL',
     'SCHOOL_ADMIN',
   ].includes(role);
-  const tabs=admin?[['overview','Beranda'],['tenants','Tenant'],['billing','Paket & billing'],['integrations','Integrasi'],['security','Keamanan'],['support','Dukungan']]:owner?[['overview','Beranda'],['schools','Sekolah & onboarding'],['users','Pengguna'],['billing','Paket & billing'],['integrations','Integrasi'],['security','Keamanan & privasi'],['support','Dukungan']]:canSeeIntegrations?[['overview','Akun'],['integrations','Integrasi'],['security','Keamanan & privasi'],['support','Dukungan']]:[['overview','Akun'],['security','Keamanan & privasi'],['support','Dukungan']];
-  const show=(name:string)=>section===name;
+
+  const tabs: Array<[string, string, React.ComponentType<{ className?: string }>]> = owner
+    ? [
+        ['overview', 'Beranda', Home],
+        ['schools', 'Sekolah & onboarding', Layers],
+        ['users', 'Pengguna', Users],
+        ['billing', 'Paket & billing', CreditCard],
+        ['integrations', 'Integrasi', Plug],
+        ['security', 'Keamanan & privasi', ShieldCheck],
+        ['support', 'Dukungan', LifeBuoy],
+      ]
+    : canSeeIntegrations
+      ? [
+          ['overview', 'Akun', Home],
+          ['integrations', 'Integrasi', Plug],
+          ['security', 'Keamanan & privasi', ShieldCheck],
+          ['support', 'Dukungan', LifeBuoy],
+        ]
+      : [
+          ['overview', 'Akun', Home],
+          ['security', 'Keamanan & privasi', ShieldCheck],
+          ['support', 'Dukungan', LifeBuoy],
+        ];
+
+  const show = (name: string) => section === name;
 
   const [quote, setQuote] = useState<any>(null);
   const [catalog, setCatalog] = useState<any[]>([]);
@@ -118,7 +225,6 @@ function TenantSaaSPanel({
   const [aiUsage, setAiUsage] = useState<any>(null);
   const [privacy, setPrivacy] = useState<any[]>([]);
   const [domains, setDomains] = useState<any[]>([]);
-  const [confirmDeleteDomainId, setConfirmDeleteDomainId] = useState<string | null>(null);
   const [integrations, setIntegrations] = useState<IntegrationsSnapshot | null>(null);
   const [mfaEnabled, setMfaEnabled] = useState<boolean>(false);
   const [schoolConnectorSchoolId, setSchoolConnectorSchoolId] = useState<string>('');
@@ -135,9 +241,23 @@ function TenantSaaSPanel({
   const [invoices, setInvoices] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
-  const [confirmCancelTenant, setConfirmCancelTenant] = useState<string | null>(null);
   const [revokeDraft, setRevokeDraft] = useState<{ id: string; decision: string } | null>(null);
+
+  const notify = (msg: string) => {
+    setNotice(msg);
+    setTimeout(() => setNotice(prev => (prev === msg ? '' : prev)), 3800);
+  };
+
+  const navigateTo = (target: string, opts?: { keepSchool?: boolean }) => {
+    setSection(target);
+    setDrawerOpen(false);
+    setNotifOpen(false);
+    setProfileOpen(false);
+    if (!opts?.keepSchool) setSelectedSchoolId(null);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const api = async (path: string, method = 'GET', body?: unknown) => {
     const r = await fetch('/api/v1/saas' + path, {
@@ -167,15 +287,35 @@ function TenantSaaSPanel({
         setSchoolConnectors(Array.isArray(j.data) ? j.data : []);
       }
     } catch {
-      // ignore
+      // ignore transient connector fetch error
+    }
+  };
+
+  const handleSyncConnector = async (targetSchoolId: string, conn: any) => {
+    if (!targetSchoolId || !conn?.id) return;
+    setSyncingConnectorId(conn.id);
+    setError('');
+    try {
+      const r = await fetch(
+        `/api/v1/schools/${encodeURIComponent(targetSchoolId)}/integrations/${encodeURIComponent(conn.id)}/sync`,
+        {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + token },
+        }
+      );
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error?.message || 'Sinkronisasi gagal');
+      notify(`Sinkronisasi ${conn.providerName || conn.type} berhasil.`);
+      await loadSchoolConnectors(targetSchoolId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sinkronisasi gagal');
+    } finally {
+      setSyncingConnectorId(null);
     }
   };
 
   const refresh = async () => {
-    const [mainData, planList] = await Promise.all([
-      api(admin ? '/platform/overview' : '/me'),
-      api('/plans'),
-    ]);
+    const [mainData, planList] = await Promise.all([api('/me'), api('/plans')]);
     setData(mainData);
     setPlans(planList);
     fetch('/api/v1/auth/mfa/status', { headers: { Authorization: 'Bearer ' + token } })
@@ -216,28 +356,22 @@ function TenantSaaSPanel({
       if (results[6].status === 'fulfilled') setAddons(results[6].value);
       if (results[7].status === 'fulfilled') setAiUsage(results[7].value);
     }
-    if (!admin) {
-      const [tkt, prv] = await Promise.allSettled([api('/support'), api('/privacy')]);
-      if (tkt.status === 'fulfilled') setTickets(tkt.value);
-      if (prv.status === 'fulfilled') setPrivacy(prv.value);
-    }
-    if (admin) {
-      api('/platform/addons')
-        .then(setAddons)
-        .catch(() => {});
-    }
+    const [tkt, prv] = await Promise.allSettled([api('/support'), api('/privacy')]);
+    if (tkt.status === 'fulfilled') setTickets(tkt.value);
+    if (prv.status === 'fulfilled') setPrivacy(prv.value);
   };
 
   useEffect(() => {
     refresh().catch(e => setError(e.message));
   }, [token, role]);
 
-  const run = async (fn: () => Promise<unknown>) => {
+  const run = async (fn: () => Promise<unknown>, successMessage?: string) => {
     setBusy(true);
     setError('');
     try {
       await fn();
       await refresh();
+      if (successMessage) notify(successMessage);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Permintaan gagal');
     } finally {
@@ -245,1648 +379,1911 @@ function TenantSaaSPanel({
     }
   };
 
-  const form = (e: React.FormEvent<HTMLFormElement>) => {
+  const formObj = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     return Object.fromEntries(new FormData(e.currentTarget));
   };
 
+  const handleExportJson = () => {
+    void run(async () => {
+      const r = await fetch('/api/v1/saas/export', {
+        headers: { Authorization: 'Bearer ' + token },
+      });
+      if (!r.ok) throw new Error('Ekspor gagal');
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'edumora-tenant-export.json';
+      a.click();
+      URL.revokeObjectURL(url);
+    }, 'Arsip data yayasan berhasil diunduh.');
+  };
+
+  const schoolRows = useMemo<SchoolRowItem[]>(() => {
+    const schoolsList: any[] = Array.isArray(setup?.schools) ? setup.schools : [];
+    const usersList: any[] = Array.isArray(setup?.users) ? setup.users : [];
+    const classList: any[] = Array.isArray(setup?.classrooms) ? setup.classrooms : [];
+    const schoolsById = new Map<string, any>(schoolsList.map(s => [s.id, s]));
+
+    const buildRow = (id: string, name: string, meta: any, steps: any[]): SchoolRowItem => {
+      const doneCount = steps.filter((x: any) => x.done).length;
+      const totalCount = steps.length;
+      const isInactive = meta?.isActive === false || meta?.status === 'INACTIVE';
+      const status: SchoolRowItem['status'] = isInactive
+        ? 'INACTIVE'
+        : totalCount > 0 && doneCount < totalCount
+          ? 'PROCESS'
+          : 'ACTIVE';
+      const userCount = usersList.filter((u: any) => u.schoolId === id).length;
+      const classroomCount = classList.filter((c: any) => c.schoolId === id).length;
+      const rawStudents = Number(meta?.studentCount ?? meta?._count?.students ?? 0);
+      return {
+        id,
+        name,
+        level: meta?.level || '',
+        npsn: meta?.npsn || '',
+        address: meta?.address || '',
+        steps,
+        doneCount,
+        totalCount,
+        status,
+        studentCount: rawStudents,
+        userCount,
+        classroomCount,
+      };
+    };
+
+    if (onboarding.length > 0) {
+      return onboarding.map(ob => buildRow(ob.schoolId, ob.name, schoolsById.get(ob.schoolId), ob.steps || []));
+    }
+    return schoolsList.map(s => buildRow(s.id, s.name, s, []));
+  }, [onboarding, setup]);
+
+  const kpiCards = useMemo(() => {
+    const u = data?.usage || {};
+    const p = data?.plan || {};
+    return [
+      {
+        key: 'schools',
+        label: 'Sekolah',
+        value: Number(u.schools ?? schoolRows.length ?? 0),
+        limit: p.maxSchools,
+        icon: Building2,
+        tone: 'bg-indigo-100/80 text-[#5224CC] dark:bg-indigo-950/80 dark:text-indigo-300',
+        target: 'schools',
+      },
+      {
+        key: 'students',
+        label: 'Siswa',
+        value: Number(u.students ?? 0),
+        limit: p.maxStudents,
+        icon: GraduationCap,
+        tone: 'bg-rose-100/80 text-rose-600 dark:bg-rose-950/70 dark:text-rose-300',
+        target: 'schools',
+      },
+      {
+        key: 'users',
+        label: 'Pengguna',
+        value: Number(u.users ?? setup?.users?.length ?? 0),
+        limit: p.maxUsers,
+        icon: Users,
+        tone: 'bg-sky-100/80 text-sky-600 dark:bg-sky-950/70 dark:text-sky-300',
+        target: 'users',
+      },
+      {
+        key: 'aiRequests',
+        label: 'Layanan AI',
+        value: Number(u.aiRequests ?? aiUsage?.requests ?? 0),
+        limit: p.aiMonthly,
+        icon: Sparkles,
+        tone: 'bg-violet-100/80 text-violet-600 dark:bg-violet-950/70 dark:text-violet-300',
+        target: 'billing',
+      },
+    ];
+  }, [data, schoolRows.length, setup, aiUsage]);
+
+  const recentActivities = useMemo(() => {
+    const items: Array<{
+      id: string;
+      title: string;
+      sub: string;
+      icon: React.ComponentType<{ className?: string }>;
+      tone: string;
+      onClick: () => void;
+    }> = [];
+
+    if (schoolRows.length > 0) {
+      const s0 = schoolRows[0];
+      items.push({
+        id: 'school-' + s0.id,
+        title:
+          s0.status === 'ACTIVE'
+            ? `${s0.name} siap beroperasi`
+            : `Onboarding ${s0.name} (${s0.doneCount}/${s0.totalCount})`,
+        sub: `${schoolRows.length} unit sekolah terdaftar`,
+        icon: Building2,
+        tone: 'bg-amber-100/80 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
+        onClick: () => {
+          setSection('schools');
+          setSelectedSchoolId(s0.id);
+          void loadSchoolConnectors(s0.id);
+        },
+      });
+    }
+
+    if (Array.isArray(setup?.users) && setup.users.length > 0) {
+      const activeUsers = setup.users.filter((u: any) => u.status === 'ACTIVE').length;
+      items.push({
+        id: 'users-summary',
+        title: `${activeUsers} pengguna aktif di yayasan`,
+        sub: `Total ${setup.users.length} akun yayasan & sekolah`,
+        icon: UserPlus,
+        tone: 'bg-indigo-100/80 text-[#5224CC] dark:bg-indigo-950/70 dark:text-indigo-300',
+        onClick: () => navigateTo('users'),
+      });
+    }
+
+    if (invoices.length > 0) {
+      const latest = invoices[0];
+      items.push({
+        id: 'inv-' + latest.id,
+        title: `Tagihan ${latest.addonKind ? `Add-on ${latest.addonKind}` : latest.plan} · ${latest.status}`,
+        sub: `${money(latest.amount)} · ${latest.billingCycle || 'MONTHLY'}`,
+        icon: Receipt,
+        tone: 'bg-emerald-100/80 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
+        onClick: () => navigateTo('billing'),
+      });
+    } else if (data?.plan?.name) {
+      items.push({
+        id: 'plan-active',
+        title: `Paket ${data.plan.name} aktif`,
+        sub: data?.subscription?.periodEnd
+          ? `Berlaku hingga ${formatShortDate(data.subscription.periodEnd)}`
+          : 'Langganan workspace yayasan',
+        icon: Crown,
+        tone: 'bg-emerald-100/80 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300',
+        onClick: () => navigateTo('billing'),
+      });
+    }
+
+    if (tickets.length > 0) {
+      const t0 = tickets[0];
+      items.push({
+        id: 'tkt-' + t0.id,
+        title: `Tiket: ${t0.subject}`,
+        sub: `Status ${t0.status} · ${t0.priority || 'NORMAL'}`,
+        icon: LifeBuoy,
+        tone: 'bg-sky-100/80 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
+        onClick: () => navigateTo('support'),
+      });
+    }
+
+    return items.slice(0, 3);
+  }, [schoolRows, setup, invoices, data, tickets]);
+
+  const connectedIntegrationsCount = useMemo(() => {
+    const raw: any = integrations || {};
+    if (Array.isArray(raw.providers)) {
+      return raw.providers.filter(
+        (p: any) => p.status === 'READY' || p.status === 'ACTIVE' || p.configured === true
+      ).length;
+    }
+    return [raw.sso?.configured, raw.midtrans?.configured, raw.storage?.configured, raw.clamav?.configured].filter(
+      Boolean
+    ).length;
+  }, [integrations]);
+
+  const allUsers: any[] = useMemo(() => (Array.isArray(setup?.users) ? setup.users : []), [setup]);
+  const yayasanUsersCount = useMemo(
+    () => allUsers.filter(m => !m.schoolId || m.role === 'YAYASAN_ADMIN').length,
+    [allUsers]
+  );
+  const schoolUsersCount = allUsers.length - yayasanUsersCount;
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    return allUsers.filter((m: any) => {
+      const isFoundation = !m.schoolId || m.role === 'YAYASAN_ADMIN';
+      if (userScope === 'foundation' && !isFoundation) return false;
+      if (userScope === 'school' && isFoundation) return false;
+      if (!q) return true;
+      const name = String(m.user?.name || '').toLowerCase();
+      const email = String(m.user?.email || '').toLowerCase();
+      const rawRole = String(m.role || '').toLowerCase();
+      const labelRole = String(ROLE_LABEL_ID[m.role] || '').toLowerCase();
+      return name.includes(q) || email.includes(q) || rawRole.includes(q) || labelRole.includes(q);
+    });
+  }, [allUsers, userScope, userSearch]);
+
+  const notifications = useMemo(() => {
+    const items: Array<{
+      id: string;
+      title: string;
+      detail: string;
+      tone: string;
+      icon: React.ComponentType<{ className?: string }>;
+      onClick: () => void;
+    }> = [];
+
+    invoices
+      .filter((i: any) => i.status === 'PENDING')
+      .forEach((inv: any) => {
+        items.push({
+          id: 'inv-' + inv.id,
+          title: `Tagihan ${inv.addonKind ? `Add-on ${inv.addonKind}` : inv.plan} menunggu pembayaran`,
+          detail: `${money(inv.amount)} · Status PENDING`,
+          tone: 'bg-amber-100 text-amber-700 dark:bg-amber-950/70 dark:text-amber-300',
+          icon: Receipt,
+          onClick: () => navigateTo('billing'),
+        });
+      });
+
+    tickets
+      .filter((t: any) => t.status === 'OPEN')
+      .forEach((tkt: any) => {
+        items.push({
+          id: 'tkt-' + tkt.id,
+          title: `Tiket dukungan terbuka: ${tkt.subject}`,
+          detail: `Prioritas ${tkt.priority || 'NORMAL'} · Ketuk untuk melihat balasan`,
+          tone: 'bg-sky-100 text-sky-700 dark:bg-sky-950/70 dark:text-sky-300',
+          icon: LifeBuoy,
+          onClick: () => navigateTo('support'),
+        });
+      });
+
+    domains
+      .filter((d: any) => d.status !== 'VERIFIED')
+      .forEach((dom: any) => {
+        items.push({
+          id: 'dom-' + dom.id,
+          title: `Domain ${dom.domain} menunggu verifikasi DNS`,
+          detail: 'Tambahkan TXT record di Pengaturan Yayasan',
+          tone: 'bg-indigo-100 text-[#5224CC] dark:bg-indigo-950/70 dark:text-indigo-300',
+          icon: Globe,
+          onClick: () => navigateTo('settings'),
+        });
+      });
+
+    schoolRows
+      .filter(s => s.status === 'PROCESS')
+      .forEach(s => {
+        items.push({
+          id: 'ob-' + s.id,
+          title: `Onboarding ${s.name} belum selesai`,
+          detail: `${s.doneCount}/${s.totalCount} langkah kesiapan terpenuhi`,
+          tone: 'bg-violet-100 text-violet-700 dark:bg-violet-950/70 dark:text-violet-300',
+          icon: Clock,
+          onClick: () => {
+            setNotifOpen(false);
+            setSection('schools');
+            setSelectedSchoolId(s.id);
+            void loadSchoolConnectors(s.id);
+          },
+        });
+      });
+
+    return items;
+  }, [invoices, tickets, domains, schoolRows]);
+
+  const notifKey = notifications.map(n => n.id).join('|');
+  const unreadNotifCount = notifKey && seenNotifKey === notifKey ? 0 : notifications.length;
+
+  const handleOpenSchoolPortal = () => {
+    setDrawerOpen(false);
+    setProfileOpen(false);
+    setNotifOpen(false);
+    const firstSchoolId = schoolRows[0]?.id || setup?.schools?.[0]?.id;
+    if (owner && onOpenSchool && firstSchoolId) {
+      onOpenSchool(firstSchoolId);
+      return;
+    }
+    onClose();
+  };
+
+  const tenantDisplayName = data?.settings?.displayName || data?.tenant?.name || 'Workspace Yayasan';
+  const accountDisplayName = userName || (owner ? 'Admin Yayasan' : ROLE_LABEL_ID[role] || 'Pengguna');
+  const accountEmail = userEmail || (owner ? 'Akun Pengelola Yayasan' : '');
+  const periodEndLabel = formatShortDate(data?.subscription?.periodEnd);
+  const isMoreSectionActive = ['integrations', 'security', 'support', 'settings'].includes(section);
+
+  const mobileBottomItems = owner
+    ? [
+        { id: 'overview', label: 'Beranda', icon: Home },
+        { id: 'schools', label: 'Sekolah', icon: Building2 },
+        { id: 'users', label: 'Pengguna', icon: Users },
+        { id: 'billing', label: 'Billing', icon: CreditCard },
+        { id: 'more', label: 'Lainnya', icon: Menu },
+      ]
+    : [
+        { id: 'overview', label: 'Beranda', icon: Home },
+        ...(canSeeIntegrations ? [{ id: 'integrations', label: 'Integrasi', icon: Plug }] : []),
+        { id: 'security', label: 'Keamanan', icon: ShieldCheck },
+        { id: 'support', label: 'Dukungan', icon: LifeBuoy },
+        { id: 'more', label: 'Lainnya', icon: Menu },
+      ];
+
   return (
-    <main className="min-h-screen bg-[#fbf8f1] px-4 py-6 text-stone-900 dark:bg-[#0b111b] dark:text-slate-100 sm:px-8 sm:py-8">
-      <div className="mx-auto max-w-6xl space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#e8e3d8] bg-white px-5 py-4 shadow-xs dark:border-slate-800 dark:bg-[#141c28]">
-          <div>
-            <p className="text-[11px] font-bold tracking-[0.18em] text-indigo-800 uppercase dark:text-amber-300">
-              EDUMORA SAAS
-            </p>
-            <h1 className="mt-0.5 font-serif text-2xl font-bold text-stone-900 dark:text-white">
-              {admin ? 'Platform Control Center' : owner?'Workspace & Langganan':'Pengaturan akun'}
-            </h1>
+    <main className="min-h-screen overflow-x-clip bg-[#F6F5FC] text-slate-900 dark:bg-[#0B101D] dark:text-slate-100">
+      {/* Compact Sticky Top App Bar (<= 54px on Mobile) */}
+      <header className="sticky top-0 z-30 border-b border-indigo-100/80 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-[#111827]/95">
+        <div className="mx-auto flex h-[54px] max-w-6xl items-center justify-between gap-2 px-3.5 sm:h-16 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <EdumoraMark className="h-8 w-8 shrink-0 sm:h-9 sm:w-9" />
+            <div className="min-w-0 leading-tight">
+              <div className="flex items-center gap-1.5">
+                <span className="truncate text-sm font-extrabold tracking-tight text-[#1E164B] sm:text-base dark:text-white">
+                  Edumora SaaS
+                </span>
+                {demo && (
+                  <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                    Demo
+                  </span>
+                )}
+              </div>
+              <p className="truncate text-[11px] font-medium text-slate-500 sm:text-xs dark:text-slate-400">
+                {tenantDisplayName}
+              </p>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Notification Bell (Opens real Notification Center on Mobile & Desktop) */}
             <button
               type="button"
-              className={secondaryBtn}
-              disabled={busy}
-              onClick={() => run(async () => {})}
+              aria-label="Buka pusat notifikasi"
+              aria-expanded={notifOpen}
+              onClick={() => {
+                setProfileOpen(false);
+                setDrawerOpen(false);
+                setNotifOpen(prev => !prev);
+              }}
+              className={`relative inline-flex h-9 w-9 items-center justify-center rounded-xl border transition cursor-pointer ${
+                notifOpen
+                  ? 'border-[#5B2ED6] bg-indigo-50 text-[#5224CC] dark:bg-indigo-950/70 dark:text-indigo-200'
+                  : 'border-indigo-100/80 bg-[#FAF9FE] text-slate-700 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+              }`}
             >
-              <RefreshCw className={`h-4 w-4 ${busy ? 'animate-spin' : ''}`} />
-              Segarkan
+              <Bell className="h-4 w-4" />
+              {unreadNotifCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white ring-2 ring-white dark:ring-slate-900">
+                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+                </span>
+              )}
             </button>
-            <button type="button" className={primaryBtn} onClick={onClose}>
-              Buka sekolah
+
+            {/* Profile Account Button (Opens dedicated Account & Profile Sheet — separate from Lainnya drawer) */}
+            <button
+              type="button"
+              aria-label="Buka profil akun"
+              aria-expanded={profileOpen}
+              onClick={() => {
+                setNotifOpen(false);
+                setDrawerOpen(false);
+                setProfileOpen(prev => !prev);
+              }}
+              className={`inline-flex h-9 w-9 items-center justify-center rounded-xl border transition cursor-pointer ${
+                profileOpen
+                  ? 'border-[#5B2ED6] bg-[#5224CC] text-white'
+                  : 'border-indigo-100/80 bg-[#FAF9FE] text-[#5224CC] hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-900 dark:text-indigo-300'
+              }`}
+            >
+              <UserCircle2 className="h-5 w-5" />
             </button>
-            <button type="button" className={secondaryBtn} onClick={onLogout}>
-              <LogOut className="h-4 w-4" />
-              Keluar
+
+            {/* Desktop action buttons (includes exact 'Keluar' button for E2E) */}
+            <button
+              type="button"
+              onClick={handleOpenSchoolPortal}
+              className="hidden sm:inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#5224CC] to-[#7240F0] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:brightness-105 cursor-pointer"
+            >
+              <Building2 className="h-3.5 w-3.5" />
+              Buka Sekolah
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="hidden sm:inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-indigo-100 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-rose-950/40 dark:hover:text-rose-300 cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Keluar</span>
             </button>
           </div>
-        </header>
+        </div>
+      </header>
 
-        <nav aria-label="Navigasi SaaS" className="sticky top-0 z-20 flex gap-1.5 overflow-x-auto rounded-xl border bg-white dark:bg-slate-900 px-2 py-2">
-          {tabs.map(([id,label])=><button key={id} type="button" aria-current={section===id?'page':undefined} onClick={()=>{setSection(id);window.scrollTo({top:0});}} className={`touch-target shrink-0 rounded-lg px-3 text-sm font-semibold ${section===id?'bg-indigo-950 text-white dark:bg-indigo-600':'text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-slate-800'}`}>{label}</button>)}
+      <div className="mx-auto max-w-6xl space-y-4 px-3.5 pt-3.5 pb-24 sm:px-6 sm:py-5 sm:pb-10">
+        {/* Desktop Horizontal Segmented Navigation Bar (Exact E2E Button Labels) */}
+        <nav
+          aria-label="Navigasi SaaS"
+          className="hidden sm:flex gap-1.5 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {tabs.map(([id, label, Icon]) => {
+            const active = section === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => navigateTo(id)}
+                className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-2xl px-3.5 py-2 text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                  active
+                    ? 'bg-gradient-to-r from-[#5224CC] to-[#6F3EEB] text-white shadow-sm shadow-indigo-500/20'
+                    : 'border border-indigo-100/90 bg-white text-slate-600 hover:bg-indigo-50/70 hover:text-[#3B1AA8] dark:border-slate-800 dark:bg-[#141C2B] dark:text-slate-300 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{label}</span>
+              </button>
+            );
+          })}
         </nav>
+
+        {/* Inline Feedback Banners */}
         {error && (
           <p
             role="alert"
-            className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-800 dark:border-red-900 dark:bg-red-950/60 dark:text-red-200"
+            className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs sm:text-sm font-medium text-rose-800 dark:border-rose-900 dark:bg-rose-950/60 dark:text-rose-200"
           >
             {error}
           </p>
         )}
-
-        {admin && show('overview') && data?.operations && (
-          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-5">
-            {Object.entries(data.operations).map(([k, v]) => (
-              <div key={k} className={card + ' p-4'}>
-                <span className="font-mono text-xs text-stone-500 dark:text-slate-400">{k}</span>
-                <p className="mt-1 font-mono text-2xl font-bold tabular-nums text-stone-900 dark:text-white">
-                  {String(v)}
-                </p>
-              </div>
-            ))}
-          </section>
+        {notice && (
+          <p
+            role="status"
+            className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs sm:text-sm font-medium text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200"
+          >
+            {notice}
+          </p>
         )}
 
-        {!data || (admin && !data.stats) ? (
-          <div className={card + ' flex items-center gap-3 py-8 text-sm text-stone-500'}>
-            <RefreshCw className="h-4 w-4 animate-spin text-indigo-700" />
-            Memuat…
+        {!data ? (
+          <div className={cardCls + ' flex items-center gap-3 py-8 text-sm text-slate-500'}>
+            <RefreshCw className="h-4 w-4 animate-spin text-[#5B2ED6]" />
+            Memuat data workspace…
           </div>
-        ) : admin ? (
-          <>
-            <section hidden={!show('overview')} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {[
-                ['Tenant aktif', data.stats.active],
-                ['Trial', data.stats.trial],
-                ['Pembayaran diterima', money(data.stats.collected)],
-              ].map(([label, value]) => (
-                <div key={String(label)} className={card}>
-                  <p className="text-xs font-medium text-stone-500 dark:text-slate-400">{label}</p>
-                  <div className="mt-1 font-mono text-2xl font-bold tabular-nums text-stone-900 dark:text-white">
-                    {value}
-                  </div>
-                </div>
-              ))}
-            </section>
-
-            <section hidden={!show('tenants')} className={card + ' space-y-3'}>
-              <div className="flex items-center gap-2">
-                <Building2 className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-                <h2 className="font-semibold">Tenant</h2>
-              </div>
-              <div className="divide-y divide-stone-200 dark:divide-slate-800">
-                {data.tenants.map((t: any) => (
-                  <div key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-                    <div>
-                      <p className="font-medium text-stone-900 dark:text-white">{t.name}</p>
-                      <p className="font-mono text-xs text-stone-500 dark:text-slate-400">
-                        {t.tier} · {t.status}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {['ACTIVE', 'SUSPENDED', 'CANCELLED']
-                        .filter(s => s !== t.status)
-                        .map(s =>
-                          s === 'CANCELLED' && confirmCancelTenant === t.id ? (
-                            <span key={s} className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                className="rounded-lg bg-red-600 px-2.5 py-1.5 text-xs font-semibold text-white"
-                                disabled={busy}
-                                onClick={() => {
-                                  setConfirmCancelTenant(null);
-                                  run(() =>
-                                    api('/platform/tenants/' + t.id + '/status', 'PATCH', {
-                                      status: 'CANCELLED',
-                                    })
-                                  );
-                                }}
-                              >
-                                Konfirmasi batal
-                              </button>
-                              <button
-                                type="button"
-                                className="rounded-lg border border-stone-300 px-2.5 py-1.5 text-xs"
-                                onClick={() => setConfirmCancelTenant(null)}
-                              >
-                                Kembali
-                              </button>
-                            </span>
-                          ) : (
-                            <button
-                              key={s}
-                              type="button"
-                              className="rounded-lg border border-stone-300 px-2.5 py-1.5 font-mono text-xs font-medium hover:bg-stone-50 dark:border-slate-700 dark:hover:bg-slate-800"
-                              disabled={busy}
-                              onClick={() => {
-                                if (s === 'CANCELLED') {
-                                  setConfirmCancelTenant(t.id);
-                                } else {
-                                  run(() =>
-                                    api('/platform/tenants/' + t.id + '/status', 'PATCH', {
-                                      status: s,
-                                    })
-                                  );
-                                }
-                              }}
-                            >
-                              {s}
-                            </button>
-                          )
-                        )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            <section hidden={!show('tenants')} className={card}>
-              <h2 className="mb-3 font-semibold">Provisioning pelanggan</h2>
-              <form
-                className="grid gap-3 sm:grid-cols-2"
-                onSubmit={e => {
-                  const f = form(e);
-                  run(() =>
-                    api('/platform/provision', 'POST', {
-                      tenantName: f.tenantName,
-                      slug: f.slug,
-                      name: f.name,
-                      email: f.email,
-                      password: f.password,
-                      school: { name: f.school, npsn: f.npsn, level: f.level },
-                    })
-                  );
-                }}
-              >
-                {[
-                  ['tenantName', 'Nama tenant'],
-                  ['slug', 'Slug'],
-                  ['name', 'Nama admin'],
-                  ['email', 'Email'],
-                  ['password', 'Sandi awal (12+ karakter)'],
-                  ['school', 'Nama sekolah'],
-                  ['npsn', 'NPSN'],
-                ].map(([key, label]) => (
-                  <label key={key} className="text-xs font-medium text-stone-700 dark:text-slate-300">
-                    {label}
-                    <input
-                      className={field}
-                      name={key}
-                      required
-                      type={
-                        key === 'password' ? 'password' : key === 'email' ? 'email' : 'text'
-                      }
-                    />
-                  </label>
-                ))}
-                <label className="text-xs font-medium text-stone-700 dark:text-slate-300">
-                  Jenjang
-                  <select className={field} name="level">
-                    {['TK', 'SD', 'SMP', 'SMA', 'SMK', 'PESANTREN'].map(l => (
-                      <option key={l}>{l}</option>
-                    ))}
-                  </select>
-                </label>
-                <div className="sm:col-span-2">
-                  <button className={primaryBtn} disabled={busy}>
-                    Buat tenant trial
-                  </button>
-                </div>
-              </form>
-            </section>
-          </>
         ) : (
           <>
-            <section hidden={!show('overview')} className={card}>
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <div>
-                  <h2 className="font-serif text-lg font-bold text-stone-900 dark:text-white">
-                    {data.tenant?.name}
-                  </h2>
-                  <p className="mt-0.5 text-xs text-stone-500 dark:text-slate-400">
-                    {data.plan.name} · {data.active ? 'Aktif' : 'Tidak aktif'} ·{' '}
-                    {data.subscription?.periodEnd?.slice(0, 10) || 'Demo'}
-                  </p>
-                </div>
-              </div>
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {Object.entries(data.usage).map(([k, v]) => (
-                  <div
-                    key={k}
-                    className="rounded-xl border border-stone-200 bg-[#fbf8f1] p-3.5 dark:border-slate-700 dark:bg-slate-800/70"
-                  >
-                    <p className="text-xs text-stone-500 dark:text-slate-400">{k}</p>
-                    <p className="mt-1 font-mono text-xl font-bold tabular-nums text-stone-900 dark:text-white">
-                      {String(v)}
-                    </p>
+            {/* ==============================================================
+                SCREEN 1: BERANDA (WORKSPACE YAYASAN)
+                ============================================================== */}
+            {show('overview') && (
+              <div className="space-y-4">
+                {/* Royal Indigo Hero Card (Preserves exact H1 "Workspace & Langganan") */}
+                <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#4D22C3] via-[#6332DD] to-[#8350F8] p-4 sm:p-6 text-white shadow-md shadow-indigo-500/15">
+                  <div className="relative z-10 flex items-center justify-between gap-3">
+                    <div className="min-w-0 max-w-lg space-y-1.5">
+                      {owner && data.plan?.name && (
+                        <div className="inline-flex items-center gap-1.5 rounded-lg bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-indigo-50 backdrop-blur-xs">
+                          <Crown className="h-3 w-3 text-amber-300" />
+                          <span>{data.plan.name}</span>
+                          <span>·</span>
+                          <span>
+                            {data.active ? 'Aktif' : 'Nonaktif'}
+                            {periodEndLabel ? ` s.d. ${periodEndLabel}` : ''}
+                          </span>
+                        </div>
+                      )}
+                      <h1 className="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+                        {owner ? 'Workspace & Langganan' : 'Pengaturan akun'}
+                      </h1>
+                      <p className="text-xs leading-relaxed text-indigo-100/95 sm:text-sm">
+                        {owner
+                          ? 'Kelola seluruh sekolah, pengguna, layanan, dan integrasi Edumora dalam satu tempat.'
+                          : 'Kelola keamanan akun, hak data pribadi, dan tiket dukungan Anda.'}
+                      </p>
+                    </div>
+                    <FoundationHeroIllustration className="h-24 w-28 shrink-0 sm:h-28 sm:w-40" />
                   </div>
-                ))}
-              </div>
-            </section>
+                </section>
 
-            {owner && (
-              <section hidden={!show('schools')} className="grid gap-4 md:grid-cols-2">
-                <form
-                  className={card + ' space-y-3'}
-                  onSubmit={e => {
-                    const f = form(e);
-                    run(() => api('/schools', 'POST', f));
-                  }}
-                >
-                  <h2 className="font-semibold">Tambah sekolah</h2>
-                  <label className="block text-xs font-medium">
-                    Nama
-                    <input name="name" className={field} required />
-                  </label>
-                  <label className="block text-xs font-medium">
-                    NPSN
-                    <input name="npsn" className={field} required />
-                  </label>
-                  <label className="block text-xs font-medium">
-                    Jenjang
-                    <select name="level" className={field}>
-                      {['TK', 'SD', 'SMP', 'SMA', 'SMK', 'PESANTREN'].map(l => (
-                        <option key={l}>{l}</option>
+                {owner ? (
+                  <>
+                    {/* 2x2 KPI Grid (4 cols on sm+) matching Screen 1 */}
+                    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 sm:gap-3">
+                      {kpiCards.map(({ key, label, value, limit, icon: Icon, tone, target }) => (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => navigateTo(target)}
+                          className="flex items-center gap-3 rounded-2xl border border-indigo-100/90 bg-white p-3 sm:p-3.5 text-left shadow-2xs transition hover:border-indigo-300 active:scale-[0.99] dark:border-slate-800 dark:bg-[#141C2B] cursor-pointer"
+                        >
+                          <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tone}`}>
+                            <Icon className="h-5 w-5" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="font-mono text-xl font-extrabold leading-tight tabular-nums text-[#1E164B] dark:text-white">
+                              {value.toLocaleString('id-ID')}
+                              {typeof limit === 'number' && limit > 0 && (
+                                <span className="ml-0.5 text-[11px] font-medium text-slate-400">
+                                  /{limit}
+                                </span>
+                              )}
+                            </p>
+                            <p className="truncate text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                              {label}
+                            </p>
+                          </div>
+                        </button>
                       ))}
-                    </select>
-                  </label>
-                  <button className={primaryBtn} disabled={busy}>
-                    Simpan
-                  </button>
-                </form>
+                    </div>
 
-                <form
-                  className={card + ' space-y-3'}
-                  onSubmit={e => {
-                    const f = form(e);
-                    run(() => api('/settings', 'PATCH', f));
-                  }}
-                >
-                  <h2 className="font-semibold">Branding</h2>
-                  <label className="block text-xs font-medium">
-                    Nama tampilan
-                    <input
-                      name="displayName"
-                      className={field}
-                      defaultValue={data.settings?.displayName || data.tenant?.name}
-                      required
-                    />
-                  </label>
-                  <label className="block text-xs font-medium">
-                    Warna utama
-                    <input
-                      name="primaryColor"
-                      className={field + ' h-11 p-1'}
-                      type="color"
-                      defaultValue={data.settings?.primaryColor || '#312e81'}
-                    />
-                  </label>
-                  <label className="block text-xs font-medium">
-                    Logo HTTPS
-                    <input
-                      name="logoUrl"
-                      className={field}
-                      type="url"
-                      defaultValue={data.settings?.logoUrl || ''}
-                    />
-                  </label>
-                  <button className={primaryBtn} disabled={busy}>
-                    Simpan branding
-                  </button>
-                </form>
-              </section>
-            )}
-          </>
-        )}
-
-        {show('overview')&&!admin&&!owner&&<section className={card}><h2 className="font-semibold">Akun Anda</h2><p className="text-sm text-stone-500">Kelola autentikasi, privasi, dan bantuan melalui menu di atas.</p></section>}
-        {canSeeIntegrations && show('integrations') && !integrations&&<p className="text-sm">Status integrasi belum tersedia. Gunakan Segarkan untuk mencoba lagi.</p>}
-        {canSeeIntegrations && show('integrations') && integrations && (
-          <div className="space-y-4">
-            <IntegrationManagementPanel
-              token={token}
-              role={role}
-              snapshot={integrations}
-              onSnapshotChange={setIntegrations}
-            />
-            {owner && setup?.schools?.length > 0 && (
-              <section className={card + ' space-y-3'}>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Plug className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-                    <h2 className="font-semibold text-sm">Konektor Dapodik &amp; Integrasi Sekolah</h2>
-                  </div>
-                  <select
-                    value={schoolConnectorSchoolId}
-                    onChange={e => {
-                      setSchoolConnectorSchoolId(e.target.value);
-                      void loadSchoolConnectors(e.target.value);
-                    }}
-                    className="rounded-lg border border-stone-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
-                  >
-                    {setup.schools.map((s: any) => (
-                      <option key={s.id} value={s.id}>{s.name}</option>
-                    ))}
-                  </select>
-                </div>
-                {schoolConnectors.length === 0 ? (
-                  <p className="text-xs text-stone-500">Belum ada konektor sekolah terdaftar.</p>
-                ) : (
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    {schoolConnectors.map(conn => (
-                      <div key={conn.id} className="rounded-xl border border-stone-200 p-3 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
-                        <div>
-                          <div className="font-semibold text-stone-900 dark:text-white">{conn.providerName || conn.type}</div>
-                          <div className="text-[11px] text-stone-500 font-mono">Status: {conn.status} · Sinkron: {conn.lastSyncAt ? new Date(conn.lastSyncAt).toLocaleString('id-ID') : 'Belum pernah'}</div>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={syncingConnectorId === conn.id}
-                          onClick={async () => {
-                            setSyncingConnectorId(conn.id);
-                            setError('');
-                            try {
-                              const r = await fetch(`/api/v1/schools/${encodeURIComponent(schoolConnectorSchoolId)}/integrations/${encodeURIComponent(conn.id)}/sync`, {
-                                method: 'POST',
-                                headers: { Authorization: 'Bearer ' + token },
-                              });
-                              const j = await r.json().catch(() => ({}));
-                              if (!r.ok) throw new Error(j.error?.message || 'Sinkronisasi gagal');
-                              setIdentityStatus(`Sinkronisasi ${conn.providerName || conn.type} berhasil.`);
-                              await loadSchoolConnectors(schoolConnectorSchoolId);
-                            } catch (err) {
-                              setError(err instanceof Error ? err.message : 'Sinkronisasi gagal');
-                            } finally {
-                              setSyncingConnectorId(null);
-                            }
-                          }}
-                          className={secondaryBtn + ' text-xs'}
-                        >
-                          {syncingConnectorId === conn.id ? 'Sinkron…' : 'Sinkronkan'}
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
-          </div>
-        )}
-
-        {owner && onboarding.length > 0 && (
-          <section hidden={!show('schools')} className={card + ' space-y-3'}>
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 text-emerald-700 dark:text-emerald-400" />
-              <h2 className="font-semibold">Kesiapan onboarding</h2>
-            </div>
-            {onboarding.map(s => (
-              <article key={s.schoolId} className="border-t border-stone-200 pt-3 dark:border-slate-800">
-                <p className="text-sm font-semibold">
-                  {s.name} · {s.steps.filter((x: any) => x.done).length}/{s.steps.length}
-                </p>
-                <ul className="mt-2 flex flex-wrap gap-2 text-xs">
-                  {s.steps.map((x: any) => (
-                    <li
-                      key={x.id}
-                      className={`rounded-lg border px-2.5 py-1 ${
-                        x.done
-                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200'
-                          : 'border-stone-200 bg-stone-50 text-stone-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                      }`}
-                    >
-                      {x.done ? '✓' : '○'} {x.label}
-                    </li>
-                  ))}
-                </ul>
-              </article>
-            ))}
-          </section>
-        )}
-
-        {owner && show('billing') && entitlements && (
-          <details className={card}>
-            <summary className="cursor-pointer font-semibold text-stone-900 dark:text-white">
-              Matriks akses {entitlements.plan} ·{' '}
-              {entitlements.modules.filter((x: any) => x.allowed).length}/50 modul
-            </summary>
-            <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
-              {entitlements.modules.map((x: any) => (
-                <div
-                  key={x.id}
-                  className={`rounded-lg border px-3 py-2 ${
-                    x.allowed
-                      ? 'border-emerald-200 bg-emerald-50/50 text-stone-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-slate-100'
-                      : 'border-stone-200 bg-stone-50 text-stone-400 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-500'
-                  }`}
-                >
-                  {x.allowed ? '✓' : '—'} <span className="font-mono font-semibold">{x.id}</span>{' '}
-                  {x.name}
-                </div>
-              ))}
-            </div>
-            <p className="mt-2.5 text-xs text-stone-500 dark:text-slate-400">
-              Hak akses per tindakan dan peran tetap berlaku.
-            </p>
-          </details>
-        )}
-
-        <section hidden={!show('security')} className={card + ' space-y-3'}>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-              <h2 className="font-semibold">Keamanan akun · MFA</h2>
-            </div>
-            <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold border ${
-              mfaEnabled
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800'
-                : 'bg-stone-100 text-stone-600 border-stone-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
-            }`}>
-              MFA: {mfaEnabled ? 'AKTIF' : 'NONAKTIF'}
-            </span>
-          </div>
-          {!mfaEnabled ? (
-            <form
-              className="flex flex-wrap items-end gap-2.5"
-              onSubmit={async e => {
-                const f = form(e);
-                try {
-                  const r = await fetch('/api/v1/auth/mfa/setup', {
-                    method: 'POST',
-                    headers: {
-                      Authorization: 'Bearer ' + token,
-                      'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify(f),
-                  });
-                  const j = await r.json();
-                  if (!r.ok) throw Error(j.error?.message);
-                  setSecuritySecret(j.data.secret);
-                } catch (err) {
-                  setIdentityStatus(err instanceof Error ? err.message : String(err));
-                }
-              }}
-            >
-              <div className="min-w-[220px] flex-1">
-                <input
-                  name="password"
-                  required
-                  type="password"
-                  placeholder="Password saat ini"
-                  className={field}
-                />
-              </div>
-              <button className={primaryBtn}>Siapkan MFA</button>
-            </form>
-          ) : (
-            <form
-              className="flex flex-wrap items-end gap-2.5 rounded-xl border border-rose-200 bg-rose-50/40 p-3 dark:border-rose-900 dark:bg-rose-950/20"
-              onSubmit={async e => {
-                const f = form(e);
-                try {
-                  const r = await fetch('/api/v1/auth/mfa/disable', {
-                    method: 'POST',
-                    headers: {
-                      Authorization: 'Bearer ' + token,
-                      'Content-Type': 'application/json',
-                    },
-                    body: JSON.stringify(f),
-                  });
-                  const j = await r.json();
-                  if (!r.ok) throw Error(j.error?.message || 'Gagal menonaktifkan MFA');
-                  setMfaEnabled(false);
-                  setRecoveryCodes([]);
-                  setIdentityStatus('MFA berhasil dinonaktifkan.');
-                } catch (err) {
-                  setIdentityStatus(err instanceof Error ? err.message : String(err));
-                }
-              }}
-            >
-              <div className="min-w-[180px] flex-1">
-                <input name="password" required type="password" placeholder="Password saat ini" className={field} />
-              </div>
-              <div className="min-w-[140px]">
-                <input name="code" required placeholder="Kode OTP / Recovery" className={field} />
-              </div>
-              <button className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-rose-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-rose-800 cursor-pointer">
-                Nonaktifkan MFA
-              </button>
-            </form>
-          )}
-          {securitySecret && (
-            <div className="space-y-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 dark:border-amber-900 dark:bg-amber-950/40">
-              <p className="text-xs break-all text-stone-800 dark:text-amber-100">
-                Masukkan kunci Edumora pada aplikasi autentikator:{' '}
-                <code className="font-mono font-semibold">{securitySecret}</code>
-              </p>
-              <form
-                className="flex flex-wrap gap-2"
-                onSubmit={async e => {
-                  const f = form(e);
-                  try {
-                    const r = await fetch('/api/v1/auth/mfa/enable', {
-                      method: 'POST',
-                      headers: {
-                        Authorization: 'Bearer ' + token,
-                        'Content-Type': 'application/json',
-                      },
-                      body: JSON.stringify(f),
-                    });
-                    const j = await r.json();
-                    if (!r.ok) throw Error(j.error?.message);
-                    setRecoveryCodes(j.data.recoveryCodes);
-                    setSecuritySecret('');
-                    setMfaEnabled(true);
-                  } catch (err) {
-                    setIdentityStatus(err instanceof Error ? err.message : String(err));
-                  }
-                }}
-              >
-                <input name="code" required placeholder="6 digit" className={field + ' max-w-xs'} />
-                <button className={primaryBtn}>Aktifkan MFA</button>
-              </form>
-            </div>
-          )}
-          {recoveryCodes.length > 0 && (
-            <p className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 font-mono text-xs break-all text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200">
-              Simpan kode pemulihan ini di tempat aman, lalu masuk kembali:{' '}
-              {recoveryCodes.join(' · ')}
-            </p>
-          )}
-          {identityStatus && (
-            <p role="status" className="text-xs font-medium text-indigo-800 dark:text-amber-300">
-              {identityStatus}
-            </p>
-          )}
-        </section>
-
-        {owner && setup && (
-          <form hidden={!show('users')}
-            className={card + ' space-y-3'}
-            onSubmit={e => {
-              const f = form(e);
-              run(async () => {
-                const r = await api('/invitations', 'POST', f);
-                setIdentityStatus(
-                  r.demoToken
-                    ? 'Kode undangan demo: ' + r.demoToken
-                    : 'Undangan masuk antrean email.'
-                );
-              });
-            }}
-          >
-            <div className="flex items-center gap-2">
-              <UserPlus className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-              <h2 className="font-semibold">Undang pengguna melalui email</h2>
-            </div>
-            <div className="grid gap-2.5 sm:grid-cols-3">
-              <input type="email" name="email" required className={field} placeholder="Email" />
-              <select name="schoolId" className={field}>
-                {setup.schools.map((s: any) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-              <select name="role" className={field}>
-                {[
-                  'SCHOOL_PRINCIPAL',
-                  'SCHOOL_ADMIN',
-                  'HOMEROOM_TEACHER',
-                  'TEACHER',
-                  'PARENT_GUARDIAN',
-                  'STUDENT',
-                  'LIBRARIAN',
-                  'CANTEEN_OPERATOR',
-                  'FINANCE_OFFICER','PICKUP_OFFICER','SHUTTLE_DRIVER','SHUTTLE_ASSISTANT',
-                ].map(r => (
-                  <option key={r}>{r}</option>
-                ))}
-              </select>
-            </div>
-            <button className={primaryBtn} disabled={busy}>
-              Kirim undangan
-            </button>
-            {identityStatus && (
-              <p role="status" className="text-xs font-medium text-indigo-800 dark:text-amber-300">
-                {identityStatus}
-              </p>
-            )}
-          </form>
-        )}
-
-        {!admin && (
-          <section hidden={!show('security')} className={card + ' space-y-3'}>
-            <div className="flex items-center gap-2">
-              <Shield className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-              <h2 className="font-semibold">Hak data pribadi</h2>
-            </div>
-            <form
-              className="space-y-2.5"
-              onSubmit={e => {
-                const f = form(e);
-                run(() => api('/privacy', 'POST', f));
-              }}
-            >
-              <select name="kind" className={field}>
-                <option value="ACCESS">Akses data</option>
-                <option value="RECTIFY">Perbaikan data</option>
-                <option value="DELETE">Penghapusan data</option>
-                <option value="WITHDRAW_CONSENT">Penarikan persetujuan</option>
-              </select>
-              <textarea
-                required
-                name="description"
-                className={field}
-                rows={3}
-                placeholder="Jelaskan kebutuhan Anda (hindari data sensitif yang tidak perlu)"
-              />
-              <button className={primaryBtn} disabled={busy}>
-                Ajukan permintaan
-              </button>
-            </form>
-            {privacy.map(r => (
-              <div
-                key={r.id}
-                className="space-y-2 border-t border-stone-200 pt-3 dark:border-slate-800"
-              >
-                <p className="text-sm font-semibold">
-                  {r.kind} · {r.status}
-                </p>
-                <p className="text-xs text-stone-600 dark:text-slate-300">{r.description}</p>
-                {r.decision && <p className="text-xs italic">{r.decision}</p>}
-                {r.canExport && (
-                  <button
-                    type="button"
-                    className={secondaryBtn}
-                    onClick={() =>
-                      run(async () => {
-                        const exportData = await api('/privacy/' + r.id + '/export');
-                        const url = URL.createObjectURL(
-                          new Blob([JSON.stringify(exportData, null, 2)], {
-                            type: 'application/json',
-                          })
-                        );
-                        const link = document.createElement('a');
-                        link.href = url;
-                        link.download = 'edumora-personal-data.json';
-                        link.click();
-                        URL.revokeObjectURL(url);
-                      })
-                    }
-                  >
-                    Unduh data akun
-                  </button>
-                )}
-                {owner && ['OPEN', 'IN_REVIEW'].includes(r.status) && (
-                  <form
-                    className="space-y-2 pt-1"
-                    onSubmit={e => {
-                      const f = form(e);
-                      run(() => api('/privacy/' + r.id, 'PATCH', f));
-                    }}
-                  >
-                    <select name="status" className={field}>
-                      <option value="IN_REVIEW">Dalam peninjauan</option>
-                      {r.kind !== 'DELETE' && <option value="RESOLVED">Selesai</option>}
-                      <option value="DECLINED">Ditolak</option>
-                    </select>
-                    <textarea
-                      name="decision"
-                      required
-                      minLength={5}
-                      placeholder="Catatan penanganan atau alasan"
-                      className={field}
-                    />
-                    <button className={primaryBtn}>Simpan keputusan</button>
-                  </form>
-                )}
-                {owner && r.kind === 'DELETE' && r.status === 'IN_REVIEW' && (
-                  <div className="pt-1">
-                    {revokeDraft && revokeDraft.id === r.id ? (
-                      <div className="space-y-2 rounded-xl border border-red-200 bg-red-50/60 p-3 dark:border-red-900 dark:bg-red-950/40">
-                        <p className="text-xs font-medium text-red-800 dark:text-red-200">
-                          Cabut akses anggota pada tenant ini (rekam akademik sekolah tetap dijaga
-                          sesuai retensi hukum).
-                        </p>
-                        <input
-                          className={field}
-                          minLength={10}
-                          placeholder="Alasan pencabutan akses (min. 10 karakter)"
-                          value={revokeDraft.decision}
-                          onChange={e =>
-                            setRevokeDraft({ id: r.id, decision: e.target.value })
-                          }
-                        />
-                        <div className="flex gap-2">
+                    {/* Two-Column Split: Aktivitas Terbaru + Kesehatan Layanan matching Screen 1 */}
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      {/* Aktivitas Terbaru */}
+                      <section className={cardCls + ' space-y-3'}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Activity className="h-4 w-4 text-[#5B2ED6] dark:text-indigo-400" />
+                            <h2 className="text-sm sm:text-base font-extrabold text-[#1E164B] dark:text-white">
+                              Aktivitas Terbaru
+                            </h2>
+                          </div>
                           <button
                             type="button"
-                            disabled={busy || revokeDraft.decision.trim().length < 10}
-                            className="rounded-xl bg-red-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
-                            onClick={() => {
-                              const dec = revokeDraft.decision.trim();
-                              setRevokeDraft(null);
-                              run(() =>
-                                api('/privacy/' + r.id + '/revoke-access', 'POST', {
-                                  confirmation: 'REVOKE_TENANT_ACCESS',
-                                  decision: dec,
-                                })
+                            onClick={() => navigateTo('schools')}
+                            className="inline-flex items-center gap-0.5 text-xs font-bold text-[#5B2ED6] hover:underline dark:text-indigo-400 cursor-pointer"
+                          >
+                            <span>Lihat Semua</span>
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+
+                        {recentActivities.length === 0 ? (
+                          <p className="py-4 text-center text-xs text-slate-500">
+                            Belum ada aktivitas terbaru pada workspace ini.
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {recentActivities.map(act => {
+                              const Icon = act.icon;
+                              return (
+                                <button
+                                  key={act.id}
+                                  type="button"
+                                  onClick={act.onClick}
+                                  className="flex min-h-[56px] w-full items-center justify-between gap-2.5 rounded-2xl border border-indigo-100/80 bg-[#FAF9FE] px-3 py-2 text-left transition hover:border-indigo-300 dark:border-slate-800 dark:bg-slate-900/70 cursor-pointer"
+                                >
+                                  <div className="flex min-w-0 items-center gap-3">
+                                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${act.tone}`}>
+                                      <Icon className="h-4 w-4" />
+                                    </span>
+                                    <div className="min-w-0">
+                                      <p className="truncate text-xs sm:text-sm font-bold text-[#1E164B] dark:text-white">
+                                        {act.title}
+                                      </p>
+                                      <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+                                        {act.sub}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                                </button>
                               );
-                            }}
-                          >
-                            Konfirmasi cabut akses
-                          </button>
-                          <button
-                            type="button"
-                            className={secondaryBtn}
-                            onClick={() => setRevokeDraft(null)}
-                          >
-                            Kembali
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <button
-                        disabled={busy}
-                        type="button"
-                        className="rounded-xl border border-red-300 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50 dark:border-red-800 dark:text-red-300"
-                        onClick={() => setRevokeDraft({ id: r.id, decision: '' })}
-                      >
-                        Cabut akses tenant
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
-          </section>
-        )}
+                            })}
+                          </div>
+                        )}
+                      </section>
 
-        {owner && setup && (
-          <section hidden={!show('schools')} className={card + ' space-y-3'}>
-            <div className="flex items-center gap-2">
-              <Globe className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-              <h2 className="font-semibold">Domain kustom sekolah</h2>
-            </div>
-            <form
-              className="grid gap-2.5 sm:grid-cols-[1fr_1fr_auto]"
-              onSubmit={e => {
-                const f = form(e);
-                run(() => api('/domains', 'POST', f));
-              }}
-            >
-              <select name="schoolId" className={field}>
-                {setup.schools.map((s: any) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-              <input
-                name="domain"
-                required
-                placeholder="sekolah.example.org"
-                className={field}
-              />
-              <button className={primaryBtn} disabled={busy}>
-                Klaim domain
-              </button>
-            </form>
-            {domains.map(d => (
-              <div
-                key={d.id}
-                className="space-y-1.5 border-t border-stone-200 pt-3 dark:border-slate-800"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-semibold">
-                    {d.domain} · <span className="font-mono text-xs">{d.status}</span>
-                  </p>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      className={secondaryBtn}
-                      onClick={() => run(() => api('/domains/' + d.id + '/verify', 'POST'))}
-                    >
-                      Verifikasi DNS
-                    </button>
-                    {confirmDeleteDomainId === d.id ? (
-                      <span className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() => {
-                            setConfirmDeleteDomainId(null);
-                            void run(() => api('/domains/' + d.id, 'DELETE'));
-                          }}
-                          className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white cursor-pointer"
-                        >
-                          Ya, hapus
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteDomainId(null)}
-                          className="rounded-lg border px-3 py-2 text-xs cursor-pointer"
-                        >
-                          Batal
-                        </button>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteDomainId(d.id)}
-                        className="rounded-xl border border-rose-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300 cursor-pointer"
-                      >
-                        Hapus
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <p className="font-mono text-xs break-all text-stone-600 dark:text-slate-300">
-                  TXT _edumora.{d.domain}: {d.challenge}
-                </p>
-                <p className="text-xs text-stone-500">
-                  Routing dan sertifikat TLS memerlukan konfigurasi deployment.
-                </p>
-              </div>
-            ))}
-          </section>
-        )}
-
-        {owner && setup && (
-          <section hidden={!show('users')} className={card + ' space-y-4'}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Users className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-                <h2 className="text-base font-semibold">Setup akademik &amp; pengguna</h2>
-              </div>
-              <button
-                type="button"
-                disabled={busy}
-                className="text-xs font-semibold text-indigo-800 underline dark:text-amber-300"
-                onClick={() =>
-                  run(async () => {
-                    const r = await fetch('/api/v1/saas/export', {
-                      headers: { Authorization: 'Bearer ' + token },
-                    });
-                    if (!r.ok) throw new Error('Ekspor gagal');
-                    const url = URL.createObjectURL(await r.blob());
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = 'edumora-tenant-export.json';
-                    a.click();
-                    URL.revokeObjectURL(url);
-                  })
-                }
-              >
-                Ekspor data tenant (JSON)
-              </button>
-            </div>
-            {Array.isArray(setup.users) && setup.users.length > 0 && (
-              <div className="overflow-x-auto rounded-xl border border-stone-200 dark:border-slate-800">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-stone-50 dark:bg-slate-900 text-stone-500 uppercase text-[10px] font-mono border-b border-stone-200 dark:border-slate-800">
-                    <tr>
-                      <th className="px-3 py-2.5">Pengguna</th>
-                      <th className="px-3 py-2.5">Peran</th>
-                      <th className="px-3 py-2.5">Sekolah</th>
-                      <th className="px-3 py-2.5">Status</th>
-                      <th className="px-3 py-2.5 text-right">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-stone-200 dark:divide-slate-800">
-                    {setup.users.map((m: any) => {
-                      const schoolName = setup.schools?.find((s: any) => s.id === m.schoolId)?.name || 'Tingkat Yayasan';
-                      const nextStatus = m.status === 'ACTIVE' ? 'REVOKED' : 'ACTIVE';
-                      return (
-                        <tr key={m.id}>
-                          <td className="px-3 py-2.5">
-                            <div className="font-semibold text-stone-900 dark:text-white">{m.user?.name || 'Pengguna'}</div>
-                            <div className="text-[11px] text-stone-500 font-mono">{m.user?.email || '-'}</div>
-                          </td>
-                          <td className="px-3 py-2.5 font-mono text-[11px]">{m.role}</td>
-                          <td className="px-3 py-2.5 text-stone-600 dark:text-slate-300">{schoolName}</td>
-                          <td className="px-3 py-2.5">
-                            <span className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold border ${
-                              m.status === 'ACTIVE'
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300'
-                                : 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300'
-                            }`}>
-                              {m.status}
-                            </span>
-                          </td>
-                          <td className="px-3 py-2.5 text-right">
+                      {/* Kesehatan Layanan (Real Computed Status — Zero Fake Latency) */}
+                      <section className={cardCls + ' flex flex-col justify-between space-y-3'}>
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <ShieldCheck className="h-4 w-4 text-[#5B2ED6] dark:text-indigo-400" />
+                              <h2 className="text-sm sm:text-base font-extrabold text-[#1E164B] dark:text-white">
+                                Kesehatan Layanan
+                              </h2>
+                            </div>
                             <button
                               type="button"
-                              disabled={busy}
-                              onClick={() => run(() => api(`/memberships/${m.id}/status`, 'PATCH', { status: nextStatus }))}
-                              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer disabled:opacity-50 ${
-                                m.status === 'ACTIVE'
-                                  ? 'border-rose-200 text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300'
-                                  : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-300'
-                              }`}
+                              onClick={() => navigateTo('integrations')}
+                              className="text-xs font-bold text-[#5B2ED6] hover:underline dark:text-indigo-400 cursor-pointer"
                             >
-                              {m.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan'}
+                              Detail →
                             </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                          </div>
+
+                          <div
+                            className={`flex items-center justify-center gap-2 rounded-2xl px-3 py-2.5 text-xs font-bold ${
+                              data.active
+                                ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
+                                : 'bg-amber-50 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                            }`}
+                          >
+                            <CheckCircle2 className="h-4 w-4 shrink-0" />
+                            <span>
+                              {data.active ? 'Semua sistem berjalan normal' : 'Status langganan perlu peninjauan'}
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => navigateTo('billing')}
+                              className="rounded-2xl border border-indigo-100/80 bg-[#FAF9FE] p-2.5 text-left transition hover:border-indigo-300 dark:border-slate-800 dark:bg-slate-900/70 cursor-pointer"
+                            >
+                              <p className="text-[11px] font-semibold text-slate-500">Aplikasi</p>
+                              <p className={`mt-0.5 text-xs font-extrabold ${data.active ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700'}`}>
+                                {data.active ? 'Aktif' : 'Tunda'}
+                              </p>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => navigateTo('integrations')}
+                              className="rounded-2xl border border-indigo-100/80 bg-[#FAF9FE] p-2.5 text-left transition hover:border-indigo-300 dark:border-slate-800 dark:bg-slate-900/70 cursor-pointer"
+                            >
+                              <p className="text-[11px] font-semibold text-slate-500">Integrasi</p>
+                              <p className="mt-0.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
+                                {connectedIntegrationsCount > 0 ? `${connectedIntegrationsCount} Aktif` : 'Siap'}
+                              </p>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => navigateTo('security')}
+                              className="rounded-2xl border border-indigo-100/80 bg-[#FAF9FE] p-2.5 text-left transition hover:border-indigo-300 dark:border-slate-800 dark:bg-slate-900/70 cursor-pointer"
+                            >
+                              <p className="text-[11px] font-semibold text-slate-500">Keamanan</p>
+                              <p className="mt-0.5 text-xs font-extrabold text-[#5224CC] dark:text-indigo-300">
+                                {mfaEnabled ? 'MFA Aktif' : 'Standar'}
+                              </p>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Quick Action Strip inside card */}
+                        <div className="flex flex-wrap items-center gap-2 border-t border-indigo-50 pt-3 dark:border-slate-800">
+                          <button
+                            type="button"
+                            onClick={handleOpenSchoolPortal}
+                            className={primaryBtnCls + ' flex-1 text-xs min-h-[38px]'}
+                          >
+                            <Building2 className="h-3.5 w-3.5" />
+                            <span>Buka Portal Sekolah</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={handleExportJson}
+                            className={secondaryBtnCls + ' text-xs min-h-[38px]'}
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>Ekspor</span>
+                          </button>
+                        </div>
+                      </section>
+                    </div>
+
+                    {/* Akses Cepat + Edumora AI Banner */}
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      <section className={cardCls + ' space-y-3'}>
+                        <div className="flex items-center gap-1.5">
+                          <Zap className="h-4 w-4 text-[#5B2ED6] dark:text-indigo-400" />
+                          <h2 className="text-sm sm:text-base font-extrabold text-[#1E164B] dark:text-white">
+                            Akses Cepat
+                          </h2>
+                        </div>
+                        <div className="grid grid-cols-4 gap-2 sm:gap-2.5">
+                          {[
+                            {
+                              label: 'Tambah Sekolah',
+                              icon: Plus,
+                              onClick: () => {
+                                setShowAddSchool(true);
+                                navigateTo('schools');
+                              },
+                            },
+                            {
+                              label: 'Atur Branding',
+                              icon: Palette,
+                              onClick: () => {
+                                setShowBrandingForm(true);
+                                navigateTo('settings');
+                              },
+                            },
+                            {
+                              label: 'Kelola Domain',
+                              icon: Globe,
+                              onClick: () => {
+                                setShowDomainForm(true);
+                                navigateTo('settings');
+                              },
+                            },
+                            {
+                              label: 'Undang Akun',
+                              icon: UserPlus,
+                              onClick: () => {
+                                setUserTool('invite');
+                                navigateTo('users');
+                              },
+                            },
+                          ].map(({ label, icon: Icon, onClick }) => (
+                            <button
+                              key={label}
+                              type="button"
+                              onClick={onClick}
+                              className="flex min-h-[82px] flex-col items-center justify-center gap-1.5 rounded-2xl border border-indigo-100/80 bg-[#FAF9FE] px-1.5 py-2.5 text-center transition hover:border-indigo-300 hover:bg-indigo-50/70 active:scale-[0.98] dark:border-slate-800 dark:bg-slate-900/70 cursor-pointer"
+                            >
+                              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-white text-[#5B2ED6] shadow-2xs dark:bg-indigo-950/80 dark:text-indigo-300">
+                                <Icon className="h-4 w-4" />
+                              </span>
+                              <span className="text-[11px] font-bold leading-tight text-[#1E164B] dark:text-slate-200">
+                                {label}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </section>
+
+                      <section className="relative flex items-center justify-between gap-3 overflow-hidden rounded-3xl bg-gradient-to-r from-[#4E23C4] via-[#6937E5] to-[#8C5CF7] p-4 sm:p-5 text-white shadow-md shadow-indigo-500/15">
+                        <div className="flex min-w-0 items-center gap-3">
+                          <FoundationAiMascot className="h-14 w-14 shrink-0 sm:h-16 sm:w-16" />
+                          <div className="min-w-0">
+                            <h2 className="text-base font-extrabold leading-tight text-white">
+                              Edumora AI
+                            </h2>
+                            <p className="mt-1 text-xs leading-snug text-indigo-100/95">
+                              Bantu analisis data, rekomendasi pengelolaan, dan panduan operasional yayasan.
+                            </p>
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          aria-label="Buka Edumora AI"
+                          onClick={() => {
+                            if (onOpenAI) {
+                              onOpenAI(
+                                `Analisis ringkasan yayasan ${data.tenant?.name || ''}: ${kpiCards
+                                  .map(k => `${k.label} ${k.value}`)
+                                  .join(', ')}`
+                              );
+                            } else {
+                              onClose();
+                            }
+                          }}
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-[#5224CC] shadow-sm transition hover:bg-indigo-50 active:scale-95 cursor-pointer"
+                        >
+                          <ArrowRight className="h-5 w-5" />
+                        </button>
+                      </section>
+                    </div>
+                  </>
+                ) : (
+                  <section className={cardCls + ' space-y-2.5'}>
+                    <h2 className="text-base font-extrabold text-[#1E164B] dark:text-white">Akun Anda</h2>
+                    <p className="text-sm text-slate-500 dark:text-slate-400">
+                      {data.tenant?.name} · Paket {data.plan?.name}. Kelola autentikasi, privasi, dan bantuan melalui menu navigasi.
+                    </p>
+                    <button type="button" onClick={onClose} className={primaryBtnCls + ' text-xs'}>
+                      <Building2 className="h-4 w-4" />
+                      Kembali ke Portal Sekolah
+                    </button>
+                  </section>
+                )}
               </div>
             )}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <form
-                className="space-y-2.5 rounded-xl border border-stone-200 p-4 dark:border-slate-800"
-                onSubmit={e => {
-                  const f = form(e);
-                  run(() => api('/setup/year', 'POST', f));
-                }}
-              >
-                <h3 className="text-sm font-semibold">Tahun ajaran</h3>
-                <label className="block text-xs">
-                  Sekolah
-                  <select className={field} name="schoolId" required>
-                    {setup.schools.map((s: any) => (
-                      <option value={s.id} key={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block text-xs">
-                  Tahun ajaran
-                  <input className={field} name="name" placeholder="2026/2027" required />
-                </label>
-                <select className={field} name="semester">
-                  <option>GANJIL</option>
-                  <option>GENAP</option>
-                </select>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className="block text-xs">
-                    Tanggal mulai
-                    <input className={field} type="date" name="startDate" required />
-                  </label>
-                  <label className="block text-xs">
-                    Tanggal selesai
-                    <input className={field} type="date" name="endDate" required />
-                  </label>
-                </div>
-                <button className={primaryBtn} disabled={busy}>
-                  Simpan tahun ajaran
-                </button>
-              </form>
 
-              <form
-                className="space-y-2.5 rounded-xl border border-stone-200 p-4 dark:border-slate-800"
-                onSubmit={e => {
-                  const f = form(e);
-                  run(() =>
-                    api('/setup/classroom', 'POST', { ...f, gradeLevel: Number(f.gradeLevel) })
-                  );
+            {/* ==============================================================
+                SCREEN 2 & 3: SEKOLAH & ONBOARDING + DETAIL SEKOLAH
+                ============================================================== */}
+            {owner && show('schools') && (
+              <YayasanSchoolViews
+                data={data}
+                setup={setup}
+                schoolRows={schoolRows}
+                domains={domains}
+                busy={busy}
+                token={token}
+                selectedSchoolId={selectedSchoolId}
+                onSelectSchool={id => {
+                  setSelectedSchoolId(id);
+                  if (id) {
+                    setSchoolConnectorSchoolId(id);
+                    void loadSchoolConnectors(id);
+                  }
                 }}
-              >
-                <h3 className="text-sm font-semibold">Rombongan belajar</h3>
-                <label className="block text-xs">
-                  Tahun ajaran
-                  <select name="academicYearId" className={field} required>
-                    {setup.years.map((y: any) => (
-                      <option key={y.id} value={y.id}>
-                        {setup.schools.find((s: any) => s.id === y.schoolId)?.name} · {y.name}{' '}
-                        {y.semester}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block text-xs">
-                  Nama kelas
-                  <input className={field} name="name" placeholder="5A" required />
-                </label>
-                <label className="block text-xs">
-                  Tingkat
-                  <input className={field} type="number" name="gradeLevel" min={1} max={13} required />
-                </label>
-                <button className={primaryBtn} disabled={busy || !setup.years.length}>
-                  Buat kelas
-                </button>
-                <p className="text-xs text-stone-500">{setup.classrooms.length} kelas tersedia</p>
-              </form>
-
-              <form
-                className="space-y-2.5 rounded-xl border border-stone-200 p-4 dark:border-slate-800"
-                onSubmit={e => {
-                  const f = form(e);
-                  run(() => api('/users', 'POST', f));
-                }}
-              >
-                <h3 className="text-sm font-semibold">Tambah pengguna</h3>
-                <label className="block text-xs">
-                  Sekolah
-                  <select name="schoolId" className={field} required>
-                    {setup.schools.map((s: any) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block text-xs">
-                  Nama
-                  <input className={field} name="name" required />
-                </label>
-                <label className="block text-xs">
-                  Email
-                  <input className={field} type="email" name="email" required />
-                </label>
-                <label className="block text-xs">
-                  Sandi awal
-                  <input className={field} type="password" minLength={12} name="password" required />
-                </label>
-                <label className="block text-xs">
-                  Role
-                  <select className={field} name="role">
-                    {[
-                      'SCHOOL_PRINCIPAL',
-                      'SCHOOL_ADMIN',
-                      'HOMEROOM_TEACHER',
-                      'TEACHER',
-                      'PARENT_GUARDIAN',
-                      'STUDENT',
-                  'LIBRARIAN',
-                  'CANTEEN_OPERATOR',
-                  'FINANCE_OFFICER','PICKUP_OFFICER','SHUTTLE_DRIVER','SHUTTLE_ASSISTANT',
-                    ].map(r => (
-                      <option key={r}>{r}</option>
-                    ))}
-                  </select>
-                </label>
-                <button className={primaryBtn} disabled={busy}>
-                  Buat akun
-                </button>
-                <p className="text-xs text-stone-500">
-                  Akun siswa/orang tua perlu relasi siswa yang diverifikasi sebelum portal dapat
-                  digunakan.
-                </p>
-              </form>
-
-              <form
-                className="space-y-2.5 rounded-xl border border-stone-200 p-4 dark:border-slate-800"
-                onSubmit={e => {
-                  const native = e.nativeEvent as SubmitEvent;
-                  const f = form(e);
-                  const preview = (native.submitter as HTMLButtonElement)?.value !== 'import';
-                  run(async () => {
-                    const rows = csv
-                      .trim()
-                      .split(/\r?\n/)
-                      .filter(Boolean)
-                      .map(line => {
-                        const [nis, nisn, fullName, gender] = line.split(';').map(v => v.trim());
-                        return { nis, nisn, fullName, gender };
-                      });
-                    const response = await api('/setup/import-students', 'POST', {
-                      classroomId: f.classroomId,
-                      preview,
-                      rows,
-                    });
-                    setImportMessage(
-                      preview
-                        ? 'Valid: ' + response.count + ' baris. Pilih impor untuk menyimpan.'
-                        : 'Tersimpan: ' + response.count + ' siswa.'
-                    );
-                    if (!preview) setCsv('');
-                  });
-                }}
-              >
-                <h3 className="text-sm font-semibold">Impor siswa massal</h3>
-                <label className="block text-xs">
-                  Kelas
-                  <select className={field} name="classroomId" required>
-                    {setup.classrooms.map((c: any) => (
-                      <option value={c.id} key={c.id}>
-                        {setup.schools.find((x: any) => x.id === c.schoolId)?.name} · {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="block text-xs">
-                  Data teks, satu siswa per baris (NIS; NISN; Nama; L/P)
-                  <textarea
-                    className={field}
-                    value={csv}
-                    onChange={e => {
-                      setCsv(e.target.value);
-                      setImportMessage('');
-                    }}
-                    rows={5}
-                    required
-                    placeholder="1001;00123456;Nama Siswa;L"
-                  />
-                </label>
-                <div className="flex gap-2">
-                  <button
-                    value="preview"
-                    disabled={busy || !setup.classrooms.length}
-                    className={secondaryBtn}
-                  >
-                    Validasi
-                  </button>
-                  <button
-                    value="import"
-                    disabled={busy || !setup.classrooms.length}
-                    className={primaryBtn}
-                  >
-                    Impor
-                  </button>
-                </div>
-                {importMessage && (
-                  <p className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                    {importMessage}
-                  </p>
-                )}
-              </form>
-            </div>
-          </section>
-        )}
-
-        {(admin || owner) && (
-          <section hidden={!show('billing')} className={card + ' space-y-3'}>
-            <div className="flex items-center gap-2">
-              <Layers className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-              <h2 className="font-semibold">Add-on kuota</h2>
-            </div>
-            {admin && (
-              <form
-                className="grid gap-2.5 sm:grid-cols-2"
-                onSubmit={e => {
-                  const f = form(e);
-                  run(() =>
-                    api('/platform/addons', 'POST', {
-                      tenantId: f.tenantId,
-                      kind: f.kind,
-                      quantity: Number(f.quantity),
-                      reference: f.reference,
-                      expiresAt: new Date(String(f.expiresAt)).toISOString(),
-                    })
-                  );
-                }}
-              >
-                <select className={field} name="tenantId" required>
-                  <option value="">Pilih tenant</option>
-                  {data?.tenants?.map((t: any) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-                <select className={field} name="kind">
-                  {['AI_REQUESTS', 'STUDENTS', 'SCHOOLS', 'USERS'].map(k => (
-                    <option key={k}>{k}</option>
-                  ))}
-                </select>
-                <input
-                  className={field}
-                  name="quantity"
-                  type="number"
-                  min={1}
-                  max={10000}
-                  required
-                  placeholder="Tambahan kuota"
-                />
-                <input
-                  className={field}
-                  name="reference"
-                  required
-                  placeholder="Referensi kontrak/pembayaran"
-                />
-                <label className="text-xs font-medium">
-                  Kedaluwarsa
-                  <input className={field} type="datetime-local" name="expiresAt" required />
-                </label>
-                <div className="flex items-end">
-                  <button className={primaryBtn} disabled={busy}>
-                    Berikan add-on
-                  </button>
-                </div>
-                <p className="text-xs text-stone-500 sm:col-span-2">
-                  Manual setelah verifikasi kontrak atau pembayaran. Tidak membuat transaksi.
-                </p>
-              </form>
+                showAddSchool={showAddSchool}
+                setShowAddSchool={setShowAddSchool}
+                showBrandingForm={showBrandingForm}
+                setShowBrandingForm={setShowBrandingForm}
+                showDomainForm={showDomainForm}
+                setShowDomainForm={setShowDomainForm}
+                schoolConnectors={schoolConnectors}
+                syncingConnectorId={syncingConnectorId}
+                onLoadSchoolConnectors={id => void loadSchoolConnectors(id)}
+                onSyncConnector={(sid, conn) => void handleSyncConnector(sid, conn)}
+                onOpenSchool={onOpenSchool || (() => onClose())}
+                onOpenSettings={() => navigateTo('settings')}
+                onBackToOverview={() => navigateTo('overview')}
+                api={api}
+                run={run}
+                notify={notify}
+              />
             )}
-            {owner && catalog.length > 0 && (
-              <form
-                className="grid gap-2.5 rounded-xl border border-stone-200 p-3.5 sm:grid-cols-2 dark:border-slate-800"
-                onSubmit={e => {
-                  e.preventDefault();
-                  run(() =>
-                    api('/addon-orders', 'POST', { kind: selectedAddon, quantity: addonQty })
-                  );
-                }}
-              >
-                <label className="text-xs font-medium">
-                  Pilih add-on
-                  <select
-                    className={field}
-                    required
-                    value={selectedAddon}
-                    onChange={e => setSelectedAddon(e.target.value)}
-                  >
-                    <option value="">Pilih</option>
-                    {catalog.map(x => (
-                      <option key={x.kind} value={x.kind}>
-                        {x.kind} · {money(x.unitPrice)}/30 hari
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-xs font-medium">
-                  Jumlah
-                  <input
-                    className={field}
-                    type="number"
-                    required
-                    min={1}
-                    max={10000}
-                    value={addonQty}
-                    onChange={e => setAddonQty(Number(e.target.value))}
-                  />
-                </label>
-                <p className="text-sm font-semibold tabular-nums">
-                  Total estimasi:{' '}
-                  {money((catalog.find(x => x.kind === selectedAddon)?.unitPrice || 0) * addonQty)}
-                </p>
-                <button
-                  disabled={busy || !selectedAddon || addonQty < 1}
-                  className={primaryBtn}
-                >
-                  Buat tagihan add-on
-                </button>
-              </form>
+
+            {/* ==============================================================
+                DEDICATED SCREEN: PENGATURAN YAYASAN
+                ============================================================== */}
+            {owner && show('settings') && (
+              <YayasanSettingsSection
+                data={data}
+                setup={setup}
+                domains={domains}
+                schoolCount={schoolRows.length}
+                busy={busy}
+                showBrandingForm={showBrandingForm}
+                setShowBrandingForm={setShowBrandingForm}
+                showDomainForm={showDomainForm}
+                setShowDomainForm={setShowDomainForm}
+                onExportJson={handleExportJson}
+                onBack={() => navigateTo('overview')}
+                api={api}
+                run={run}
+              />
             )}
-            {owner && !catalog.length && (
-              <p className="text-xs text-stone-500">
-                Pembelian add-on belum diaktifkan operator.
-              </p>
-            )}
-            {addons.map(a => (
-              <div
-                key={a.id}
-                className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-200 pt-2.5 text-sm dark:border-slate-800"
-              >
-                <span>
-                  {a.kind} +{a.quantity} ·{' '}
-                  {a.revokedAt
-                    ? 'Dicabut'
-                    : Date.parse(a.expiresAt) <= Date.now()
-                      ? 'Kedaluwarsa'
-                      : 'Aktif'}{' '}
-                  · {new Date(a.expiresAt).toLocaleDateString('id-ID')}
-                </span>
-                {admin && !a.revokedAt && (
+
+            {/* ==============================================================
+                SCREEN 4: PENGGUNA & AKSES
+                ============================================================== */}
+            {owner && setup && show('users') && (
+              <div className="space-y-4">
+                {/* Screen 4 Header */}
+                <div className="flex items-start justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <button
+                      type="button"
+                      onClick={() => navigateTo('overview')}
+                      className="inline-flex items-center gap-1.5 text-base sm:text-lg font-extrabold text-[#1E164B] hover:text-[#5B2ED6] dark:text-white cursor-pointer"
+                    >
+                      <ArrowLeft className="h-4 w-4 sm:hidden" />
+                      <span>Pengguna &amp; Akses</span>
+                    </button>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Kelola akun seluruh pengguna di lingkungan yayasan dan sekolah.
+                    </p>
+                  </div>
                   <button
                     type="button"
                     disabled={busy}
-                    className={secondaryBtn}
-                    onClick={() => run(() => api('/platform/addons/' + a.id + '/revoke', 'POST', {}))}
+                    onClick={handleExportJson}
+                    className="hidden sm:inline-flex items-center gap-1 text-xs font-bold text-[#5B2ED6] hover:underline dark:text-indigo-400 cursor-pointer"
                   >
-                    Cabut
+                    <Download className="h-3.5 w-3.5" />
+                    Ekspor data tenant (JSON)
                   </button>
-                )}
-              </div>
-            ))}
-            {owner && aiUsage && (
-              <div className="space-y-1 border-t border-stone-200 pt-3 text-xs dark:border-slate-800">
-                <div className="flex items-center gap-1.5 font-semibold text-stone-900 dark:text-white">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-                  <h3>Penggunaan AI · {aiUsage.month}</h3>
                 </div>
-                <p>
-                  {aiUsage.requests} permintaan ·{' '}
-                  {aiUsage.measuredTokens.toLocaleString('id-ID')} token terukur
-                </p>
-                <p className="text-stone-500">
-                  {aiUsage.budgetedTokens.toLocaleString('id-ID')} /{' '}
-                  {aiUsage.tokenBudget.toLocaleString('id-ID')} token anggaran ·{' '}
-                  {aiUsage.unknownUsage} penggunaan belum diketahui
-                </p>
-                {aiUsage.pricedRequests > 0 && (
-                  <p className="text-stone-500">
-                    Estimasi biaya USD {(aiUsage.estimatedCostMicros / 1e6).toFixed(4)} (bukan
-                    invoice penyedia)
+
+                {/* Primary CTA + Filter/Tools Toggle matching Screen 4 */}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setUserTool(prev => (prev === 'invite' ? 'list' : 'invite'))}
+                    className={primaryBtnCls + ' flex-1 sm:flex-none text-xs sm:text-sm'}
+                  >
+                    {userTool === 'invite' ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+                    <span>{userTool === 'invite' ? 'Kembali ke Direktori' : 'Undang Pengguna'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Alat manajemen akun dan akademik"
+                    aria-expanded={showUserToolsBar}
+                    onClick={() => setShowUserToolsBar(prev => !prev)}
+                    className={`inline-flex h-[42px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition cursor-pointer ${
+                      showUserToolsBar || userTool !== 'list'
+                        ? 'border-[#5B2ED6] bg-indigo-50 text-[#5224CC] dark:bg-indigo-950/70 dark:text-indigo-200'
+                        : 'border-indigo-100 bg-white text-slate-700 hover:bg-indigo-50/60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200'
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-4 w-4" />
+                    <span className="hidden sm:inline">Alat &amp; Setup</span>
+                  </button>
+                </div>
+
+                {/* Collapsible Tools Strip (Buat Akun, Tahun Ajaran & Rombel, Impor Siswa) */}
+                {(showUserToolsBar || userTool !== 'list') && (
+                  <div className="flex gap-1.5 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    {[
+                      ['list', `Direktori (${allUsers.length})`],
+                      ['invite', 'Undang Email'],
+                      ['create', 'Buat Akun'],
+                      ['academic', 'Tahun Ajaran & Rombel'],
+                      ['import', 'Impor Siswa'],
+                    ].map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setUserTool(id as any)}
+                        className={`shrink-0 rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                          userTool === id
+                            ? 'bg-[#5B2ED6] text-white shadow-2xs'
+                            : 'border border-indigo-100 bg-white text-slate-600 hover:bg-indigo-50 dark:border-slate-800 dark:bg-[#141C2B] dark:text-slate-300'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {identityStatus && (
+                  <p
+                    role="status"
+                    className="rounded-2xl bg-indigo-50 px-3.5 py-2.5 text-xs font-semibold text-indigo-900 dark:bg-indigo-950/60 dark:text-indigo-200"
+                  >
+                    {identityStatus}
                   </p>
                 )}
-              </div>
-            )}
-          </section>
-        )}
 
-        {(admin || owner) && (
-          <section hidden={!show('billing')} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {plans.map(p => (
-              <form
-                key={p.code}
-                className={card + ' flex flex-col justify-between space-y-3'}
-                onSubmit={e => {
-                  const f = form(e);
-                  run(() =>
-                    api('/platform/plans/' + p.code, 'PATCH', {
-                      price: Number(f.price),
-                      maxSchools: Number(f.maxSchools),
-                      maxStudents: Number(f.maxStudents),
-                      maxUsers: Number(f.maxUsers),
-                      aiMonthly: Number(f.aiMonthly),
-                      modules: String(f.modules)
-                        .split(',')
-                        .map(x => x.trim())
-                        .filter(Boolean),
-                    })
-                  );
-                }}
-              >
-                <div className="space-y-2">
-                  <h2 className="font-semibold text-stone-900 dark:text-white">{p.name}</h2>
-                  {admin ? (
-                    <>
-                      {['price', 'maxSchools', 'maxStudents', 'maxUsers', 'aiMonthly'].map(k => (
-                        <label key={k} className="block text-xs">
-                          {k}
-                          <input
-                            type="number"
-                            min={0}
-                            name={k}
-                            defaultValue={(p as any)[k]}
-                            className={field}
-                          />
-                        </label>
-                      ))}
-                      <label className="block text-xs">
-                        Modul
-                        <input name="modules" defaultValue={p.modules.join(',')} className={field} />
-                      </label>
-                    </>
-                  ) : (
-                    <>
-                      <p className="font-mono text-lg font-bold tabular-nums text-indigo-950 dark:text-amber-300">
-                        {p.price ? money(p.price) : 'Custom'}
-                      </p>
-                      <p className="text-xs text-stone-500 dark:text-slate-400">
-                        {p.maxSchools} unit · {p.maxStudents.toLocaleString('id-ID')} siswa ·{' '}
-                        {p.aiMonthly} AI
-                      </p>
-                    </>
-                  )}
-                </div>
-                {admin ? (
-                  <button className={primaryBtn + ' w-full'} disabled={busy}>
-                    Simpan paket
-                  </button>
-                ) : (
-                  <div className="flex flex-col gap-2">
-                    <button
-                      type="button"
-                      disabled={busy || !p.price}
-                      className={primaryBtn + ' w-full'}
-                      onClick={() =>
-                        run(async () =>
-                          setQuote(await api('/billing/quote', 'POST', { plan: p.code }))
-                        )
-                      }
-                    >
-                      Tagihan bulanan
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy || !p.price}
-                      className={secondaryBtn + ' w-full'}
-                      onClick={() =>
-                        run(async () =>
-                          setQuote(
-                            await api('/billing/quote', 'POST', {
-                              plan: p.code,
-                              billingCycle: 'ANNUAL',
-                            })
-                          )
-                        )
-                      }
-                    >
-                      Tagihan tahunan
-                    </button>
-                  </div>
-                )}
-              </form>
-            ))}
-          </section>
-        )}
-
-        {owner && show('billing') && quote && (
-          <section className="space-y-2.5 rounded-2xl border-2 border-indigo-700 bg-white p-5 shadow-sm dark:border-indigo-500 dark:bg-[#141c28]">
-            <h2 className="font-semibold">
-              Estimasi tagihan {quote.plan} · {quote.billingCycle}
-            </h2>
-            <p className="text-sm tabular-nums">Harga paket: {money(quote.baseAmount)}</p>
-            <p className="text-sm tabular-nums">Kredit sisa periode: {money(quote.creditAmount)}</p>
-            {quote.discountAmount > 0 && (
-              <p className="text-sm font-medium text-emerald-700 tabular-nums dark:text-emerald-400">
-                Diskon promo ({quote.couponCode}): -{money(quote.discountAmount)}
-              </p>
-            )}
-            <p className="font-mono text-base font-bold tabular-nums">
-              Estimasi dibayar: {money(quote.amount)}
-            </p>
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <input
-                className="w-44 rounded-xl border border-stone-300 bg-white px-3 py-2 text-xs uppercase dark:border-slate-700 dark:bg-slate-800"
-                placeholder="Kode promo (opsional)"
-                value={couponCode}
-                onChange={e => setCouponCode(e.target.value.toUpperCase())}
-              />
-              <button
-                type="button"
-                disabled={busy}
-                className={secondaryBtn}
-                onClick={() =>
-                  run(async () => {
-                    setQuote(
-                      await api('/billing/quote', 'POST', {
-                        plan: quote.plan,
-                        billingCycle: quote.billingCycle,
-                        couponCode: couponCode.trim() || undefined,
-                      })
-                    );
-                  })
-                }
-              >
-                Terapkan kupon
-              </button>
-            </div>
-            <p className="text-xs text-stone-500">
-              Nilai dihitung kembali saat tagihan dibuat; periksa nominal sebelum pembayaran.
-            </p>
-            <div className="flex flex-wrap gap-2 pt-1">
-              <button
-                type="button"
-                disabled={busy}
-                className={primaryBtn}
-                onClick={() =>
-                  run(async () => {
-                    await api('/invoices', 'POST', {
-                      plan: quote.plan,
-                      billingCycle: quote.billingCycle,
-                      couponCode: quote.couponCode || undefined,
-                    });
-                    setQuote(null);
-                    setCouponCode('');
-                  })
-                }
-              >
-                Buat tagihan
-              </button>
-              <button type="button" className={secondaryBtn} onClick={() => setQuote(null)}>
-                Batal
-              </button>
-            </div>
-          </section>
-        )}
-
-        {(admin || owner) && (
-          <section hidden={!show('billing')} className={card + ' space-y-2'}>
-            <div className="flex items-center gap-2">
-              <CreditCard className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-              <h2 className="font-semibold">Billing SaaS</h2>
-            </div>
-            {(admin ? data?.invoices || [] : invoices).length === 0 ? (
-              <p className="py-3 text-xs text-stone-500">Belum ada tagihan SaaS tercatat.</p>
-            ) : (
-              (admin ? data?.invoices || [] : invoices).map((i: any) => (
-                <div
-                  key={i.id}
-                  className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-200 py-3 text-sm dark:border-slate-800"
-                >
-                  <span className="tabular-nums">
-                    {i.addonKind ? 'Add-on ' + i.addonKind + ' × ' + i.addonQuantity : i.plan} ·{' '}
-                    {i.addonKind ? '30 hari' : i.billingCycle || 'MONTHLY'} · {money(i.amount)} ·{' '}
-                    <span className="font-mono text-xs font-semibold">{i.status}</span>
-                    {i.checkoutState === 'UNKNOWN' ? ' · Perlu rekonsiliasi' : ''}
-                  </span>
-                  {owner && i.status === 'PENDING' && (
-                    <span className="flex items-center gap-2">
-                      {i.paymentUrl && (
-                        <a
-                          href={i.paymentUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-xs font-semibold text-indigo-700 underline dark:text-amber-300"
-                        >
-                          Bayar
-                        </a>
-                      )}
-                      <button
-                        type="button"
-                        disabled={busy}
-                        className={secondaryBtn}
-                        onClick={() => run(() => api('/invoices/' + i.id + '/reconcile', 'POST'))}
-                      >
-                        Periksa status
-                      </button>
-                    </span>
-                  )}
-                </div>
-              ))
-            )}
-          </section>
-        )}
-
-        <section hidden={!show('support')} className={card + ' space-y-3'}>
-          <div className="flex items-center gap-2">
-            <LifeBuoy className="h-4 w-4 text-indigo-700 dark:text-amber-300" />
-            <h2 className="font-semibold">Customer support</h2>
-          </div>
-          {!admin && (
-            <form
-              className="space-y-2.5"
-              onSubmit={e => {
-                const f = form(e);
-                run(() => api('/support', 'POST', f));
-              }}
-            >
-              <input className={field} placeholder="Subjek" name="subject" required />
-              <textarea className={field} placeholder="Pesan" name="message" rows={3} required />
-              <button className={primaryBtn} disabled={busy}>
-                Kirim tiket
-              </button>
-            </form>
-          )}
-          {(admin ? data?.tickets || [] : tickets).length === 0 ? (
-            <p className="text-xs text-stone-500">Belum ada tiket dukungan.</p>
-          ) : (
-            (admin ? data?.tickets || [] : tickets).map((t: any) => (
-              <div
-                key={t.id}
-                className="space-y-2 border-t border-stone-200 py-2.5 dark:border-slate-800"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-medium">
-                      {t.subject} · <span className="font-mono text-xs">{t.status}</span>
-                    </p>
-                    <p className="text-xs text-stone-600 dark:text-slate-300">{t.message}</p>
-                  </div>
-                  <div className="flex gap-1.5">
-                    <button
-                      type="button"
-                      className={secondaryBtn}
-                      onClick={() => setReplyTicketId(replyTicketId === t.id ? null : t.id)}
-                    >
-                      {replyTicketId === t.id ? 'Tutup' : `Balasan (${t.replies?.length || 0})`}
-                    </button>
-                    {admin && t.status === 'OPEN' && (
-                      <button
-                        type="button"
-                        className={secondaryBtn}
-                        disabled={busy}
-                        onClick={() => run(() => api('/platform/support/' + t.id, 'PATCH'))}
-                      >
-                        Selesaikan
-                      </button>
-                    )}
-                  </div>
-                </div>
-                {replyTicketId === t.id && (
-                  <div className="space-y-2 rounded-xl bg-stone-50 p-3 text-xs dark:bg-slate-900">
-                    {(t.replies || []).map((r: any) => (
-                      <div key={r.id} className="rounded-lg border border-stone-200 bg-white p-2 dark:border-slate-800 dark:bg-slate-950">
-                        <span className="font-semibold">{r.authorName}</span>{' '}
-                        <span className="text-[10px] text-stone-500">({r.authorRole})</span>
-                        <p className="mt-0.5">{r.message}</p>
-                      </div>
-                    ))}
-                    <div className="flex gap-2">
+                {/* 1. Directory List with Scope Filter Pills & Initial Avatars matching Screen 4 */}
+                {userTool === 'list' && (
+                  <section className={cardCls + ' space-y-3'}>
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                       <input
-                        className="flex-1 rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-950"
-                        placeholder="Tulis balasan untuk tiket ini..."
-                        value={replyDraft}
-                        onChange={e => setReplyDraft(e.target.value)}
+                        value={userSearch}
+                        onChange={e => setUserSearch(e.target.value)}
+                        placeholder="Cari nama, email, atau peran..."
+                        className="w-full rounded-xl border border-indigo-100 bg-[#FAF9FE] py-2.5 pl-10 pr-3.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#5B2ED6] focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       />
-                      <button
-                        type="button"
-                        disabled={busy || !replyDraft.trim()}
-                        className={secondaryBtn}
-                        onClick={() =>
-                          run(async () => {
-                            await api('/support/' + t.id + '/replies', 'POST', { message: replyDraft.trim() });
-                            setReplyDraft('');
-                          })
-                        }
-                      >
-                        Kirim
+                    </div>
+
+                    {/* Segmented Scope Filter Pills matching Screen 4 */}
+                    <div className="grid grid-cols-3 gap-1 rounded-2xl bg-[#F4F2FC] p-1 dark:bg-slate-900">
+                      {[
+                        ['all', `Semua (${allUsers.length})`],
+                        ['foundation', `Yayasan (${yayasanUsersCount})`],
+                        ['school', `Sekolah (${schoolUsersCount})`],
+                      ].map(([id, label]) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setUserScope(id as any)}
+                          className={`min-h-[36px] rounded-xl px-2 text-xs font-bold transition cursor-pointer ${
+                            userScope === id
+                              ? 'bg-[#5B2ED6] text-white shadow-2xs'
+                              : 'text-slate-600 hover:text-[#1E164B] dark:text-slate-300'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {filteredUsers.length === 0 ? (
+                      <p className="py-6 text-center text-xs text-slate-500">
+                        Tidak ada pengguna sesuai pencarian atau filter ini.
+                      </p>
+                    ) : (
+                      <>
+                        {/* Mobile Avatar Card List matching Screen 4 */}
+                        <div className="divide-y divide-indigo-50 sm:hidden dark:divide-slate-800">
+                          {filteredUsers.map((m: any, idx: number) => {
+                            const schoolName =
+                              setup.schools?.find((s: any) => s.id === m.schoolId)?.name || 'Yayasan';
+                            const nextStatus = m.status === 'ACTIVE' ? 'REVOKED' : 'ACTIVE';
+                            const roleText = ROLE_LABEL_ID[m.role] || m.role;
+                            const isActive = m.status === 'ACTIVE';
+                            return (
+                              <div
+                                key={m.id}
+                                className="flex items-center justify-between gap-2.5 py-3 first:pt-1 last:pb-1"
+                              >
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  <span
+                                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-extrabold ${
+                                      AVATAR_TONES[idx % AVATAR_TONES.length]
+                                    }`}
+                                  >
+                                    {initialsOf(m.user?.name || m.user?.email || 'U')}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm font-bold text-[#1E164B] dark:text-white">
+                                      {m.user?.name || 'Pengguna'}
+                                    </p>
+                                    <p className="truncate text-[11px] text-slate-500">
+                                      {m.user?.email || '-'}
+                                    </p>
+                                    <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                      <span className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[10px] font-bold text-[#5224CC] dark:bg-indigo-950/80 dark:text-indigo-300">
+                                        {roleText}
+                                      </span>
+                                      <span className="truncate text-[10px] text-slate-500">{schoolName}</span>
+                                    </div>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    run(() =>
+                                      api(`/memberships/${m.id}/status`, 'PATCH', { status: nextStatus })
+                                    )
+                                  }
+                                  className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold cursor-pointer disabled:opacity-50 ${
+                                    isActive
+                                      ? 'border-rose-200 bg-white text-rose-700 dark:border-rose-900 dark:bg-slate-900 dark:text-rose-300'
+                                      : 'border-emerald-200 bg-white text-emerald-700 dark:border-emerald-900 dark:bg-slate-900 dark:text-emerald-300'
+                                  }`}
+                                >
+                                  {isActive ? 'Nonaktif' : 'Aktifkan'}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Desktop Clean Table with Avatars */}
+                        <div className="hidden overflow-x-auto rounded-2xl border border-indigo-100/80 sm:block dark:border-slate-800">
+                          <table className="w-full text-left text-xs">
+                            <thead className="border-b border-indigo-100 bg-[#FAF9FE] font-mono text-[10px] uppercase text-slate-500 dark:border-slate-800 dark:bg-slate-900">
+                              <tr>
+                                <th className="px-3.5 py-2.5">Pengguna</th>
+                                <th className="px-3.5 py-2.5">Peran</th>
+                                <th className="px-3.5 py-2.5">Unit</th>
+                                <th className="px-3.5 py-2.5">Status</th>
+                                <th className="px-3.5 py-2.5 text-right">Aksi</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-indigo-50 dark:divide-slate-800">
+                              {filteredUsers.map((m: any, idx: number) => {
+                                const schoolName =
+                                  setup.schools?.find((s: any) => s.id === m.schoolId)?.name ||
+                                  'Tingkat Yayasan';
+                                const nextStatus = m.status === 'ACTIVE' ? 'REVOKED' : 'ACTIVE';
+                                const roleText = ROLE_LABEL_ID[m.role] || m.role;
+                                return (
+                                  <tr key={m.id}>
+                                    <td className="px-3.5 py-2.5">
+                                      <div className="flex items-center gap-2.5">
+                                        <span
+                                          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold ${
+                                            AVATAR_TONES[idx % AVATAR_TONES.length]
+                                          }`}
+                                        >
+                                          {initialsOf(m.user?.name || m.user?.email || 'U')}
+                                        </span>
+                                        <div>
+                                          <div className="font-bold text-[#1E164B] dark:text-white">
+                                            {m.user?.name || 'Pengguna'}
+                                          </div>
+                                          <div className="font-mono text-[11px] text-slate-500">
+                                            {m.user?.email || '-'}
+                                          </div>
+                                        </div>
+                                      </div>
+                                    </td>
+                                    <td className="px-3.5 py-2.5">
+                                      <span className="rounded-lg bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-[#5224CC] dark:bg-indigo-950/70 dark:text-indigo-300">
+                                        {roleText}
+                                      </span>
+                                    </td>
+                                    <td className="px-3.5 py-2.5 text-slate-600 dark:text-slate-300">
+                                      {schoolName}
+                                    </td>
+                                    <td className="px-3.5 py-2.5">
+                                      <span
+                                        className={`font-mono text-[11px] font-bold ${
+                                          m.status === 'ACTIVE'
+                                            ? 'text-emerald-700 dark:text-emerald-400'
+                                            : 'text-rose-700 dark:text-rose-400'
+                                        }`}
+                                      >
+                                        {m.status}
+                                      </span>
+                                    </td>
+                                    <td className="px-3.5 py-2.5 text-right">
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          run(() =>
+                                            api(`/memberships/${m.id}/status`, 'PATCH', {
+                                              status: nextStatus,
+                                            })
+                                          )
+                                        }
+                                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
+                                          m.status === 'ACTIVE'
+                                            ? 'border-rose-200 text-rose-700 hover:bg-rose-50 dark:border-rose-900 dark:text-rose-300'
+                                            : 'border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-900 dark:text-emerald-300'
+                                        }`}
+                                      >
+                                        {m.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan'}
+                                      </button>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    )}
+                  </section>
+                )}
+
+                {/* 2. Invite by Email */}
+                {userTool === 'invite' && (
+                  <form
+                    className={cardCls + ' space-y-3'}
+                    onSubmit={e => {
+                      const f = formObj(e);
+                      const el = e.currentTarget;
+                      void run(async () => {
+                        const r = await api('/invitations', 'POST', f);
+                        setIdentityStatus(
+                          r.demoToken
+                            ? 'Kode undangan demo: ' + r.demoToken
+                            : 'Undangan masuk antrean email.'
+                        );
+                        el.reset();
+                      });
+                    }}
+                  >
+                    <div className="flex items-center gap-2">
+                      <UserPlus className="h-4 w-4 text-[#5B2ED6]" />
+                      <h3 className="text-sm font-extrabold text-[#1E164B] dark:text-white">
+                        Undang pengguna melalui email
+                      </h3>
+                    </div>
+                    <div className="grid gap-2.5 sm:grid-cols-3">
+                      <input type="email" name="email" required className={fieldCls} placeholder="Email pengguna" />
+                      <select name="schoolId" className={fieldCls}>
+                        {setup.schools.map((s: any) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                      <select name="role" className={fieldCls}>
+                        {ASSIGNABLE_ROLES.map(r => (
+                          <option key={r} value={r}>
+                            {ROLE_LABEL_ID[r] || r}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="flex gap-2">
+                      <button className={primaryBtnCls} disabled={busy}>
+                        Kirim undangan
+                      </button>
+                      <button type="button" onClick={() => setUserTool('list')} className={secondaryBtnCls}>
+                        Batal
                       </button>
                     </div>
+                  </form>
+                )}
+
+                {/* 3. Create Account */}
+                {userTool === 'create' && (
+                  <form
+                    className={cardCls + ' grid gap-2.5 sm:grid-cols-2'}
+                    onSubmit={e => {
+                      const f = formObj(e);
+                      const el = e.currentTarget;
+                      void run(async () => {
+                        await api('/users', 'POST', f);
+                        el.reset();
+                        setUserTool('list');
+                      }, 'Akun pengguna baru berhasil dibuat.');
+                    }}
+                  >
+                    <h3 className="text-sm font-extrabold text-[#1E164B] dark:text-white sm:col-span-2">
+                      Buat akun pengguna baru
+                    </h3>
+                    <label className="block text-xs font-semibold">
+                      Sekolah
+                      <select name="schoolId" className={fieldCls} required>
+                        {setup.schools.map((s: any) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-xs font-semibold">
+                      Peran
+                      <select className={fieldCls} name="role">
+                        {ASSIGNABLE_ROLES.map(r => (
+                          <option key={r} value={r}>
+                            {ROLE_LABEL_ID[r] || r}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-xs font-semibold">
+                      Nama lengkap
+                      <input className={fieldCls} name="name" required />
+                    </label>
+                    <label className="block text-xs font-semibold">
+                      Email
+                      <input className={fieldCls} type="email" name="email" required />
+                    </label>
+                    <label className="block text-xs font-semibold sm:col-span-2">
+                      Sandi awal (min. 12 karakter)
+                      <input className={fieldCls} type="password" minLength={12} name="password" required />
+                    </label>
+                    <div className="sm:col-span-2 space-y-1.5">
+                      <div className="flex gap-2">
+                        <button className={primaryBtnCls} disabled={busy}>
+                          Buat akun
+                        </button>
+                        <button type="button" onClick={() => setUserTool('list')} className={secondaryBtnCls}>
+                          Batal
+                        </button>
+                      </div>
+                      <p className="text-xs text-slate-500">
+                        Akun siswa/orang tua perlu relasi siswa yang diverifikasi sebelum portal dapat digunakan.
+                      </p>
+                    </div>
+                  </form>
+                )}
+
+                {/* 4. Academic Years & Classrooms */}
+                {userTool === 'academic' && (
+                  <div className="grid gap-3.5 sm:grid-cols-2">
+                    <form
+                      className={cardCls + ' space-y-2.5'}
+                      onSubmit={e => {
+                        const f = formObj(e);
+                        const el = e.currentTarget;
+                        void run(async () => {
+                          await api('/setup/year', 'POST', f);
+                          el.reset();
+                        }, 'Tahun ajaran tersimpan.');
+                      }}
+                    >
+                      <h3 className="text-sm font-extrabold text-[#1E164B] dark:text-white">Tahun ajaran</h3>
+                      <label className="block text-xs font-semibold">
+                        Sekolah
+                        <select className={fieldCls} name="schoolId" required>
+                          {setup.schools.map((s: any) => (
+                            <option value={s.id} key={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block text-xs font-semibold">
+                          Tahun ajaran
+                          <input className={fieldCls} name="name" placeholder="2026/2027" required />
+                        </label>
+                        <label className="block text-xs font-semibold">
+                          Semester
+                          <select className={fieldCls} name="semester">
+                            <option>GANJIL</option>
+                            <option>GENAP</option>
+                          </select>
+                        </label>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block text-xs font-semibold">
+                          Tanggal mulai
+                          <input className={fieldCls} type="date" name="startDate" required />
+                        </label>
+                        <label className="block text-xs font-semibold">
+                          Tanggal selesai
+                          <input className={fieldCls} type="date" name="endDate" required />
+                        </label>
+                      </div>
+                      <button className={primaryBtnCls} disabled={busy}>
+                        Simpan tahun ajaran
+                      </button>
+                    </form>
+
+                    <form
+                      className={cardCls + ' space-y-2.5'}
+                      onSubmit={e => {
+                        const f = formObj(e);
+                        const el = e.currentTarget;
+                        void run(async () => {
+                          await api('/setup/classroom', 'POST', {
+                            ...f,
+                            gradeLevel: Number(f.gradeLevel),
+                          });
+                          el.reset();
+                        }, 'Rombongan belajar berhasil dibuat.');
+                      }}
+                    >
+                      <h3 className="text-sm font-extrabold text-[#1E164B] dark:text-white">
+                        Rombongan belajar ({setup.classrooms.length} tersedia)
+                      </h3>
+                      <label className="block text-xs font-semibold">
+                        Tahun ajaran
+                        <select name="academicYearId" className={fieldCls} required>
+                          {setup.years.map((y: any) => (
+                            <option key={y.id} value={y.id}>
+                              {setup.schools.find((s: any) => s.id === y.schoolId)?.name} · {y.name} {y.semester}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block text-xs font-semibold">
+                          Nama kelas
+                          <input className={fieldCls} name="name" placeholder="5A" required />
+                        </label>
+                        <label className="block text-xs font-semibold">
+                          Tingkat
+                          <input className={fieldCls} type="number" name="gradeLevel" min={1} max={13} required />
+                        </label>
+                      </div>
+                      <button className={primaryBtnCls} disabled={busy || !setup.years.length}>
+                        Buat kelas
+                      </button>
+                    </form>
                   </div>
                 )}
+
+                {/* 5. Bulk Student Import */}
+                {userTool === 'import' && (
+                  <form
+                    className={cardCls + ' space-y-2.5'}
+                    onSubmit={e => {
+                      const native = e.nativeEvent as SubmitEvent;
+                      const f = formObj(e);
+                      const preview = (native.submitter as HTMLButtonElement)?.value !== 'import';
+                      void run(async () => {
+                        const rows = csv
+                          .trim()
+                          .split(/\r?\n/)
+                          .filter(Boolean)
+                          .map(line => {
+                            const [nis, nisn, fullName, gender] = line.split(';').map(v => v.trim());
+                            return { nis, nisn, fullName, gender };
+                          });
+                        const response = await api('/setup/import-students', 'POST', {
+                          classroomId: f.classroomId,
+                          preview,
+                          rows,
+                        });
+                        setImportMessage(
+                          preview
+                            ? 'Valid: ' + response.count + ' baris. Pilih impor untuk menyimpan.'
+                            : 'Tersimpan: ' + response.count + ' siswa.'
+                        );
+                        if (!preview) setCsv('');
+                      });
+                    }}
+                  >
+                    <div className="flex items-center gap-2">
+                      <Upload className="h-4 w-4 text-[#5B2ED6]" />
+                      <h3 className="text-sm font-extrabold text-[#1E164B] dark:text-white">Impor siswa massal</h3>
+                    </div>
+                    <label className="block text-xs font-semibold">
+                      Kelas
+                      <select className={fieldCls} name="classroomId" required>
+                        {setup.classrooms.map((c: any) => (
+                          <option value={c.id} key={c.id}>
+                            {setup.schools.find((x: any) => x.id === c.schoolId)?.name} · {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block text-xs font-semibold">
+                      Data teks, satu siswa per baris (NIS; NISN; Nama; L/P)
+                      <textarea
+                        className={fieldCls}
+                        value={csv}
+                        onChange={e => {
+                          setCsv(e.target.value);
+                          setImportMessage('');
+                        }}
+                        rows={4}
+                        required
+                        placeholder="1001;00123456;Nama Siswa;L"
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        value="preview"
+                        disabled={busy || !setup.classrooms.length}
+                        className={secondaryBtnCls}
+                      >
+                        Validasi
+                      </button>
+                      <button
+                        value="import"
+                        disabled={busy || !setup.classrooms.length}
+                        className={primaryBtnCls}
+                      >
+                        Impor siswa
+                      </button>
+                    </div>
+                    {importMessage && (
+                      <p role="status" className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                        {importMessage}
+                      </p>
+                    )}
+                  </form>
+                )}
               </div>
-            ))
-          )}
-        </section>
+            )}
+
+            {/* ==============================================================
+                SCREEN 5: PAKET & BILLING
+                ============================================================== */}
+            {owner && show('billing') && (
+              <YayasanBillingSection
+                data={data}
+                plans={plans}
+                entitlements={entitlements}
+                quote={quote}
+                setQuote={setQuote}
+                couponCode={couponCode}
+                setCouponCode={setCouponCode}
+                catalog={catalog}
+                selectedAddon={selectedAddon}
+                setSelectedAddon={setSelectedAddon}
+                addonQty={addonQty}
+                setAddonQty={setAddonQty}
+                addons={addons}
+                aiUsage={aiUsage}
+                invoices={invoices}
+                busy={busy}
+                onBack={() => navigateTo('overview')}
+                api={api}
+                run={run}
+              />
+            )}
+
+            {/* ==============================================================
+                SCREEN 6: INTEGRASI
+                ============================================================== */}
+            {canSeeIntegrations && show('integrations') && (
+              <YayasanIntegrationsSection
+                token={token}
+                role={role}
+                owner={owner}
+                integrations={integrations}
+                setIntegrations={setIntegrations}
+                setup={setup}
+                schoolConnectorSchoolId={schoolConnectorSchoolId}
+                setSchoolConnectorSchoolId={setSchoolConnectorSchoolId}
+                schoolConnectors={schoolConnectors}
+                syncingConnectorId={syncingConnectorId}
+                onLoadSchoolConnectors={id => void loadSchoolConnectors(id)}
+                onSyncConnector={(sid, conn) => void handleSyncConnector(sid, conn)}
+                onBack={() => navigateTo('overview')}
+              />
+            )}
+
+            {/* ==============================================================
+                SCREEN 7: KEAMANAN & PRIVASI
+                ============================================================== */}
+            {show('security') && (
+              <YayasanSecuritySection
+                token={token}
+                owner={owner}
+                mfaEnabled={mfaEnabled}
+                setMfaEnabled={setMfaEnabled}
+                securitySecret={securitySecret}
+                setSecuritySecret={setSecuritySecret}
+                recoveryCodes={recoveryCodes}
+                setRecoveryCodes={setRecoveryCodes}
+                identityStatus={identityStatus}
+                setIdentityStatus={setIdentityStatus}
+                privacy={privacy}
+                revokeDraft={revokeDraft}
+                setRevokeDraft={setRevokeDraft}
+                busy={busy}
+                onExportJson={handleExportJson}
+                onGoUsers={() => navigateTo(owner ? 'users' : 'overview')}
+                onBack={() => navigateTo('overview')}
+                api={api}
+                run={run}
+              />
+            )}
+
+            {/* ==============================================================
+                SCREEN 8: DUKUNGAN YAYASAN
+                ============================================================== */}
+            {show('support') && (
+              <YayasanSupportSection
+                tickets={tickets}
+                replyTicketId={replyTicketId}
+                setReplyTicketId={setReplyTicketId}
+                replyDraft={replyDraft}
+                setReplyDraft={setReplyDraft}
+                busy={busy}
+                onOpenAI={onOpenAI}
+                onNavigate={sec => navigateTo(sec)}
+                onBack={() => navigateTo('overview')}
+                api={api}
+                run={run}
+              />
+            )}
+          </>
+        )}
       </div>
+
+      {/* ====================================================================
+          SCREEN 9A: MOBILE FIXED 5-TAB BOTTOM NAVIGATION BAR (sm:hidden)
+          ==================================================================== */}
+      <nav
+        aria-label="Navigasi bawah yayasan"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-indigo-100/90 bg-white/95 backdrop-blur-md sm:hidden dark:border-slate-800 dark:bg-[#111827]/95"
+      >
+        <div className="mx-auto grid h-[60px] max-w-md grid-cols-5 items-center px-1">
+          {mobileBottomItems.map(item => {
+            const Icon = item.icon;
+            const active =
+              item.id === 'more'
+                ? drawerOpen || (owner && isMoreSectionActive)
+                : section === item.id && !drawerOpen;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={active ? 'page' : undefined}
+                onClick={() => {
+                  if (item.id === 'more') {
+                    setDrawerOpen(prev => !prev);
+                  } else {
+                    navigateTo(item.id);
+                  }
+                }}
+                className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-bold transition cursor-pointer ${
+                  active
+                    ? 'bg-indigo-50/90 text-[#5224CC] dark:bg-indigo-950/70 dark:text-indigo-300'
+                    : 'text-slate-500 hover:text-slate-800 dark:text-slate-400'
+                }`}
+              >
+                <Icon className={`h-4 w-4 ${active ? 'stroke-[2.4]' : 'stroke-[2]'}`} />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* ====================================================================
+          SCREEN 9B: SLIDE-OVER NAVIGATION DRAWER ("LAINNYA")
+          ==================================================================== */}
+      {drawerOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu navigasi yayasan"
+          className="fixed inset-0 z-50 flex justify-end bg-[#1E164B]/45 backdrop-blur-[2px]"
+          onClick={() => setDrawerOpen(false)}
+        >
+          <aside
+            className="flex h-full w-[84%] max-w-[310px] flex-col justify-between overflow-y-auto rounded-l-3xl bg-white p-4 shadow-2xl dark:bg-[#141C2B]"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="space-y-4">
+              {/* Foundation Profile Header matching Screen 9 */}
+              <div className="flex items-start justify-between gap-2 border-b border-indigo-100/80 pb-3.5 dark:border-slate-800">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-indigo-100/90 text-[#5224CC] dark:bg-indigo-950 dark:text-indigo-300">
+                    <Building2 className="h-5 w-5" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-extrabold text-[#1E164B] dark:text-white">
+                      {tenantDisplayName}
+                    </p>
+                    <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {schoolRows.length} Sekolah · {data?.plan?.name || 'SaaS'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Tutup menu"
+                  onClick={() => setDrawerOpen(false)}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* All 7 Sections matching Screen 9 */}
+              <div className="space-y-1">
+                {tabs.map(([id, label, Icon]) => {
+                  const active = section === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => navigateTo(id)}
+                      className={`flex min-h-[44px] w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-sm font-bold transition cursor-pointer ${
+                        active
+                          ? 'bg-indigo-50 text-[#5224CC] dark:bg-indigo-950/80 dark:text-indigo-200'
+                          : 'text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/70'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Secondary Foundation Shortcuts (Distinct from Sekolah & Onboarding) */}
+              <div className="space-y-1 border-t border-indigo-100/80 pt-3 dark:border-slate-800">
+                {owner && (
+                  <button
+                    type="button"
+                    onClick={() => navigateTo('settings')}
+                    className={`flex min-h-[42px] w-full items-center justify-between gap-2 rounded-2xl px-3 py-2 text-left text-sm font-bold transition cursor-pointer ${
+                      section === 'settings'
+                        ? 'bg-indigo-50 text-[#5224CC] dark:bg-indigo-950/80 dark:text-indigo-200'
+                        : 'text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <Settings className="h-4 w-4 shrink-0" />
+                      Pengaturan Yayasan
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-slate-400" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleOpenSchoolPortal}
+                  className="flex min-h-[42px] w-full items-center justify-between gap-2 rounded-2xl px-3 py-2 text-left text-sm font-bold text-[#5224CC] hover:bg-indigo-50/70 dark:text-indigo-300 dark:hover:bg-indigo-950/50 cursor-pointer"
+                >
+                  <span className="flex items-center gap-3">
+                    <Building2 className="h-4 w-4" />
+                    Buka Portal Sekolah
+                  </span>
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Bottom Logout Button matching Screen 9 */}
+            <div className="pt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  onLogout();
+                }}
+                className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50/80 px-4 py-2.5 text-sm font-bold text-rose-700 transition hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300 cursor-pointer"
+              >
+                <LogOut className="h-4 w-4" />
+                <span>Keluar</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* ====================================================================
+          DEDICATED NOTIFICATION CENTER POPOVER (BELL BUTTON)
+          ==================================================================== */}
+      {notifOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Pusat notifikasi yayasan"
+          className="fixed inset-0 z-50 flex items-start justify-end bg-[#1E164B]/30 p-3 pt-16 backdrop-blur-[1px] sm:p-6 sm:pt-[72px]"
+          onClick={() => setNotifOpen(false)}
+        >
+          <section
+            className="w-full max-w-sm overflow-hidden rounded-3xl border border-indigo-100 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#141C2B]"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-indigo-100/80 px-4 py-3 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Bell className="h-4 w-4 text-[#5B2ED6] dark:text-indigo-400" />
+                <h2 className="text-sm font-extrabold text-[#1E164B] dark:text-white">
+                  Notifikasi Yayasan
+                </h2>
+                {notifications.length > 0 && (
+                  <span className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-950/70 dark:text-rose-300">
+                    {notifications.length}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label="Segarkan notifikasi"
+                  onClick={() => run(async () => {}, 'Notifikasi diperbarui.')}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 hover:bg-indigo-50 hover:text-[#5B2ED6] dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Tutup notifikasi"
+                  onClick={() => setNotifOpen(false)}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="max-h-[60vh] overflow-y-auto p-3 space-y-2">
+              {notifications.length === 0 ? (
+                <div className="flex flex-col items-center justify-center gap-1.5 py-7 text-center">
+                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+                    <CheckCircle2 className="h-5 w-5" />
+                  </span>
+                  <p className="text-xs font-bold text-[#1E164B] dark:text-white">
+                    Semua terkendali
+                  </p>
+                  <p className="text-[11px] text-slate-500">
+                    Tidak ada tagihan tertunda, tiket terbuka, atau domain menunggu verifikasi.
+                  </p>
+                </div>
+              ) : (
+                notifications.map(item => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={item.onClick}
+                      className="flex w-full items-center justify-between gap-2.5 rounded-2xl border border-indigo-100/80 bg-[#FAF9FE] p-2.5 text-left transition hover:border-indigo-300 dark:border-slate-800 dark:bg-slate-900/70 cursor-pointer"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${item.tone}`}>
+                          <Icon className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#1E164B] dark:text-white line-clamp-2">
+                            {item.title}
+                          </p>
+                          <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                            {item.detail}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 border-t border-indigo-100/80 bg-[#FAF9FE] px-4 py-2.5 dark:border-slate-800 dark:bg-slate-900/70">
+              {unreadNotifCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setSeenNotifKey(notifKey)}
+                  className="text-xs font-bold text-[#5B2ED6] hover:underline dark:text-indigo-400 cursor-pointer"
+                >
+                  Tandai sudah dibaca
+                </button>
+              ) : (
+                <span className="text-[11px] text-slate-500">Semua notifikasi telah dilihat</span>
+              )}
+              <button
+                type="button"
+                onClick={() => navigateTo('support')}
+                className="text-xs font-bold text-slate-600 hover:text-[#5B2ED6] dark:text-slate-300 cursor-pointer"
+              >
+                Pusat Dukungan →
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ====================================================================
+          DEDICATED ACCOUNT & PROFILE SHEET (PROFILE ICON — SEPARATE FROM LAINNYA)
+          ==================================================================== */}
+      {profileOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Profil dan akun pengguna"
+          className="fixed inset-0 z-50 flex items-start justify-end bg-[#1E164B]/30 p-3 pt-16 backdrop-blur-[1px] sm:p-6 sm:pt-[72px]"
+          onClick={() => setProfileOpen(false)}
+        >
+          <section
+            className="w-full max-w-xs overflow-hidden rounded-3xl border border-indigo-100 bg-white shadow-2xl dark:border-slate-800 dark:bg-[#141C2B]"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Account Identity Header */}
+            <div className="bg-gradient-to-br from-[#4D22C3] to-[#7442F2] p-4 text-white">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white/95 text-sm font-extrabold text-[#4D22C3] shadow-xs">
+                    {initialsOf(accountDisplayName)}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-extrabold">{accountDisplayName}</p>
+                    {accountEmail && (
+                      <p className="truncate text-[11px] text-indigo-100/90">{accountEmail}</p>
+                    )}
+                    <p className="mt-1 inline-flex items-center gap-1 rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-bold">
+                      <span>{ROLE_LABEL_ID[role] || role}</span>
+                      <span>·</span>
+                      <span>{mfaEnabled ? 'MFA Aktif' : 'MFA Standar'}</span>
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Tutup profil akun"
+                  onClick={() => setProfileOpen(false)}
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Account-Focused Actions (NOT the 7-tab workspace menu) */}
+            <div className="p-2.5 space-y-1">
+              <button
+                type="button"
+                onClick={() => navigateTo('security')}
+                className="flex min-h-[42px] w-full items-center justify-between gap-2 rounded-2xl px-3 py-2 text-left text-xs font-bold text-slate-700 hover:bg-indigo-50/70 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <KeyRound className="h-4 w-4 text-[#5B2ED6]" />
+                  Keamanan Akun &amp; MFA
+                </span>
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              </button>
+
+              {owner && (
+                <button
+                  type="button"
+                  onClick={() => navigateTo('settings')}
+                  className="flex min-h-[42px] w-full items-center justify-between gap-2 rounded-2xl px-3 py-2 text-left text-xs font-bold text-slate-700 hover:bg-indigo-50/70 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Settings className="h-4 w-4 text-[#5B2ED6]" />
+                    Pengaturan Yayasan
+                  </span>
+                  <ChevronRight className="h-4 w-4 text-slate-400" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setProfileOpen(false);
+                  void run(async () => {}, 'Data workspace diperbarui.');
+                }}
+                className="flex min-h-[42px] w-full items-center justify-between gap-2 rounded-2xl px-3 py-2 text-left text-xs font-bold text-slate-700 hover:bg-indigo-50/70 dark:text-slate-200 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <RefreshCw className={`h-4 w-4 text-[#5B2ED6] ${busy ? 'animate-spin' : ''}`} />
+                  Segarkan Data Workspace
+                </span>
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenSchoolPortal}
+                className="flex min-h-[42px] w-full items-center justify-between gap-2 rounded-2xl px-3 py-2 text-left text-xs font-bold text-[#5224CC] hover:bg-indigo-50/70 dark:text-indigo-300 dark:hover:bg-indigo-950/50 cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Building2 className="h-4 w-4" />
+                  Buka Portal Sekolah
+                </span>
+                <ChevronRight className="h-4 w-4 text-indigo-400" />
+              </button>
+
+              <div className="border-t border-indigo-100/80 pt-2 mt-1 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileOpen(false);
+                    onLogout();
+                  }}
+                  className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-2xl border border-rose-200 bg-rose-50/80 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300 cursor-pointer"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span>Keluar dari Akun</span>
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
   );
 }

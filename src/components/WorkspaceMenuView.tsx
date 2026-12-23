@@ -1,5 +1,6 @@
 import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowLeftRight,
   BookOpen,
   Building2,
@@ -399,6 +400,31 @@ export default function WorkspaceMenuView({
           </section>
         )}
 
+        {(role === 'YAYASAN_ADMIN' || role === 'PLATFORM_SUPER_ADMIN') && (
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenAccountSettings();
+            }}
+            className="w-full flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#5224CC] to-[#7240F0] px-4 py-3 text-left text-white shadow-sm shadow-indigo-500/20 hover:brightness-105 active:scale-[0.99] transition cursor-pointer"
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                <ArrowLeft className="h-4 w-4 text-white" />
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs sm:text-sm font-extrabold">
+                  Kembali ke Workspace &amp; Langganan
+                </p>
+                <p className="truncate text-[11px] text-indigo-100/90">
+                  Kelola seluruh sekolah, pengguna, paket, dan pengaturan yayasan
+                </p>
+              </div>
+            </div>
+          </button>
+        )}
+
         {(role === 'YAYASAN_ADMIN' || availableMemberships.length > 1) && (
           <section className="rounded-2xl bg-white dark:bg-[#141c28] border border-indigo-100/80 dark:border-slate-800 p-3 shadow-2xs space-y-2">
             {role === 'YAYASAN_ADMIN' && schoolOptions.length > 0 && (
@@ -457,7 +483,7 @@ export default function WorkspaceMenuView({
           >
             <Settings className="w-4 h-4 text-[#5B52EA] dark:text-indigo-400 shrink-0" />
             <span className="text-[10px] sm:text-xs font-bold text-slate-700 dark:text-slate-200 leading-tight">
-              {['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN'].includes(role) ? 'Langganan' : 'Pengaturan Akun'}
+              {['PLATFORM_SUPER_ADMIN', 'YAYASAN_ADMIN'].includes(role) ? 'Workspace' : 'Pengaturan Akun'}
             </span>
           </button>
 

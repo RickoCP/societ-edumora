@@ -5,7 +5,8 @@ export type PlatformTabId =
   | 'operations'
   | 'integrations'
   | 'security'
-  | 'support';
+  | 'support'
+  | 'settings';
 
 export const formatIDR = (val: number) =>
   new Intl.NumberFormat('id-ID', {
