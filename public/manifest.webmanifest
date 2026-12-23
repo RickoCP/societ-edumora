@@ -3,12 +3,11 @@
   "name": "Edumora — The Complete Education Operating System",
   "short_name": "Edumora",
   "description": "Enterprise multi-tenant education management SaaS platform uniting foundation, school, teachers, students, parents, staff, and public services.",
-  "start_url": "/",
-  "scope": "/",
-  "display": "standalone",
-  "orientation": "any",
   "theme_color": "#1e1b4b",
   "background_color": "#fdfbf7",
+  "display": "standalone",
+  "start_url": "/",
+  "scope": "/",
   "icons": [
     {
       "src": "/pwa-192x192.png",
@@ -28,9 +27,5 @@
       "type": "image/png",
       "purpose": "maskable"
     }
-  ],
-  "categories": [
-    "education",
-    "productivity"
   ]
 }

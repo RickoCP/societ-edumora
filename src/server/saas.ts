@@ -293,7 +293,7 @@ export function attachSaaSRoutes(router:Router,requireAuth:RequestHandler){
  router.patch('/saas/settings',requireAuth,authOwner,active,(req,res)=>{
   const a=context(req);const parsed=z.object({displayName:z.string().min(2).max(100),primaryColor:z.string().regex(/^#[0-9a-fA-F]{6}$/),logoUrl:z.union([z.literal(''),z.string().url().refine(x=>x.startsWith('https://'))])}).safeParse(req.body);
   if(!parsed.success)return deny(res,400,'INVALID_INPUT','Konfigurasi branding tidak valid.');
-  let row=db.saasSettings.find(s=>s.tenantId===a.tenantId);if(!row){row={tenantId:a.tenantId,...parsed.data};db.saasSettings.push(row);}else Object.assign(row,parsed.data);
+  let row=db.saasSettings.find(s=>s.tenantId===a.tenantId);if(!row){row={tenantId:a.tenantId,displayName:parsed.data.displayName,primaryColor:parsed.data.primaryColor,logoUrl:parsed.data.logoUrl||''};db.saasSettings.push(row);}else Object.assign(row,parsed.data);
   audit(req,'SETTINGS_UPDATED',a.tenantId);return res.json({data:row});
  });
  router.get('/saas/invoices',requireAuth,authOwner,(req,res)=>res.json({data:db.saasInvoices.filter(i=>i.tenantId===context(req).tenantId)}));
