@@ -286,6 +286,12 @@ export default function CounselingSafetyView({
   const [showVisitModal, setShowVisitModal] = useState(false);
   const [showDrillModal, setShowDrillModal] = useState(false);
   const [showIepModal, setShowIepModal] = useState(false);
+  const [editingIep, setEditingIep] = useState<any | null>(null);
+  const [editIepForm, setEditIepForm] = useState({ diagnosis: '', accommodationsText: '', learningGoals: '', reviewDate: '' });
+  const [showHealthModal, setShowHealthModal] = useState(false);
+  const [healthForm, setHealthForm] = useState({ studentId: '', bloodType: 'O', allergiesText: '', emergencyContact: '', emergencyPhone: '' });
+  const [submittingHealth, setSubmittingHealth] = useState(false);
+  const [drillDrafts, setDrillDrafts] = useState<Record<string, string>>({});
 
   // Submitting states
   const [submittingBullying, setSubmittingBullying] = useState(false);
@@ -764,6 +770,120 @@ export default function CounselingSafetyView({
       notify('Koneksi ke server gagal', 'error');
     } finally {
       setSubmittingIep(false);
+    }
+  };
+
+  const handleUpdateDrill = async (drill: any, nextStatus?: 'ACTIVE' | 'RESOLVED') => {
+    setUpdatingId(drill.id);
+    try {
+      const rawAccounted = drillDrafts[drill.id];
+      const totalAccounted = rawAccounted !== undefined && rawAccounted !== '' ? Number(rawAccounted) : drill.totalAccounted;
+      const res = await fetch(`/api/v1/schools/${encodeURIComponent(schoolId)}/emergency/drills/${encodeURIComponent(drill.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          totalAccounted,
+          ...(nextStatus ? { status: nextStatus } : {}),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify(nextStatus === 'RESOLVED' ? 'Simulasi darurat ditutup (selesai).' : 'Jumlah terkonfirmasi simulasi berhasil diperbarui.', 'success');
+        await onRefresh();
+      } else {
+        notify(json.error?.message || 'Gagal memperbarui simulasi darurat', 'error');
+      }
+    } catch {
+      notify('Koneksi ke server gagal', 'error');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const openEditIepModal = (iep: any) => {
+    setEditingIep(iep);
+    setEditIepForm({
+      diagnosis: iep.diagnosis || '',
+      accommodationsText: Array.isArray(iep.accommodations) ? iep.accommodations.join(', ') : '',
+      learningGoals: iep.learningGoals || '',
+      reviewDate: (iep.reviewDate || '').slice(0, 10) || new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
+    });
+  };
+
+  const handleUpdateIep = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingIep || submittingIep) return;
+    const accommodations = editIepForm.accommodationsText.split(/\n|,/).map(s => s.trim()).filter(Boolean);
+    if (accommodations.length === 0) {
+      notify('Masukkan minimal satu akomodasi pembelajaran.', 'error');
+      return;
+    }
+    setSubmittingIep(true);
+    try {
+      const res = await fetch(`/api/v1/schools/${encodeURIComponent(schoolId)}/inclusive/iep-plans/${encodeURIComponent(editingIep.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          diagnosis: editIepForm.diagnosis,
+          accommodations,
+          learningGoals: editIepForm.learningGoals,
+          reviewDate: editIepForm.reviewDate,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify('Revisi rencana IEP berhasil disimpan.', 'success');
+        setEditingIep(null);
+        await onRefresh();
+      } else {
+        notify(json.error?.message || 'Gagal merevisi rencana IEP', 'error');
+      }
+    } catch {
+      notify('Koneksi ke server gagal', 'error');
+    } finally {
+      setSubmittingIep(false);
+    }
+  };
+
+  const openHealthProfileModal = (profile?: any) => {
+    setHealthForm({
+      studentId: profile?.studentId || studentSelectOptions[0]?.id || '',
+      bloodType: profile?.bloodType || 'O',
+      allergiesText: Array.isArray(profile?.allergies) ? profile.allergies.join(', ') : '',
+      emergencyContact: profile?.emergencyContact || '',
+      emergencyPhone: profile?.emergencyPhone || '',
+    });
+    setShowHealthModal(true);
+  };
+
+  const handleSaveHealthProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!healthForm.studentId || submittingHealth) return;
+    setSubmittingHealth(true);
+    try {
+      const allergies = healthForm.allergiesText.split(/\n|,/).map(s => s.trim()).filter(Boolean);
+      const res = await fetch(`/api/v1/schools/${encodeURIComponent(schoolId)}/health/profiles/${encodeURIComponent(healthForm.studentId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          bloodType: healthForm.bloodType.trim(),
+          allergies,
+          emergencyContact: healthForm.emergencyContact.trim(),
+          emergencyPhone: healthForm.emergencyPhone.trim(),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify('Profil kesehatan & alergi siswa berhasil diperbarui.', 'success');
+        setShowHealthModal(false);
+        await onRefresh();
+      } else {
+        notify(json.error?.message || 'Gagal menyimpan profil kesehatan', 'error');
+      }
+    } catch {
+      notify('Koneksi ke server gagal', 'error');
+    } finally {
+      setSubmittingHealth(false);
     }
   };
 
@@ -1780,6 +1900,40 @@ export default function CounselingSafetyView({
                       />
                     </div>
                   </div>
+
+                  {canManageLeadership && (
+                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-indigo-50 dark:border-slate-800">
+                      <input
+                        type="number"
+                        min={0}
+                        max={drill.totalPresent}
+                        aria-label={`Jumlah terkonfirmasi ${meta.title}`}
+                        value={drillDrafts[drill.id] ?? String(drill.totalAccounted ?? 0)}
+                        onChange={e => setDrillDrafts(prev => ({ ...prev, [drill.id]: e.target.value }))}
+                        className="w-24 rounded-xl border border-indigo-100 bg-[#F8F9FE] px-2.5 py-1.5 text-xs font-bold text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={updatingId === drill.id}
+                        onClick={() => void handleUpdateDrill(drill)}
+                        className="rounded-xl border border-indigo-200 bg-indigo-50/80 px-2.5 py-1.5 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200 cursor-pointer"
+                      >
+                        Simpan Jumlah
+                      </button>
+                      <button
+                        type="button"
+                        disabled={updatingId === drill.id}
+                        onClick={() => void handleUpdateDrill(drill, drill.status === 'RESOLVED' ? 'ACTIVE' : 'RESOLVED')}
+                        className={`ml-auto rounded-xl px-2.5 py-1.5 text-[11px] font-bold disabled:opacity-50 cursor-pointer ${
+                          drill.status === 'RESOLVED'
+                            ? 'border border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                            : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                        }`}
+                      >
+                        {drill.status === 'RESOLVED' ? 'Buka Kembali' : 'Tutup Simulasi'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -1850,6 +2004,17 @@ export default function CounselingSafetyView({
                   <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-2.5 text-slate-700 dark:border-indigo-900/60 dark:bg-indigo-950/40 dark:text-slate-200">
                     <strong className="text-[#5D2EE0] dark:text-indigo-300">Target Belajar:</strong> {iep.learningGoals}
                   </div>
+                  {canManageLeadership && (
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditIepModal(iep)}
+                        className="rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-[11px] font-bold text-[#5D2EE0] hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-800 dark:text-indigo-300 cursor-pointer"
+                      >
+                        Revisi IEP
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -1886,10 +2051,21 @@ export default function CounselingSafetyView({
           <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
             {/* Profil Medis & Alergi */}
             <section className="rounded-3xl border border-indigo-100/90 bg-white p-4 shadow-[0_6px_22px_-12px_rgba(79,70,229,0.2)] space-y-2.5 dark:border-slate-800 dark:bg-[#141c28]">
-              <h2 className="flex items-center gap-2 text-sm font-extrabold text-[#1E1748] dark:text-white">
-                <HeartPulse className="h-4 w-4 text-rose-600" />
-                <span>Profil Medis &amp; Alergi ({filteredProfiles.length})</span>
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-sm font-extrabold text-[#1E1748] dark:text-white">
+                  <HeartPulse className="h-4 w-4 text-rose-600" />
+                  <span>Profil Medis &amp; Alergi ({filteredProfiles.length})</span>
+                </h2>
+                {canManageLeadership && (
+                  <button
+                    type="button"
+                    onClick={() => openHealthProfileModal()}
+                    className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300 cursor-pointer"
+                  >
+                    <Plus className="h-3 w-3" /> Profil Medis
+                  </button>
+                )}
+              </div>
               {filteredProfiles.length === 0 ? (
                 <p className="rounded-2xl bg-slate-50 p-4 text-center text-xs text-slate-500">
                   Belum ada profil medis siswa.
@@ -1904,13 +2080,24 @@ export default function CounselingSafetyView({
                       <span className="font-extrabold text-[#1E1748] dark:text-white">
                         {h.studentName || h.studentId}
                       </span>
-                      <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-extrabold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
-                        Gol. Darah {h.bloodType}
-                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-extrabold text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+                          Gol. Darah {h.bloodType}
+                        </span>
+                        {canManageLeadership && (
+                          <button
+                            type="button"
+                            onClick={() => openHealthProfileModal(h)}
+                            className="rounded-lg border border-indigo-200 bg-white px-2 py-0.5 text-[10px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-slate-700 dark:bg-slate-800 dark:text-indigo-300 cursor-pointer"
+                          >
+                            Edit
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="text-[11px] text-slate-700 dark:text-slate-300">
                       <span className="font-bold text-rose-600 dark:text-rose-400">Alergi:</span>{' '}
-                      {(h.allergies || []).join(', ')}
+                      {(h.allergies || []).length > 0 ? (h.allergies || []).join(', ') : 'Tidak ada alergi tercatat'}
                     </div>
                     <div className="flex items-center gap-1.5 pt-1 text-[11px] text-slate-500 dark:text-slate-400">
                       <Phone className="h-3 w-3 text-[#5D2EE0]" />
@@ -2695,6 +2882,82 @@ export default function CounselingSafetyView({
                 >
                   {submittingIep ? 'Menyimpan…' : 'Simpan Rencana IEP'}
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: REVISI IEP (M37) */}
+      {editingIep && (
+        <div role="dialog" aria-modal="true" aria-label="Revisi Rencana IEP" className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 p-0 sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-indigo-100 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-[#141c28]">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-[#1E1748] dark:text-white">Revisi Rencana IEP · {editingIep.studentName || editingIep.studentId}</h3>
+              <button type="button" onClick={() => setEditingIep(null)} className="rounded-lg p-1 text-slate-500 cursor-pointer"><X className="h-4 w-4" /></button>
+            </div>
+            <form onSubmit={handleUpdateIep} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">Diagnosis / Kebutuhan *</label>
+                <input required minLength={4} value={editIepForm.diagnosis} onChange={e => setEditIepForm(f => ({ ...f, diagnosis: e.target.value }))} className="w-full rounded-xl border border-indigo-100 bg-[#F8F9FE] p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">Akomodasi (pisahkan dengan koma) *</label>
+                <textarea required rows={2} value={editIepForm.accommodationsText} onChange={e => setEditIepForm(f => ({ ...f, accommodationsText: e.target.value }))} className="w-full rounded-xl border border-indigo-100 bg-[#F8F9FE] p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">Target Pembelajaran *</label>
+                <input required minLength={4} value={editIepForm.learningGoals} onChange={e => setEditIepForm(f => ({ ...f, learningGoals: e.target.value }))} className="w-full rounded-xl border border-indigo-100 bg-[#F8F9FE] p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">Jadwal Tinjau Ulang *</label>
+                <input type="date" required value={editIepForm.reviewDate} onChange={e => setEditIepForm(f => ({ ...f, reviewDate: e.target.value }))} className="w-full rounded-xl border border-indigo-100 bg-[#F8F9FE] p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setEditingIep(null)} className="rounded-xl px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer">Batal</button>
+                <button type="submit" disabled={submittingIep} className="rounded-xl bg-[#5D2EE0] px-4 py-2 text-xs font-bold text-white hover:bg-[#4B21C2] disabled:opacity-50 cursor-pointer">{submittingIep ? 'Menyimpan…' : 'Simpan Revisi'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: PROFIL KESEHATAN & ALERGI (M27) */}
+      {showHealthModal && (
+        <div role="dialog" aria-modal="true" aria-label="Edit Profil Kesehatan Siswa" className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 p-0 sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl sm:rounded-3xl border border-indigo-100 bg-white p-5 shadow-2xl dark:border-slate-800 dark:bg-[#141c28]">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-extrabold text-[#1E1748] dark:text-white">Profil Kesehatan &amp; Alergi Siswa (M27)</h3>
+              <button type="button" onClick={() => setShowHealthModal(false)} className="rounded-lg p-1 text-slate-500 cursor-pointer"><X className="h-4 w-4" /></button>
+            </div>
+            <form onSubmit={handleSaveHealthProfile} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">Siswa *</label>
+                <select required value={healthForm.studentId} onChange={e => setHealthForm(f => ({ ...f, studentId: e.target.value }))} className="w-full rounded-xl border border-indigo-100 bg-[#F8F9FE] p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+                  {studentSelectOptions.map(s => <option key={s.id} value={s.id}>{s.fullName}</option>)}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">Golongan Darah *</label>
+                  <input required value={healthForm.bloodType} onChange={e => setHealthForm(f => ({ ...f, bloodType: e.target.value }))} placeholder="A / B / AB / O" className="w-full rounded-xl border border-indigo-100 bg-[#F8F9FE] p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">Telp Darurat *</label>
+                  <input required minLength={6} value={healthForm.emergencyPhone} onChange={e => setHealthForm(f => ({ ...f, emergencyPhone: e.target.value }))} placeholder="0812..." className="w-full rounded-xl border border-indigo-100 bg-[#F8F9FE] p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">Kontak Darurat (Nama / Hubungan) *</label>
+                <input required minLength={2} value={healthForm.emergencyContact} onChange={e => setHealthForm(f => ({ ...f, emergencyContact: e.target.value }))} placeholder="Contoh: Ibu Rina (Wali)" className="w-full rounded-xl border border-indigo-100 bg-[#F8F9FE] p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700 dark:text-slate-200">Daftar Alergi (pisahkan dengan koma)</label>
+                <input value={healthForm.allergiesText} onChange={e => setHealthForm(f => ({ ...f, allergiesText: e.target.value }))} placeholder="Contoh: Kacang, Debu, Penisilin" className="w-full rounded-xl border border-indigo-100 bg-[#F8F9FE] p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowHealthModal(false)} className="rounded-xl px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer">Batal</button>
+                <button type="submit" disabled={submittingHealth} className="rounded-xl bg-[#5D2EE0] px-4 py-2 text-xs font-bold text-white hover:bg-[#4B21C2] disabled:opacity-50 cursor-pointer">{submittingHealth ? 'Menyimpan…' : 'Simpan Profil'}</button>
               </div>
             </form>
           </div>

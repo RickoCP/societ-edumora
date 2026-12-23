@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { EarlyWarningSection } from './DomainModulesPanel.tsx';
 import {
   BarChart3,
   Calendar,
@@ -1757,6 +1758,9 @@ export default function AnalyticsPanel({
           </div>
         </section>
       )}
+
+      {/* M48: SISTEM PERINGATAN DINI SISWA */}
+      {mode === 'full' && <EarlyWarningSection token={token} schoolId={schoolId} />}
 
       {/* 6. EDUMORA AI BANNER */}
       {canUseAI && (

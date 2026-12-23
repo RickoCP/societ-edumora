@@ -186,26 +186,26 @@ export function MoveWorkspace({token,schoolId,tenantId,userId,role,onNotify}:Mov
    : 'grid-cols-4 lg:grid-cols-8';
 
  return (
-  <div className="max-w-6xl mx-auto space-y-4 pb-24">
+  <div className="max-w-6xl mx-auto space-y-3 sm:space-y-4 pb-24">
    {/* Hero Banner */}
-   <header className="relative overflow-hidden rounded-[24px] bg-gradient-to-br from-[#4C1D95] via-[#6D28D9] to-[#7C3AED] text-white px-4 py-4 sm:px-6 sm:py-5 shadow-[0_14px_34px_-14px_rgba(91,33,182,0.55)]">
+   <header className="relative overflow-hidden rounded-2xl sm:rounded-[24px] bg-gradient-to-br from-[#4C1D95] via-[#6D28D9] to-[#7C3AED] text-white px-3.5 py-2.5 sm:px-6 sm:py-5 shadow-[0_14px_34px_-14px_rgba(91,33,182,0.55)]">
     <div aria-hidden="true" className="pointer-events-none absolute -top-12 -right-12 w-44 h-44 rounded-full bg-white/10 blur-2xl"/>
     <div aria-hidden="true" className="pointer-events-none absolute -bottom-14 -left-10 w-40 h-40 rounded-full bg-amber-300/15 blur-2xl"/>
-    <div className="relative z-10 flex items-center justify-between gap-3">
-     <div className="flex items-center gap-3 min-w-0">
-      <div className="shrink-0 rounded-2xl bg-white/12 backdrop-blur-xs p-1.5 border border-white/15">
-       <MoveShuttleBusArt className="w-14 h-12 sm:w-20 sm:h-16"/>
+    <div className="relative z-10 flex items-center justify-between gap-2.5 sm:gap-3">
+     <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+      <div className="shrink-0 rounded-xl sm:rounded-2xl bg-white/12 backdrop-blur-xs p-1 sm:p-1.5 border border-white/15">
+       <MoveShuttleBusArt className="w-11 h-9 sm:w-20 sm:h-16"/>
       </div>
       <div className="min-w-0">
-       <h1 className="font-sans text-xl sm:text-2xl font-extrabold tracking-tight leading-tight text-white">
+       <h1 className="font-sans text-lg sm:text-2xl font-extrabold tracking-tight leading-tight text-white">
         Edumora Move
        </h1>
-       <p className="text-xs sm:text-sm font-medium text-violet-100/95 leading-snug mt-0.5">
+       <p className="text-[11px] sm:text-sm font-medium text-violet-100/95 leading-snug mt-0.5 truncate">
         Transportasi &amp; Jemputan Sekolah Terpadu
        </p>
-       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-semibold text-violet-100">
-        <span className="inline-flex items-center gap-1.5">
-         {offline.online?<Wifi size={13} className="text-emerald-300"/>:<WifiOff size={13} className="text-amber-300"/>}
+       <div className="mt-1 sm:mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-semibold text-violet-100">
+        <span className="inline-flex items-center gap-1">
+         {offline.online?<Wifi size={12} className="text-emerald-300"/>:<WifiOff size={12} className="text-amber-300"/>}
          {offline.online?'Terhubung':'Mode Offline'}
         </span>
         {offline.items.length>0&&(
@@ -261,7 +261,7 @@ export function MoveWorkspace({token,schoolId,tenantId,userId,role,onNotify}:Mov
    )}
 
    {/* Compact Icon-Tile Navigation Grid */}
-   <nav aria-label="Menu Edumora Move" className={`grid ${navGridCols} gap-2`}>
+   <nav aria-label="Menu Edumora Move" className={`grid ${navGridCols} gap-1.5 sm:gap-2`}>
     {tabs.map(([id,label,icon])=>{
      const active=tab===id;
      return (
@@ -270,61 +270,61 @@ export function MoveWorkspace({token,schoolId,tenantId,userId,role,onNotify}:Mov
        type="button"
        aria-current={active?'page':undefined}
        onClick={()=>setTab(id)}
-       className={`min-h-[64px] px-1.5 py-2.5 rounded-2xl flex flex-col items-center justify-center gap-1.5 text-center transition-all cursor-pointer ${
+       className={`min-h-[52px] sm:min-h-[64px] px-1.5 py-1.5 sm:py-2.5 rounded-xl sm:rounded-2xl flex flex-col items-center justify-center gap-1 sm:gap-1.5 text-center transition-all cursor-pointer ${
         active
          ? 'bg-gradient-to-b from-[#6D28D9] to-[#5B21B6] text-white shadow-md shadow-violet-600/25 font-bold'
          : 'bg-white dark:bg-slate-900 border border-indigo-100/90 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-violet-300 dark:hover:border-violet-700 font-semibold shadow-[0_4px_14px_-8px_rgba(79,70,229,0.14)] dark:shadow-none'
        }`}
       >
        <span className={active?'text-white':'text-violet-700 dark:text-violet-400'}>{icon}</span>
-       <span className="text-[11px] leading-tight line-clamp-2">{label}</span>
+       <span className="text-[10.5px] sm:text-[11px] leading-tight line-clamp-2">{label}</span>
       </button>
      );
     })}
    </nav>
 
    {/* Real-Data Status Hari Ini Summary Strip */}
-   <section aria-label="Status hari ini" className="space-y-2">
+   <section aria-label="Status hari ini" className="space-y-1.5 sm:space-y-2">
     <div className="flex items-center justify-between gap-2 px-0.5">
-     <h2 className="font-sans text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100">Status Hari Ini</h2>
-     <span className="text-xs font-semibold text-violet-700 dark:text-violet-300 tabular-nums">
+     <h2 className="font-sans text-xs sm:text-base font-bold text-slate-900 dark:text-slate-100">Status Hari Ini</h2>
+     <span className="text-[11px] sm:text-xs font-semibold text-violet-700 dark:text-violet-300 tabular-nums">
       {fmtMoveDate(data.today)}
      </span>
     </div>
-    <div className="grid grid-cols-4 gap-2 sm:gap-3 tabular-nums">
-     <div className="rounded-2xl border border-indigo-100/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-3 text-center shadow-[0_4px_16px_-10px_rgba(79,70,229,0.12)] dark:shadow-none">
-      <div className="mx-auto mb-1.5 w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-       <BusFront size={16}/>
+    <div className="grid grid-cols-4 gap-1.5 sm:gap-3 tabular-nums">
+     <div className="rounded-xl sm:rounded-2xl border border-indigo-100/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-1.5 py-2 sm:px-2.5 sm:py-3 text-center shadow-[0_4px_16px_-10px_rgba(79,70,229,0.12)] dark:shadow-none">
+      <div className="mx-auto mb-1 sm:mb-1.5 w-6 h-6 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+       <BusFront size={14}/>
       </div>
-      <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white leading-none">{activeRoutesCount}</p>
-      <p className="text-[10.5px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mt-1 truncate">Rute Aktif</p>
+      <p className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white leading-none">{activeRoutesCount}</p>
+      <p className="text-[10px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mt-1 truncate">Rute</p>
      </div>
 
-     <div className="rounded-2xl border border-indigo-100/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-3 text-center shadow-[0_4px_16px_-10px_rgba(79,70,229,0.12)] dark:shadow-none">
-      <div className="mx-auto mb-1.5 w-8 h-8 rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 flex items-center justify-center">
-       <Users size={16}/>
+     <div className="rounded-xl sm:rounded-2xl border border-indigo-100/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-1.5 py-2 sm:px-2.5 sm:py-3 text-center shadow-[0_4px_16px_-10px_rgba(79,70,229,0.12)] dark:shadow-none">
+      <div className="mx-auto mb-1 sm:mb-1.5 w-6 h-6 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-violet-50 dark:bg-violet-950/60 text-violet-700 dark:text-violet-300 flex items-center justify-center">
+       <Users size={14}/>
       </div>
-      <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white leading-none">{data.students.length}</p>
-      <p className="text-[10.5px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mt-1 truncate">{data.parent&&!data.operator?'Anak':'Siswa'}</p>
+      <p className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white leading-none">{data.students.length}</p>
+      <p className="text-[10px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mt-1 truncate">{data.parent&&!data.operator?'Anak':'Siswa'}</p>
      </div>
 
-     <div className="rounded-2xl border border-indigo-100/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-3 text-center shadow-[0_4px_16px_-10px_rgba(79,70,229,0.12)] dark:shadow-none">
-      <div className="mx-auto mb-1.5 w-8 h-8 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center">
-       <MapPin size={16}/>
+     <div className="rounded-xl sm:rounded-2xl border border-indigo-100/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-1.5 py-2 sm:px-2.5 sm:py-3 text-center shadow-[0_4px_16px_-10px_rgba(79,70,229,0.12)] dark:shadow-none">
+      <div className="mx-auto mb-1 sm:mb-1.5 w-6 h-6 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+       <MapPin size={14}/>
       </div>
-      <p className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white leading-none">{activeTrips.length}</p>
-      <p className="text-[10.5px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mt-1 truncate">Armada Aktif</p>
+      <p className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white leading-none">{activeTrips.length}</p>
+      <p className="text-[10px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mt-1 truncate">Armada</p>
      </div>
 
-     <div className="rounded-2xl border border-indigo-100/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-2.5 py-3 text-center shadow-[0_4px_16px_-10px_rgba(79,70,229,0.12)] dark:shadow-none">
-      <div className="mx-auto mb-1.5 w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-       <CheckCircle2 size={16}/>
+     <div className="rounded-xl sm:rounded-2xl border border-indigo-100/90 dark:border-slate-800 bg-white dark:bg-slate-900 px-1.5 py-2 sm:px-2.5 sm:py-3 text-center shadow-[0_4px_16px_-10px_rgba(79,70,229,0.12)] dark:shadow-none">
+      <div className="mx-auto mb-1 sm:mb-1.5 w-6 h-6 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+       <CheckCircle2 size={14}/>
       </div>
-      <p className="text-lg sm:text-xl font-extrabold text-emerald-700 dark:text-emerald-400 leading-none">
+      <p className="text-base sm:text-xl font-extrabold text-emerald-700 dark:text-emerald-400 leading-none">
        {slaPct!==null&&slaPct!==undefined?`${slaPct}%`:activePickups.length}
       </p>
-      <p className="text-[10.5px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mt-1 truncate">
-       {slaPct!==null&&slaPct!==undefined?'Tepat Waktu':'Antrean Aktif'}
+      <p className="text-[10px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 mt-1 truncate">
+       {slaPct!==null&&slaPct!==undefined?'Tepat':'Antrean'}
       </p>
      </div>
     </div>

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { AutomationRulesSection } from './DomainModulesPanel.tsx';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -47,6 +48,8 @@ export interface AdversarialTestResult {
 }
 
 export interface AuditSecurityViewProps {
+  token?: string;
+  schoolId?: string;
   schoolName?: string;
   userRole: string;
   demo?: boolean;
@@ -201,6 +204,8 @@ function formatRelativeTime(iso: string): string {
 }
 
 export default function AuditSecurityView({
+  token = '',
+  schoolId = '',
   schoolName,
   userRole,
   demo = false,
@@ -704,6 +709,17 @@ export default function AuditSecurityView({
             </div>
           )}
         </section>
+      )}
+
+      {/* M30: OTOMASI ALUR KERJA SEKOLAH */}
+      {token && schoolId && (
+        <AutomationRulesSection
+          token={token}
+          schoolId={schoolId}
+          role={userRole}
+          demo={demo}
+          notify={notify || (() => {})}
+        />
       )}
 
       {/* 5. EDUMORA AI BANNER */}

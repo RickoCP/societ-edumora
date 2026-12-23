@@ -103,6 +103,7 @@ main { min-width: 0; }
 .dark main .bg-slate-50 { background-color: var(--bg-subtle); }
 .dark main .text-slate-900, .dark main .text-slate-800 { color: var(--text-primary); }
 .dark main .text-slate-700, .dark main .text-slate-600 { color: var(--text-secondary); }
+.dark main .text-slate-500, .dark main .text-slate-400 { color: var(--text-muted); }
 .dark main .border-slate-200, .dark main .border-slate-100 { border-color: var(--border-subtle); }
 @media (max-width: 639px) {
   main :where(input, select, textarea) { max-width: 100%; min-width: 0; font-size: 14px; }

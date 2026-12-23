@@ -54,7 +54,7 @@ export function canAccess(tab:TabId, role:string, modules:string[]|null, demo=fa
   const student=role==='STUDENT', parent=role==='PARENT_GUARDIAN';
   const allowed=admin||teacher&&['overview','students','timetables','attendance','lms','cbt','grading','portals','announcements','transport_move'].includes(tab)
     ||student&&['portals','timetables','lms','cbt','events','announcements','library','canteen_wallet'].includes(tab)
-    ||role==='LIBRARIAN'&&tab==='library'||role==='CANTEEN_OPERATOR'&&tab==='canteen_wallet'||role==='FINANCE_OFFICER'&&tab==='finance'
+    ||role==='LIBRARIAN'&&tab==='library'||role==='CANTEEN_OPERATOR'&&tab==='canteen_wallet'||role==='FINANCE_OFFICER'&&(tab==='finance'||tab==='hr_payroll')
     ||(['PICKUP_OFFICER','SHUTTLE_DRIVER','SHUTTLE_ASSISTANT'].includes(role)&&tab==='transport_move')
     ||parent&&['portals','finance','grading','events','announcements','transport_move'].includes(tab);
   if(!allowed)return false;
@@ -96,7 +96,7 @@ export function shouldRead(tab:TabId, segment:string, role:string, modules:strin
   if(!segments[tab].includes(segment)||!modules?.includes(segmentModules[segment]))return false;
   if(admins.includes(role)||demo&&role==='PLATFORM_SUPER_ADMIN')return true;
   if(teachers.includes(role))return ['overview','subjects','classrooms','timetables','announcements','lms','students','attendance','assessments','grades','report-cards','cbt'].includes(segment);
-  if(role==='FINANCE_OFFICER')return ['invoices','students'].includes(segment);
+  if(role==='FINANCE_OFFICER')return ['invoices','students','hr'].includes(segment);
   if(role==='STUDENT')return ['students','invoices','report-cards','lms','timetables','cbt','announcements'].includes(segment);
   return role==='PARENT_GUARDIAN'&&['students','invoices','report-cards','announcements'].includes(segment);
 }

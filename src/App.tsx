@@ -716,6 +716,9 @@ export default function App() {
     try{await fetch('/api/v1/saas/platform/impersonate/end',{method:'POST',headers:{Authorization:'Bearer '+token}});}catch{/* best effort */}
     clearSupportSessionArtifacts();
     setImpersonation(null);
+    setSchoolOptions([]);
+    setPlanModules(null);
+    void loadSchoolData('',null);
     if(returnToken){
       try{
         const me=await fetch('/api/v1/auth/me',{headers:{Authorization:'Bearer '+returnToken}});
@@ -2523,6 +2526,8 @@ export default function App() {
             {/* VIEW: KEUANGAN & SPP */}
             {entitled(currentTab) && currentTab === 'finance' && (
               <FinanceSppView
+                token={token}
+                schoolId={activeContext?.schoolId || ''}
                 role={activeContext?.role || ''}
                 schoolName={activeContext?.schoolName || 'Sekolah'}
                 invoices={invoices}
@@ -2563,6 +2568,8 @@ export default function App() {
             {/* VIEW: AUDIT & KEAMANAN */}
             {entitled(currentTab) && currentTab === 'audit' && (
               <AuditSecurityView
+                token={token}
+                schoolId={activeContext?.schoolId || ''}
                 schoolName={activeContext?.schoolName || undefined}
                 userRole={activeContext?.role || 'SCHOOL_PRINCIPAL'}
                 demo={demo}

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { ParentConferenceAdminSection } from './DomainModulesPanel.tsx';
 import {
   GraduationCap,
   CreditCard,
@@ -227,6 +228,16 @@ export default function StudentParentPortalView({
               classrooms={classrooms}
               subjects={subjects}
               onNavigate={onNavigate}
+              notify={notify}
+            />
+          )}
+          {/* M38: PENGELOLAAN SLOT KONSULTASI ORANG TUA (ADMIN SEKOLAH) */}
+          {activeTab === 'ai_advisor' && (
+            <ParentConferenceAdminSection
+              token={token}
+              schoolId={schoolId}
+              role={userRole}
+              demo={demo}
               notify={notify}
             />
           )}

@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { downloadCsv, downloadExcelXml } from './AcademicWorkspace.tsx';
+import { AlumniDirectorySection } from './DomainModulesPanel.tsx';
 
 export interface StudentRecord {
   id: string;
@@ -1677,6 +1678,14 @@ export default function StudentsView({
           )}
         </div>
       )}
+
+      {/* M39: JARINGAN ALUMNI & MENTOR */}
+      <AlumniDirectorySection
+        token={token}
+        schoolId={schoolId}
+        canManage={canManage}
+        notify={notify}
+      />
 
       {/* ==================== MODAL: IMPOR EXCEL / CSV SISWA (ADMIN ONLY) ==================== */}
       {showImportModal && canManage && (

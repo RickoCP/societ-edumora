@@ -27,6 +27,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { TeacherTrainingCpdSection } from './DomainModulesPanel.tsx';
 
 export interface HRPayrollViewProps {
   token: string;
@@ -1775,6 +1776,16 @@ export default function HRPayrollView({
           </div>
         </section>
       )}
+
+      {/* M34: PENGEMBANGAN & PELATIHAN GURU CPD */}
+      <TeacherTrainingCpdSection
+        token={token}
+        schoolId={schoolId}
+        role={userRole}
+        demo={demo}
+        employees={employees}
+        notify={notify}
+      />
 
       {/* 4. BOTTOM PURPLE EDUMORA AI BANNER */}
       {canUseAI && onOpenAI && (

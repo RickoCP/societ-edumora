@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { MasterDataEditSection } from './DomainModulesPanel.tsx';
 import {
   Activity,
   AlertTriangle,
@@ -2230,6 +2231,18 @@ export default function TimetableView({
           </button>
         </div>
       </div>
+
+      {/* M04: DATA INDUK KELAS & MATA PELAJARAN (EDIT) */}
+      <MasterDataEditSection
+        token={token}
+        schoolId={schoolId}
+        classrooms={classrooms}
+        subjects={subjects}
+        teacherOptions={teacherOptions}
+        canManage={canManage}
+        notify={(msg, type) => notify?.(msg, type)}
+        onRefresh={onRefresh}
+      />
 
       {/* MOBILE DETAIL PELAJARAN BOTTOM SHEET (< md) */}
       {mobileDetailOpen && selectedSlot && (

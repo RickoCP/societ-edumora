@@ -23,6 +23,7 @@ import {
   Store,
 } from 'lucide-react';
 import { FoodIllustration } from './StudentPortalViews.tsx';
+import { CooperativeStoreSection, SmartCardLifecycleControls } from './DomainModulesPanel.tsx';
 
 const getFoodType = (name: string) => {
   const n = (name || '').toLowerCase();
@@ -1493,6 +1494,16 @@ export default function CanteenWalletView({
         </section>
       )}
 
+      {/* M41: KOPERASI & TOKO SEKOLAH */}
+      <CooperativeStoreSection
+        token={token}
+        schoolId={schoolId}
+        role={userRole}
+        demo={demo}
+        wallets={wallets}
+        notify={notify}
+      />
+
       {/* SHEET / MODAL: QR PEMBAYARAN & KARTU PELAJAR PINTAR */}
       {showQrSheet && (
         <div
@@ -1563,6 +1574,19 @@ export default function CanteenWalletView({
                 </button>
               </div>
             )}
+
+            <SmartCardLifecycleControls
+              token={token}
+              schoolId={schoolId}
+              studentId={activeWallet?.studentId}
+              activeCard={activeCard}
+              canManage={['YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN'].includes(userRole) || Boolean(demo && userRole === 'PLATFORM_SUPER_ADMIN')}
+              notify={notify}
+              onMutated={async () => {
+                await loadWorkspace(true);
+                await onRefresh?.();
+              }}
+            />
           </div>
         </div>
       )}

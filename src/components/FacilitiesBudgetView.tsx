@@ -344,6 +344,7 @@ export default function FacilitiesBudgetView({
   token,
   schoolId,
   schoolName,
+  userRole,
   notify,
   facilities,
   reservations,
@@ -382,6 +383,16 @@ export default function FacilitiesBudgetView({
   const [submittingReserve, setSubmittingReserve] = useState(false);
   const [clashError, setClashError] = useState<string | null>(null);
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+
+  const canManageAdmin = ['YAYASAN_ADMIN', 'SCHOOL_PRINCIPAL', 'SCHOOL_ADMIN', 'PLATFORM_SUPER_ADMIN'].includes(userRole);
+  const [showRoomModal, setShowRoomModal] = useState(false);
+  const [editingRoom, setEditingRoom] = useState<FacilityItem | null>(null);
+  const [roomForm, setRoomForm] = useState({ name: '', capacity: '40', description: '', isAvailable: true });
+  const [submittingRoom, setSubmittingRoom] = useState(false);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [showDocModal, setShowDocModal] = useState(false);
+  const [docForm, setDocForm] = useState({ title: '', category: 'OFFICIAL_MEMO' as 'OFFICIAL_MEMO' | 'PROPOSAL' | 'STUDENT_LEAVE_CERT' | 'DECREE' | 'AI_DRAFT', content: '', currentApproverRole: 'SCHOOL_PRINCIPAL' });
+  const [submittingDoc, setSubmittingDoc] = useState(false);
 
   const metrics = useMemo(() => {
     const totalFacilities = facilities.length;
@@ -510,6 +521,124 @@ export default function FacilitiesBudgetView({
       notify('Koneksi server gagal.', 'error');
     } finally {
       setSubmittingReserve(false);
+    }
+  };
+
+  const openRoomModal = (room?: FacilityItem) => {
+    setEditingRoom(room || null);
+    setRoomForm({
+      name: room?.name || '',
+      capacity: String(room?.capacity ?? 40),
+      description: room?.description || '',
+      isAvailable: room ? room.isAvailable !== false : true,
+    });
+    setSelectedFacility(null);
+    setShowRoomModal(true);
+  };
+
+  const handleSaveRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || submittingRoom) return;
+    setSubmittingRoom(true);
+    try {
+      const url = editingRoom
+        ? `/api/v1/schools/${encodeURIComponent(schoolId)}/facilities/${encodeURIComponent(editingRoom.id)}`
+        : `/api/v1/schools/${encodeURIComponent(schoolId)}/facilities`;
+      const res = await fetch(url, {
+        method: editingRoom ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          name: roomForm.name.trim(),
+          capacity: Number(roomForm.capacity) || 1,
+          description: roomForm.description.trim(),
+          isAvailable: roomForm.isAvailable,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify(editingRoom ? 'Data ruangan berhasil diperbarui.' : 'Ruangan fasilitas baru berhasil ditambahkan.', 'success');
+        setShowRoomModal(false);
+        setEditingRoom(null);
+        await onRefresh();
+      } else {
+        notify(data.error?.message || 'Gagal menyimpan ruangan.', 'error');
+      }
+    } catch {
+      notify('Koneksi server gagal.', 'error');
+    } finally {
+      setSubmittingRoom(false);
+    }
+  };
+
+  const handleReservationStatus = async (reservationId: string, status: 'APPROVED' | 'REJECTED') => {
+    if (!token) return;
+    setBusyActionId(reservationId);
+    try {
+      const res = await fetch(`/api/v1/schools/${encodeURIComponent(schoolId)}/facilities/reserve/${encodeURIComponent(reservationId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify(status === 'APPROVED' ? 'Reservasi fasilitas disetujui.' : 'Reservasi fasilitas ditolak.', 'success');
+        await onRefresh();
+      } else {
+        notify(data.error?.message || 'Gagal memperbarui status reservasi.', 'error');
+      }
+    } catch {
+      notify('Koneksi server gagal.', 'error');
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const handleCreateDocument = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!token || submittingDoc) return;
+    setSubmittingDoc(true);
+    try {
+      const res = await fetch(`/api/v1/schools/${encodeURIComponent(schoolId)}/documents`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(docForm),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify('Dokumen resmi baru berhasil dibuat dengan nomor surat otomatis.', 'success');
+        setShowDocModal(false);
+        setDocForm({ title: '', category: 'OFFICIAL_MEMO', content: '', currentApproverRole: 'SCHOOL_PRINCIPAL' });
+        await onRefresh();
+      } else {
+        notify(data.error?.message || 'Gagal membuat dokumen resmi.', 'error');
+      }
+    } catch {
+      notify('Koneksi server gagal.', 'error');
+    } finally {
+      setSubmittingDoc(false);
+    }
+  };
+
+  const handleDocumentStatus = async (docId: string, status: 'DRAFT' | 'IN_REVIEW' | 'APPROVED' | 'REJECTED' | 'PUBLISHED') => {
+    if (!token) return;
+    setBusyActionId(docId);
+    try {
+      const res = await fetch(`/api/v1/schools/${encodeURIComponent(schoolId)}/documents/${encodeURIComponent(docId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        notify(`Status dokumen diperbarui ke ${status}.`, 'success');
+        await onRefresh();
+      } else {
+        notify(data.error?.message || 'Gagal memperbarui status dokumen.', 'error');
+      }
+    } catch {
+      notify('Koneksi server gagal.', 'error');
+    } finally {
+      setBusyActionId(null);
     }
   };
 
@@ -869,6 +998,17 @@ export default function FacilitiesBudgetView({
                 <option value="capacity">Urutkan: Kapasitas</option>
                 <option value="name">Urutkan: Nama A–Z</option>
               </select>
+
+              {canManageAdmin && (
+                <button
+                  type="button"
+                  onClick={() => openRoomModal()}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-full bg-gradient-to-r from-[#5B35D5] to-[#7448EE] px-3 py-1.5 text-xs font-bold text-white shadow-xs cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Tambah Ruang</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -1019,10 +1159,30 @@ export default function FacilitiesBudgetView({
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 sm:justify-end">
+                  <div className="flex flex-wrap items-center justify-between gap-2 sm:justify-end">
                     <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${st.cls}`}>
                       {st.label}
                     </span>
+                    {canManageAdmin && (res.status || '').toUpperCase() === 'PENDING' && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={busyActionId === res.id}
+                          onClick={() => void handleReservationStatus(res.id, 'APPROVED')}
+                          className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          Setujui
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyActionId === res.id}
+                          onClick={() => void handleReservationStatus(res.id, 'REJECTED')}
+                          className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                        >
+                          Tolak
+                        </button>
+                      </div>
+                    )}
                     {confirmCancelId === res.id ? (
                       <div className="flex items-center gap-1.5">
                         <button
@@ -1135,14 +1295,26 @@ export default function FacilitiesBudgetView({
                 Penomoran surat otomatis dan pelacakan alur persetujuan sekolah.
               </p>
             </div>
-            <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-violet-800 dark:bg-violet-950/60 dark:text-violet-300">
-              {documents.length} Dokumen
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-violet-800 dark:bg-violet-950/60 dark:text-violet-300">
+                {documents.length} Dokumen
+              </span>
+              {canManageAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowDocModal(true)}
+                  className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-gradient-to-r from-[#5B35D5] to-[#7448EE] px-3 py-1.5 text-xs font-bold text-white shadow-xs cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Buat Dokumen
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="divide-y divide-indigo-50 dark:divide-slate-800">
             {documents.map(doc => {
               const st = statusBadgeMeta(doc.status);
+              const upper = (doc.status || 'DRAFT').toUpperCase();
               return (
                 <div
                   key={doc.id}
@@ -1164,9 +1336,51 @@ export default function FacilitiesBudgetView({
                       Penyetuju: <strong className="text-slate-700 dark:text-slate-200">{approverRoleLabel(doc.currentApproverRole)}</strong>
                     </p>
                   </div>
-                  <span className={`self-start rounded-full px-2.5 py-1 text-[11px] font-bold sm:self-center ${st.cls}`}>
-                    {st.label}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${st.cls}`}>
+                      {st.label}
+                    </span>
+                    {canManageAdmin && upper === 'DRAFT' && (
+                      <button
+                        type="button"
+                        disabled={busyActionId === doc.id}
+                        onClick={() => void handleDocumentStatus(doc.id, 'IN_REVIEW')}
+                        className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100 disabled:opacity-50 cursor-pointer"
+                      >
+                        Ajukan Review
+                      </button>
+                    )}
+                    {canManageAdmin && (upper === 'IN_REVIEW' || upper === 'PENDING') && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={busyActionId === doc.id}
+                          onClick={() => void handleDocumentStatus(doc.id, 'APPROVED')}
+                          className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          Setujui
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyActionId === doc.id}
+                          onClick={() => void handleDocumentStatus(doc.id, 'REJECTED')}
+                          className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50 cursor-pointer"
+                        >
+                          Tolak
+                        </button>
+                      </>
+                    )}
+                    {canManageAdmin && upper === 'APPROVED' && (
+                      <button
+                        type="button"
+                        disabled={busyActionId === doc.id}
+                        onClick={() => void handleDocumentStatus(doc.id, 'PUBLISHED')}
+                        className="rounded-lg bg-[#5B35D5] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#4B21C2] disabled:opacity-50 cursor-pointer"
+                      >
+                        Terbitkan
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -1377,7 +1591,16 @@ export default function FacilitiesBudgetView({
                 )}
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                {canManageAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => openRoomModal(selectedFacility)}
+                    className="min-h-[42px] rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-800 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200 cursor-pointer"
+                  >
+                    Edit Ruang
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSelectedFacility(null)}
@@ -1526,6 +1749,81 @@ export default function FacilitiesBudgetView({
                   <CheckCircle2 className="h-4 w-4" />
                   <span>{submittingReserve ? 'Memvalidasi…' : 'Simpan Reservasi'}</span>
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: TAMBAH / EDIT RUANGAN FASILITAS (M42) */}
+      {showRoomModal && (
+        <div role="dialog" aria-modal="true" aria-label={editingRoom ? 'Edit Ruangan' : 'Tambah Ruangan'} className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl border border-indigo-100 bg-white p-5 shadow-2xl sm:rounded-3xl dark:border-slate-800 dark:bg-[#141c28]">
+            <div className="flex items-center justify-between border-b border-indigo-50 pb-3 dark:border-slate-800">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">
+                {editingRoom ? 'Edit Ruang Fasilitas' : 'Tambah Ruang Fasilitas Baru'}
+              </h3>
+              <button type="button" onClick={() => setShowRoomModal(false)} className="rounded-lg p-1 text-slate-500 cursor-pointer"><X className="h-4 w-4" /></button>
+            </div>
+            <form onSubmit={handleSaveRoom} className="mt-3 space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-bold">Nama Ruangan *</label>
+                <input required minLength={2} maxLength={120} value={roomForm.name} onChange={e => setRoomForm(f => ({ ...f, name: e.target.value }))} placeholder="Contoh: Lab Komputer 2" className="w-full rounded-xl border border-indigo-100 bg-slate-50 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="mb-1 block font-bold">Kapasitas (Orang) *</label>
+                  <input required type="number" min={1} max={10000} value={roomForm.capacity} onChange={e => setRoomForm(f => ({ ...f, capacity: e.target.value }))} className="w-full rounded-xl border border-indigo-100 bg-slate-50 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+                </div>
+                <div className="flex items-end">
+                  <label className="flex items-center gap-2 rounded-xl border border-indigo-100 bg-slate-50 px-3 py-2.5 w-full dark:border-slate-700 dark:bg-slate-900">
+                    <input type="checkbox" checked={roomForm.isAvailable} onChange={e => setRoomForm(f => ({ ...f, isAvailable: e.target.checked }))} />
+                    <span className="font-bold">Tersedia dipakai</span>
+                  </label>
+                </div>
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">Deskripsi / Perlengkapan</label>
+                <textarea rows={2} value={roomForm.description} onChange={e => setRoomForm(f => ({ ...f, description: e.target.value }))} placeholder="Proyektor, AC, 36 PC..." className="w-full rounded-xl border border-indigo-100 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowRoomModal(false)} className="rounded-xl border border-slate-200 px-4 py-2 font-bold cursor-pointer">Batal</button>
+                <button type="submit" disabled={submittingRoom} className="rounded-xl bg-[#5B35D5] px-4 py-2 font-bold text-white disabled:opacity-50 cursor-pointer">{submittingRoom ? 'Menyimpan…' : 'Simpan Ruang'}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL: BUAT DOKUMEN RESMI (M45) */}
+      {showDocModal && (
+        <div role="dialog" aria-modal="true" aria-label="Buat Dokumen Resmi" className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 sm:items-center sm:p-4">
+          <div className="w-full max-w-md rounded-t-3xl border border-indigo-100 bg-white p-5 shadow-2xl sm:rounded-3xl dark:border-slate-800 dark:bg-[#141c28]">
+            <div className="flex items-center justify-between border-b border-indigo-50 pb-3 dark:border-slate-800">
+              <h3 className="text-sm font-extrabold text-slate-900 dark:text-white">Buat Naskah Dinas / Dokumen Resmi (M45)</h3>
+              <button type="button" onClick={() => setShowDocModal(false)} className="rounded-lg p-1 text-slate-500 cursor-pointer"><X className="h-4 w-4" /></button>
+            </div>
+            <form onSubmit={handleCreateDocument} className="mt-3 space-y-3 text-xs">
+              <div>
+                <label className="mb-1 block font-bold">Judul Dokumen *</label>
+                <input required minLength={3} maxLength={200} value={docForm.title} onChange={e => setDocForm(f => ({ ...f, title: e.target.value }))} placeholder="Contoh: Surat Edaran Pembagian Rapor Semester" className="w-full rounded-xl border border-indigo-100 bg-slate-50 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">Kategori</label>
+                <select value={docForm.category} onChange={e => setDocForm(f => ({ ...f, category: e.target.value as any }))} className="w-full rounded-xl border border-indigo-100 bg-slate-50 px-3 py-2.5 dark:border-slate-700 dark:bg-slate-900 dark:text-white">
+                  <option value="OFFICIAL_MEMO">Surat Edaran / Memo Dinas</option>
+                  <option value="PROPOSAL">Proposal Kegiatan</option>
+                  <option value="STUDENT_LEAVE_CERT">Surat Keterangan Siswa</option>
+                  <option value="DECREE">Surat Keputusan (SK)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block font-bold">Isi Naskah *</label>
+                <textarea required minLength={5} rows={4} value={docForm.content} onChange={e => setDocForm(f => ({ ...f, content: e.target.value }))} placeholder="Tuliskan isi surat atau keputusan resmi..." className="w-full rounded-xl border border-indigo-100 bg-slate-50 px-3 py-2 dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowDocModal(false)} className="rounded-xl border border-slate-200 px-4 py-2 font-bold cursor-pointer">Batal</button>
+                <button type="submit" disabled={submittingDoc} className="rounded-xl bg-[#5B35D5] px-4 py-2 font-bold text-white disabled:opacity-50 cursor-pointer">{submittingDoc ? 'Menyimpan…' : 'Simpan Draft'}</button>
               </div>
             </form>
           </div>

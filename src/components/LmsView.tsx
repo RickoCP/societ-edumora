@@ -38,6 +38,7 @@ import {
   StudentCharacterAvatar,
   TeacherAvatarArt,
 } from './ParentIllustrations.tsx';
+import { LearningInnovationSection } from './DomainModulesPanel.tsx';
 
 export interface LmsCourseModuleItem {
   id: string;
@@ -2094,6 +2095,16 @@ export default function LmsView({
           </div>
         </section>
       )}
+
+      {/* M31-M33: INOVASI BELAJAR ADAPTIF, PORTOFOLIO & PBL P5 */}
+      <LearningInnovationSection
+        token={token}
+        schoolId={schoolId}
+        role={role}
+        classrooms={classrooms}
+        subjects={subjects}
+        notify={notify}
+      />
 
       {/* ================================================================ */}
       {/* MODALS: CREATE MATERIAL / ASSIGNMENT / QUIZ / UPLOAD / QUESTION  */}

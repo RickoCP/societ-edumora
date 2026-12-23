@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { downloadCsv } from './AcademicWorkspace.tsx';
 import { FinanceSppBannerArt } from './ParentIllustrations.tsx';
+import { ScholarshipSection } from './DomainModulesPanel.tsx';
 
 export interface FinanceInvoiceItem {
   id: string;
@@ -38,6 +39,8 @@ export interface FinanceInvoiceItem {
 }
 
 interface FinanceSppViewProps {
+  token?: string;
+  schoolId?: string;
   role: string;
   schoolName: string;
   invoices: FinanceInvoiceItem[];
@@ -77,6 +80,8 @@ function formatMonthKey(iso?: string): { key: string; label: string } {
 }
 
 export default function FinanceSppView({
+  token = '',
+  schoolId = '',
   role,
   schoolName,
   invoices,
@@ -748,6 +753,18 @@ export default function FinanceSppView({
           </div>
         )}
       </section>
+
+      {/* M40: BEASISWA & BANTUAN PENDIDIKAN */}
+      {token && schoolId && (
+        <ScholarshipSection
+          token={token}
+          schoolId={schoolId}
+          role={role}
+          demo={demo}
+          students={students}
+          notify={notify}
+        />
+      )}
 
       {/* ================================================================= */}
       {/* INVOICE DETAIL & PAYMENT MODAL                                    */}

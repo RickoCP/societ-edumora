@@ -63,8 +63,92 @@ export function PickupPanel({
   return true;
  });
 
+ const activePickupsNow=data.pickups.filter(p=>!['COMPLETED','CANCELLED'].includes(p.status));
+ const topActive=activePickupsNow[0];
+
+ const jumpToSection=(id:string)=>{
+  setQueueFilter('ACTIVE');
+  document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'});
+ };
+
  return (
-  <div className="space-y-4">
+  <div className="space-y-3 sm:space-y-4">
+   {/* Above-the-fold Active Pickup Quick Action Bar (<= 2 taps on Mobile 390px) */}
+   <section
+    aria-label="Aksi cepat jemputan aktif"
+    className="rounded-2xl border border-violet-200/90 dark:border-violet-800/80 bg-gradient-to-r from-violet-50 via-white to-indigo-50/70 dark:from-violet-950/50 dark:via-slate-900 dark:to-indigo-950/40 p-3 sm:p-3.5 shadow-[0_6px_20px_-12px_rgba(91,33,182,0.28)]"
+   >
+    {topActive ? (
+     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div className="min-w-0">
+       <div className="flex flex-wrap items-center gap-1.5">
+        <span className="inline-flex items-center rounded-md bg-violet-600 px-2 py-0.5 font-mono text-[10.5px] font-extrabold text-white tabular-nums">
+         {topActive.queueCode}
+        </span>
+        <span className={`rounded-md px-2 py-0.5 text-[10.5px] font-bold ${statusTone(topActive.status)}`}>
+         {moveStatusLabel[topActive.status]||topActive.status}
+        </span>
+        {activePickupsNow.length>1&&(
+         <span className="text-[11px] font-semibold text-violet-700 dark:text-violet-300">
+          +{activePickupsNow.length-1} antrean lain
+         </span>
+        )}
+       </div>
+       <p className="mt-1 text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white truncate">
+        {topActive.students.map(s=>s.name).join(', ')}
+       </p>
+       <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
+        {topActive.collectorName?`${topActive.collectorName}${topActive.plate?` · ${topActive.plate}`:''}`:'Jemputan aktif hari ini'}
+        {topActive.estimatedMinutes!==null?` · ~${topActive.estimatedMinutes} mnt`:''}
+       </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+       {data.parent&&topActive.status==='REQUESTED'&&!topActive.arrivalRequestedAt&&(
+        <button
+         type="button"
+         disabled={busy||gpsBusy}
+         onClick={()=>checkin(topActive.id,true)}
+         className="min-h-[38px] flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#5B2ED6] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#4C22B8] disabled:opacity-50 cursor-pointer"
+        >
+         <Navigation size={13}/> Saya Sudah Tiba
+        </button>
+       )}
+       {data.parent&&(
+        <button
+         type="button"
+         disabled={busy}
+         onClick={()=>void rotateCode(topActive.id)}
+         className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl border border-violet-200 dark:border-violet-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-bold text-violet-800 dark:text-violet-200 hover:bg-violet-50 cursor-pointer"
+        >
+         <QrCode size={13}/> Kode QR
+        </button>
+       )}
+       <button
+        type="button"
+        onClick={()=>jumpToSection('move-pickup-queue')}
+        className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl border border-indigo-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-100 hover:bg-indigo-50 cursor-pointer"
+       >
+        Kelola Antrean <ChevronRight size={13}/>
+       </button>
+      </div>
+     </div>
+    ) : (
+     <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="min-w-0">
+       <p className="text-xs font-extrabold text-slate-900 dark:text-white">Belum ada jemputan aktif hari ini</p>
+       <p className="text-[11px] text-slate-600 dark:text-slate-300">Daftarkan jemputan mandiri atau pantau antrean gerbang secara langsung.</p>
+      </div>
+      <button
+       type="button"
+       onClick={()=>jumpToSection(data.parent?'move-pickup-form':'move-pickup-queue')}
+       className="min-h-[38px] inline-flex items-center gap-1 rounded-xl bg-[#5B2ED6] px-3.5 py-1.5 text-xs font-extrabold text-white cursor-pointer"
+      >
+       {data.parent?'Daftar Jemputan':'Lihat Antrean'} <ChevronRight size={13}/>
+      </button>
+     </div>
+    )}
+   </section>
+
    {/* Today's Real Shuttle Trips Preview (when available) */}
    {data.trips.length>0&&(
     <section className="space-y-2">
@@ -126,7 +210,7 @@ export function PickupPanel({
 
    {/* Parent Pickup Registration Form (Always Immediately Accessible) */}
    {data.parent&&(
-    <form className={moveUi.card} onSubmit={async e=>{
+    <form id="move-pickup-form" className={moveUi.card} onSubmit={async e=>{
      e.preventDefault();
      const form=e.currentTarget;
      const fd=new FormData(form);
@@ -262,7 +346,7 @@ export function PickupPanel({
    )}
 
    {/* Queue & Handover Operations List */}
-   <section className="space-y-3">
+   <section id="move-pickup-queue" className="space-y-3 scroll-mt-16">
     <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
      <div>
       <h2 className="font-sans text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">Antrean &amp; Serah Terima Penjemputan</h2>
